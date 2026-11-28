@@ -12,10 +12,12 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Locale;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -26,6 +28,17 @@ import java.util.stream.Stream;
  * <p>Nenhuma regra fiscal: "em dia" e "atrasada" são decisões de produto (P-CP-03), com as janelas configuráveis.
  */
 public final class CaptureSituationRules {
+
+    /** CNC-RN-02: SEFAZ or ADN without a certificate of the company or of the head office. */
+    public static final String CERTIFICATE_MISSING = "capture.reason.certificate.missing";
+    /** CNC-RN-04: no channel left once the not configured and the out of plan ones are set aside. */
+    public static final String NO_CHANNEL_CONFIGURED = "capture.reason.no.channel.configured";
+    /** CNC-RN-05: a valid certificate arrived after a CERT_MISSING / CERT_EXPIRED; waiting for the next query. */
+    public static final String CERTIFICATE_RECEIVED = "capture.reason.direct.certificate.received";
+
+    /** The open failures of the stage that a certificate arriving makes old (CNC-RN-05). */
+    private static final Set<CaptureFailureCode> CERTIFICATE_FAILURES =
+            EnumSet.of(CaptureFailureCode.CERT_MISSING, CaptureFailureCode.CERT_EXPIRED);
 
     private CaptureSituationRules() {
     }
@@ -196,7 +209,8 @@ public final class CaptureSituationRules {
             return failure(CaptureFailureCode.COMPANY_WITHOUT_UF, null);
         }
         if (!facts.certificatePresent()) {
-            return failure(CaptureFailureCode.CERT_MISSING, null);
+            // CNC-RN-02: a pending configuration, not a failure - no failure code, no failure message
+            return Verdict.of(CaptureSituation.NOT_CONFIGURED, new Reason(CERTIFICATE_MISSING));
         }
         if (facts.certificateValidUntil() != null && facts.certificateValidUntil().isBefore(clock.today())) {
             // the date comes from company_certificates, never from the capture's text
@@ -208,6 +222,9 @@ public final class CaptureSituationRules {
                 // ERRO recorded before the panel existed: never last_detail (CP-RN-07)
                 return failure(CaptureFailureCode.LEGACY_ERROR, null);
             }
+            if (certificateReceived(facts, clock)) {
+                return Verdict.of(CaptureSituation.NUNCA_TENTADA, new Reason(CERTIFICATE_RECEIVED));
+            }
             return new Verdict(CaptureSituation.COM_ERRO, failureReason(stage, facts.certificateValidUntil()), stage.failureCode());
         }
         if (!facts.controlRow() || facts.lastRunAt() == null) {
@@ -218,6 +235,26 @@ public final class CaptureSituationRules {
             return Verdict.of(CaptureSituation.ATRASADA, new Reason("capture.reason.direct.late", age.toHours()));
         }
         return Verdict.of(CaptureSituation.EM_DIA, null);
+    }
+
+    /**
+     * CNC-RN-05: the stage is still open with CERT_MISSING or CERT_EXPIRED, but a certificate valid strictly after today
+     * (or without a date) is there now - the failure is old until the next run records the new result. Strictly after:
+     * on the day it ends the panel compares dates and the routine compares date and time, so they could disagree.
+     */
+    static boolean certificateReceived(DirectFacts facts, Clock clock) {
+        StageFacts stage = facts.stage();
+        return facts.certificatePresent() && stage != null && stage.failure() && CERTIFICATE_FAILURES.contains(stage.failureCode())
+                && (facts.certificateValidUntil() == null || facts.certificateValidUntil().isAfter(clock.today()));
+    }
+
+    /**
+     * CNC-RN-06: the channel's open stage failure is not the company's last failure when the channel is not configured or
+     * when a certificate arrived after it (CNC-RN-05). The stage list of the detail still shows it as history.
+     */
+    public static boolean hidesOpenStageFailure(Verdict channel) {
+        return channel != null && (channel.situation() == CaptureSituation.NOT_CONFIGURED
+                || (channel.reason() != null && CERTIFICATE_RECEIVED.equals(channel.reason().key())));
     }
 
     private static Verdict failure(CaptureFailureCode code, Object arg) {
@@ -232,15 +269,22 @@ public final class CaptureSituationRules {
     // ------------------------------------------------------------------ the company (CP-RN-08)
 
     /**
-     * BLOQUEADA com o escritório bloqueado; FORA_DO_PLANO sem nenhum canal com direito; senão a pior situação entre os
-     * canais com direito: COM_ERRO &gt; NUNCA_TENTADA &gt; ATRASADA &gt; PENDENTE &gt; EM_DIA. Empate: SIEG, SEFAZ, ADN.
+     * BLOQUEADA com o escritório bloqueado; senão a pior situação entre os canais com direito e configurados: COM_ERRO
+     * &gt; NUNCA_TENTADA &gt; ATRASADA &gt; PENDENTE &gt; EM_DIA. Empate: SIEG, SEFAZ, ADN. NOT_CONFIGURED fica de fora, como
+     * FORA_DO_PLANO (CNC-RN-04). Sem nenhum canal sobrando: NOT_CONFIGURED se algum canal está sem certificado, senão
+     * FORA_DO_PLANO.
      */
     public static Verdict company(boolean firmAllowed, Verdict sieg, Verdict sefaz, Verdict adn) {
         if (!firmAllowed) {
             return Verdict.of(CaptureSituation.BLOQUEADA, new Reason("capture.reason.blocked"));
         }
         Verdict worst = null;
+        boolean notConfigured = false;
         for (Verdict verdict : List.of(sieg, sefaz, adn)) {
+            if (verdict.situation() == CaptureSituation.NOT_CONFIGURED) {
+                notConfigured = true;
+                continue;
+            }
             if (verdict.situation() == CaptureSituation.FORA_DO_PLANO || verdict.situation() == CaptureSituation.BLOQUEADA) {
                 continue;
             }
@@ -249,7 +293,8 @@ public final class CaptureSituationRules {
             }
         }
         if (worst == null) {
-            return Verdict.of(CaptureSituation.FORA_DO_PLANO, new Reason("capture.reason.no.channel"));
+            return notConfigured ? Verdict.of(CaptureSituation.NOT_CONFIGURED, new Reason(NO_CHANNEL_CONFIGURED))
+                    : Verdict.of(CaptureSituation.FORA_DO_PLANO, new Reason("capture.reason.no.channel"));
         }
         return worst;
     }
@@ -288,7 +333,7 @@ public final class CaptureSituationRules {
     }
 
     /** Os códigos cuja mensagem leva o status HTTP / cStat ({0}). */
-    static final java.util.Set<CaptureFailureCode> WITH_STATUS = java.util.EnumSet.of(CaptureFailureCode.SIEG_AUTH,
+    static final Set<CaptureFailureCode> WITH_STATUS = EnumSet.of(CaptureFailureCode.SIEG_AUTH,
             CaptureFailureCode.SIEG_REJECTED, CaptureFailureCode.SIEG_UNAVAILABLE, CaptureFailureCode.SEFAZ_REJECTED,
             CaptureFailureCode.ADN_REJECTED);
 

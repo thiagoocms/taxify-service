@@ -44,20 +44,21 @@ public class PlatformCapturePanelResource {
         this.validation = validation;
     }
 
-    /** As mesmas queries do painel do escritório, mais {@code firmId}. */
+    /** As mesmas queries e filtros do painel do escritório (inclusive {@code missingCertificate}), mais {@code firmId}. */
     @GetMapping
     public ResponseEntity<CapturePanelResponseDTO> panel(@RequestParam(required = false) List<String> situacao,
                                                          @RequestParam(required = false) String canal,
                                                          @RequestParam(required = false) String tipo,
                                                          @RequestParam(required = false) String busca,
                                                          @RequestParam(defaultValue = "false") boolean incluirInativas,
+                                                         @RequestParam(defaultValue = "false") boolean missingCertificate,
                                                          @RequestParam(required = false) UUID firmId,
                                                          @RequestParam(required = false) String sort,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "50") int size) {
         queryService.assertPlatformEnabled();
         return ResponseEntity.ok(queryService.platformPanel(
-                validation.check(situacao, canal, tipo, busca, incluirInativas, sort, page, size), firmId));
+                validation.check(situacao, canal, tipo, busca, incluirInativas, sort, page, size, missingCertificate), firmId));
     }
 
     @GetMapping("/companies/{companyId}")

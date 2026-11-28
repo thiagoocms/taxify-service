@@ -11,6 +11,11 @@ public enum CaptureSituation {
     NUNCA_TENTADA(3),
     COM_ERRO(4),
     FORA_DO_PLANO(-1),
+    /**
+     * SEFAZ or ADN without an A1 certificate of the company or of its head office (spec 2026-11-28, CNC-RN-01): a pending
+     * configuration, not a failure. Never needs attention and never counts as the company's worst situation (CNC-RN-04).
+     */
+    NOT_CONFIGURED(-1),
     BLOQUEADA(5);
 
     private final int severity;
@@ -19,12 +24,12 @@ public enum CaptureSituation {
         this.severity = severity;
     }
 
-    /** COM_ERRO > NUNCA_TENTADA > ATRASADA > PENDENTE > EM_DIA; BLOQUEADA no topo, FORA_DO_PLANO no fim. */
+    /** COM_ERRO > NUNCA_TENTADA > ATRASADA > PENDENTE > EM_DIA; BLOQUEADA no topo, FORA_DO_PLANO e NOT_CONFIGURED no fim. */
     public int severity() {
         return severity;
     }
 
-    /** Pendente, atrasada ou com erro - o filtro por tipo (CP-RN-13). */
+    /** Pendente, atrasada ou com erro - o filtro por tipo (CP-RN-13). NOT_CONFIGURED nunca entra (CNC-RN-01). */
     public boolean needsAttention() {
         return this == PENDENTE || this == ATRASADA || this == COM_ERRO;
     }
