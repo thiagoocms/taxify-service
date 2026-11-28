@@ -52,6 +52,14 @@ public class FiscalXmlPackageExtractor {
      * @return how many were handed over
      */
     public int forEachXml(InputStream input, Consumer<byte[]> consumer) throws IOException {
+        return forEachNamedXml(input, (name, xml) -> consumer.accept(xml));
+    }
+
+    /**
+     * Same, with the name of each XML inside the package (the entry of a zip; {@code null} for a payload that is the XML
+     * itself) - the upload's {@code rejections} name the file the user sent.
+     */
+    public int forEachNamedXml(InputStream input, java.util.function.BiConsumer<String, byte[]> consumer) throws IOException {
         BufferedInputStream in = new BufferedInputStream(input);
         in.mark(2);
         byte[] head = in.readNBytes(2);
@@ -65,7 +73,7 @@ public class FiscalXmlPackageExtractor {
                 log.warn("Fiscal XML upload over {} bytes skipped", MAX_XML_BYTES);
                 return 0;
             }
-            consumer.accept(content);
+            consumer.accept(null, content);
             return 1;
         }
         int count = 0;
@@ -80,7 +88,7 @@ public class FiscalXmlPackageExtractor {
                     log.warn("Zip entry {} over {} bytes skipped", entry.getName(), MAX_XML_BYTES);
                     continue;
                 }
-                consumer.accept(xml);
+                consumer.accept(entry.getName(), xml);
                 count++;
             }
         }

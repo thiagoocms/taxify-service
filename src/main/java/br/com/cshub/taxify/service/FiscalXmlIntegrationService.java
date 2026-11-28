@@ -1,5 +1,14 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.domain.fiscaldocument.Cte;
+import br.com.cshub.taxify.domain.fiscaldocument.FiscalText;
+import br.com.cshub.taxify.domain.fiscaldocument.Nfce;
+import br.com.cshub.taxify.enumerated.FiscalXmlKind;
+import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelopeReader;
+import br.com.cshub.taxify.repository.FiscalDocumentReferenceRepository;
+import org.springframework.transaction.annotation.Propagation;
+import java.util.Arrays;
+
 import br.com.cshub.taxify.config.ClockConfig;
 import org.springframework.beans.factory.annotation.Autowired;
 import br.com.cshub.taxify.common.IssuePeriod;
@@ -432,7 +441,8 @@ public class FiscalXmlIntegrationService {
         xmls.addAll(b.xmls());
         return new XmlDownloadResultDTO(a.totalItemsFromSieg() + b.totalItemsFromSieg(), a.totalXmlsCounted() + b.totalXmlsCounted(),
                 a.totalPersistedNew() + b.totalPersistedNew(), a.totalDuplicatedSkipped() + b.totalDuplicatedSkipped(),
-                a.totalParseErrors() + b.totalParseErrors(), keys, xmls, a.totalEventsRecorded() + b.totalEventsRecorded());
+                a.totalParseErrors() + b.totalParseErrors(), keys, xmls, a.totalEventsRecorded() + b.totalEventsRecorded(),
+                XmlDownloadResultDTO.both(a, b));
     }
 
     /**
@@ -521,14 +531,18 @@ public class FiscalXmlIntegrationService {
         Company company = findCompanyWithCnpj(companyId);
         UUID id = company.getId();
         List<byte[]> batch = new ArrayList<>();
+        List<String> names = new ArrayList<>();
         XmlDownloadResultDTO[] total = {null};
         int found;
         try {
-            found = packageExtractor.forEachXml(upload, xml -> {
+            found = packageExtractor.forEachNamedXml(upload, (name, xml) -> {
                 batch.add(xml);
+                names.add(name);
                 if (batch.size() >= UPLOAD_BATCH) {
-                    total[0] = plus(total[0], persistAll(companyForBatch(id), batch, DocumentSourceKey.UPLOAD, false));
+                    total[0] = plus(total[0], persistAll(companyForBatch(id), batch, names, DocumentSourceKey.UPLOAD,
+                            RetrievalMode.NONE, false));
                     batch.clear();
+                    names.clear();
                     releaseMemory();
                 }
             });
@@ -539,7 +553,8 @@ public class FiscalXmlIntegrationService {
             throw new BadRequestException("error.fiscalXml.import.no.xml.found", messageService.getMessage("error.fiscalXml.import.no.xml.found"));
         }
         if (!batch.isEmpty()) {
-            total[0] = plus(total[0], persistAll(companyForBatch(id), batch, DocumentSourceKey.UPLOAD, false));
+            total[0] = plus(total[0], persistAll(companyForBatch(id), batch, names, DocumentSourceKey.UPLOAD, RetrievalMode.NONE,
+                    false));
         }
         return total[0];
     }
@@ -567,7 +582,8 @@ public class FiscalXmlIntegrationService {
         items.addAll(b.xmls());
         return new XmlDownloadResultDTO(a.totalItemsFromSieg() + b.totalItemsFromSieg(), a.totalXmlsCounted() + b.totalXmlsCounted(),
                 a.totalPersistedNew() + b.totalPersistedNew(), a.totalDuplicatedSkipped() + b.totalDuplicatedSkipped(),
-                a.totalParseErrors() + b.totalParseErrors(), keys, items, a.totalEventsRecorded() + b.totalEventsRecorded());
+                a.totalParseErrors() + b.totalParseErrors(), keys, items, a.totalEventsRecorded() + b.totalEventsRecorded(),
+                XmlDownloadResultDTO.both(a, b));
     }
 
     /**
@@ -601,7 +617,7 @@ public class FiscalXmlIntegrationService {
      * every other source, in the caller's transaction (the one that also advances the cursor, NSU-RN-08): the origin is
      * {@code source} with {@code mode} in {@code fiscal_document_sources}. Counts and keys only.
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY)
     public XmlDownloadResultDTO ingestCaptured(Company company, List<byte[]> xmlContents, DocumentSourceKey source,
                                                RetrievalMode mode) {
         return persistAll(company, xmlContents, source, mode, false);
@@ -609,6 +625,14 @@ public class FiscalXmlIntegrationService {
 
     private XmlDownloadResultDTO persistAll(Company company, List<byte[]> xmlContents, DocumentSourceKey source,
                                             RetrievalMode mode, boolean withItems) {
+        return persistAll(company, xmlContents, null, source, mode, withItems);
+    }
+
+    /** @param names the name of each XML in the upload's package (null = a capture: no rejection listed) */
+    private XmlDownloadResultDTO persistAll(Company company, List<byte[]> xmlContents, List<String> names, DocumentSourceKey source,
+                                            RetrievalMode mode, boolean withItems) {
+        List<XmlDownloadResultDTO.Rejection> rejections = new ArrayList<>();
+        List<Runnable> referenceWrites = new ArrayList<>();
         int persistedNew = 0;
         int duplicated = 0;
         int parseErrors = 0;
@@ -648,6 +672,16 @@ public class FiscalXmlIntegrationService {
                 parseErrors++;
                 continue;
             }
+            String refusal = refusal(company, metadata, xmlBytes);
+            if (refusal != null) {
+                // NSU-RN-30 e, 33 b: refused without stopping the package - counted as a read failure, named for an upload
+                parseErrors++;
+                if (names != null) {
+                    String name = position < names.size() ? names.get(position) : null;
+                    rejections.add(new XmlDownloadResultDTO.Rejection(name, refusal));
+                }
+                continue;
+            }
 
             Optional<FiscalDocument> known = metadata.accessKey() == null ? Optional.empty()
                     : documentRepository.findFirstByCompany_IdAndAccessKey(company.getId(), metadata.accessKey());
@@ -669,6 +703,7 @@ public class FiscalXmlIntegrationService {
             }
             FiscalDocument document = documentRepository.save(fresh.get());
             eventService.linkPendingEvents(document);
+            referenceWrites.add(() -> linkReferences(company, document, metadata));
             persistedNew++;
             if (metadata.accessKey() != null) {
                 persistedKeys.add(metadata.accessKey());
@@ -678,6 +713,13 @@ public class FiscalXmlIntegrationService {
             }
         }
 
+        if (!referenceWrites.isEmpty()) {
+            // NSU-RN-31: the references are plain SQL with foreign keys to the new rows - written once they are flushed
+            if (entityManager != null) {
+                entityManager.flush();
+            }
+            referenceWrites.forEach(Runnable::run);
+        }
         return new XmlDownloadResultDTO(
                 xmlContents.size(),
                 notes,
@@ -686,8 +728,82 @@ public class FiscalXmlIntegrationService {
                 parseErrors,
                 persistedKeys,
                 xmls,
-                events
+                events,
+                rejections
         );
+    }
+
+    /**
+     * Why a file is refused before anything is stored (null = it is not): a CT-e of another model (CT-e OS, 67) is
+     * {@code UNSUPPORTED_TYPE}; a CT-e in which the company is in no group is {@code COMPANY_NOT_IN_DOCUMENT} (CX-RN-31);
+     * an NFC-e without a 44-digit key is {@code MISSING_ACCESS_KEY} (the unique key cannot protect it, NSU-RN-30 e).
+     */
+    private String refusal(Company company, FiscalXmlMetadata metadata, byte[] xmlBytes) {
+        if (FiscalXmlMetadata.CTE.equals(metadata.documentType())) {
+            if (envelopeReader.read(xmlBytes).kind() == FiscalXmlKind.UNSUPPORTED) {
+                return REJECTED_UNSUPPORTED;
+            }
+            String own = company.getDocument() == null ? null : DocumentNumbers.onlyDigits(company.getDocument().getNumber());
+            boolean participates = own != null && !own.isEmpty() && cteGroups(metadata).contains(own);
+            return participates ? null : REJECTED_NOT_IN_DOCUMENT;
+        }
+        boolean nfce = metadata.identificacao() != null
+                && Nfce.MODEL.equals(FiscalText.trimSpaces(metadata.identificacao().modelo()));
+        if (nfce && (metadata.accessKey() == null || metadata.accessKey().length() != 44)) {
+            return REJECTED_MISSING_KEY;
+        }
+        return null;
+    }
+
+    private static Set<String> cteGroups(FiscalXmlMetadata metadata) {
+        Set<String> documents = new HashSet<>();
+        if (metadata.issuerCnpj() != null) {
+            documents.add(DocumentNumbers.onlyDigits(metadata.issuerCnpj()));
+        }
+        CteParticipants groups = metadata.cte();
+        if (groups != null) {
+            for (CteParticipants.Party party : Arrays.asList(groups.issuer(), groups.sender(), groups.shipper(),
+                    groups.receiver(), groups.recipient(), groups.taker())) {
+                if (party != null && party.document() != null) {
+                    documents.add(DocumentNumbers.onlyDigits(party.document()));
+                }
+            }
+        }
+        return documents;
+    }
+
+    /**
+     * NSU-RN-31: a CT-e records the NF-e it carries (linked at once to the company's notes already here); a note takes the
+     * references of the company's CT-e that wait for its key. Only inside the company.
+     */
+    private void linkReferences(Company company, FiscalDocument document, FiscalXmlMetadata metadata) {
+        if (referenceRepository == null || document.getId() == null) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (document instanceof Cte) {
+            CteParticipants groups = metadata.cte();
+            if (groups != null && groups.details() != null) {
+                for (String key : groups.details().carriedKeys()) {
+                    referenceRepository.record(company.getId(), document.getId(), key, "system", now);
+                }
+            }
+        } else if (document instanceof GoodsInvoice && document.getAccessKey() != null) {
+            referenceRepository.linkNote(company.getId(), document.getAccessKey(), document.getId(), now);
+        }
+    }
+
+    static final String REJECTED_NOT_IN_DOCUMENT = "COMPANY_NOT_IN_DOCUMENT";
+    static final String REJECTED_UNSUPPORTED = "UNSUPPORTED_TYPE";
+    static final String REJECTED_MISSING_KEY = "MISSING_ACCESS_KEY";
+
+    /** NSU-RN-31 and 33: references of the CT-e and the CT-e model check (null in tests built without them). */
+    private FiscalDocumentReferenceRepository referenceRepository;
+    private final FiscalXmlEnvelopeReader envelopeReader = new FiscalXmlEnvelopeReader();
+
+    @Autowired(required = false)
+    public void setReferenceRepository(FiscalDocumentReferenceRepository referenceRepository) {
+        this.referenceRepository = referenceRepository;
     }
 
     /**

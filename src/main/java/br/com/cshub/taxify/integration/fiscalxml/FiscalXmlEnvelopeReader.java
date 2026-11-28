@@ -54,13 +54,14 @@ public class FiscalXmlEnvelopeReader {
             if ("CFe".equals(rootName) || first(document, "infCFe") != null) {
                 return FiscalXmlEnvelope.of(FiscalXmlKind.CFE);
             }
-            Element infNFe = first(document, "infNFe");
-            if (infNFe != null) {
-                return goodsInvoice(document, infNFe);
-            }
+            // the CT-e first: its infDoc lists the carried NF-e as infNFe/chave
             Element infCte = first(document, "infCte");
             if (infCte != null) {
                 return transport(document, infCte);
+            }
+            Element infNFe = first(document, "infNFe");
+            if (infNFe != null) {
+                return goodsInvoice(document, infNFe);
             }
             return FiscalXmlEnvelope.UNREADABLE;
         } catch (Exception e) {

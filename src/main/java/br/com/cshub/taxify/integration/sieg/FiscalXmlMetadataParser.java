@@ -68,14 +68,15 @@ public class FiscalXmlMetadataParser {
         try {
             Document doc = FiscalXmlDomParser.parse(xmlBytes);
 
-            Element infNFe = first(doc, "infNFe");
-            if (infNFe != null) {
-                return fromNfe(infNFe);
-            }
-
+            // the CT-e first: its infDoc lists the carried NF-e as infNFe/chave, which is no NF-e of its own
             Element infCte = first(doc, "infCte");
             if (infCte != null) {
                 return fromCte(infCte);
+            }
+
+            Element infNFe = first(doc, "infNFe");
+            if (infNFe != null) {
+                return fromNfe(infNFe);
             }
 
             return empty();
@@ -131,7 +132,53 @@ public class FiscalXmlMetadataParser {
                 };
             }
         }
-        return new CteParticipants(issuer, sender, shipper, receiver, recipient, taker, takerRole);
+        return new CteParticipants(issuer, sender, shipper, receiver, recipient, taker, takerRole, cteDetails(infCte, ide));
+    }
+
+    /** The CT-e beyond its groups (B-NSU-06): ide, route, values, ICMS and the carried NF-e keys, as in the XML. */
+    private CteDetails cteDetails(Element infCte, Element ide) {
+        Element vPrest = first(infCte, "vPrest");
+        Element infCarga = first(infCte, "infCarga");
+        List<String> carried = new ArrayList<>();
+        Element infDoc = first(infCte, "infDoc");
+        if (infDoc != null) {
+            NodeList keys = infDoc.getElementsByTagNameNS("*", "chave");
+            for (int i = 0; i < keys.getLength(); i++) {
+                String key = keys.item(i).getTextContent() == null ? "" : keys.item(i).getTextContent().replaceAll("\\D", "");
+                if (key.length() == 44 && !carried.contains(key)) {
+                    carried.add(key);
+                }
+            }
+        }
+        return new CteDetails(text(ide, "tpCTe"), text(ide, "tpServ"), text(ide, "modal"), text(ide, "CFOP"),
+                text(ide, "natOp"), text(ide, "nCT"), text(ide, "serie"), text(ide, "cMunIni"), text(ide, "UFIni"),
+                text(ide, "cMunFim"), text(ide, "UFFim"), decimalOf(vPrest, "vTPrest"), decimalOf(vPrest, "vRec"),
+                decimalOf(infCarga, "vCarga"), cteIcms(first(first(infCte, "imp"), "ICMS")), carried);
+    }
+
+    private CteDetails.Icms cteIcms(Element icms) {
+        Element group = icms == null ? null : firstChildElement(icms);
+        if (group == null) {
+            return null;
+        }
+        String tag = group.getLocalName() == null ? group.getNodeName() : group.getLocalName();
+        String cst = text(group, "CST");
+        return switch (tag) {
+            case "ICMS60" -> new CteDetails.Icms(tag, cst, decimalOf(group, "vBCSTRet"), decimalOf(group, "pICMSSTRet"),
+                    decimalOf(group, "vICMSSTRet"));
+            case "ICMSOutraUF" -> new CteDetails.Icms(tag, cst, decimalOf(group, "vBCOutraUF"), decimalOf(group, "pICMSOutraUF"),
+                    decimalOf(group, "vICMSOutraUF"));
+            default -> new CteDetails.Icms(tag, cst, decimalOf(group, "vBC"), decimalOf(group, "pICMS"), decimalOf(group, "vICMS"));
+        };
+    }
+
+    private static Element firstChildElement(Element parent) {
+        for (org.w3c.dom.Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof Element element) {
+                return element;
+            }
+        }
+        return null;
     }
 
     private CteParticipants.Party cteParty(Element group, String addressTag) {

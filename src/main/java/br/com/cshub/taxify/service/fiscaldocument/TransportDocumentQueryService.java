@@ -1,0 +1,306 @@
+package br.com.cshub.taxify.service.fiscaldocument;
+
+import br.com.cshub.taxify.common.DocumentNumbers;
+import br.com.cshub.taxify.common.MessageService;
+import br.com.cshub.taxify.common.TenantAccessService;
+import br.com.cshub.taxify.domain.company.Company;
+import br.com.cshub.taxify.domain.fiscaldocument.Cte;
+import br.com.cshub.taxify.domain.fiscaldocument.CteIcms;
+import br.com.cshub.taxify.domain.fiscaldocument.CteParticipation;
+import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocument;
+import br.com.cshub.taxify.domain.fiscaldocument.CteParty;
+import br.com.cshub.taxify.domain.fiscaldocument.Party;
+import br.com.cshub.taxify.domain.fiscaldocument.PartyIdentity;
+import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlEventDTO;
+import br.com.cshub.taxify.dto.transport.TransportDocumentDTOs;
+import br.com.cshub.taxify.enumerated.CompanyDocumentRole;
+import br.com.cshub.taxify.enumerated.FiscalDocumentStatus;
+import br.com.cshub.taxify.exception.BadRequestException;
+import br.com.cshub.taxify.exception.ResourceNotFoundException;
+import br.com.cshub.taxify.repository.CteRepository;
+import br.com.cshub.taxify.repository.FiscalDocumentReferenceRepository;
+import br.com.cshub.taxify.repository.FiscalDocumentRepository;
+import br.com.cshub.taxify.service.FiscalXmlEventService;
+import br.com.cshub.taxify.validation.CompanyValidation;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * The CT-e screens (NSU-RN-32, section 6.1): the company's list of a period (at most 366 days), the detail and the CT-e
+ * of a note. The company is checked as everywhere ({@link CompanyValidation}, {@link TenantAccessService}): another
+ * firm's or outside the portfolio is 404, without telling it exists. A fixed number of queries per screen: the page,
+ * the reference counts of the page, and for the detail its references and events.
+ */
+@Service
+public class TransportDocumentQueryService {
+
+    static final int MAX_DAYS = 366;
+    static final int MAX_SIZE = 200;
+    private static final Map<String, String> SORTS = Map.of("issueDate", "issueDate", "serviceTotal", "totalAmount", "number", "number");
+    private static final List<UUID> NO_IDS = List.of(new UUID(0, 0));
+
+    private final CteRepository cteRepository;
+    private final FiscalDocumentRepository documentRepository;
+    private final FiscalDocumentReferenceRepository referenceRepository;
+    private final FiscalXmlEventService eventService;
+    private final CompanyValidation companyValidation;
+    private final TenantAccessService tenantAccess;
+    private final MessageService messageService;
+
+    public TransportDocumentQueryService(CteRepository cteRepository, FiscalDocumentRepository documentRepository,
+                                         FiscalDocumentReferenceRepository referenceRepository, FiscalXmlEventService eventService,
+                                         CompanyValidation companyValidation, TenantAccessService tenantAccess,
+                                         MessageService messageService) {
+        this.cteRepository = cteRepository;
+        this.documentRepository = documentRepository;
+        this.referenceRepository = referenceRepository;
+        this.eventService = eventService;
+        this.companyValidation = companyValidation;
+        this.tenantAccess = tenantAccess;
+        this.messageService = messageService;
+    }
+
+    /** The filter of the list as it came in the query string. */
+    public record Filter(String companyId, LocalDate issuedFrom, LocalDate issuedTo, List<String> roles, String status,
+                         String nfeAccessKey, String search, int page, int size, String sort) {
+    }
+
+    @Transactional(readOnly = true)
+    public Page<TransportDocumentDTOs.Summary> list(Filter filter) {
+        UUID companyId = companyIdOf(filter.companyId());
+        if (filter.issuedFrom() == null) {
+            throw invalid("issuedFrom");
+        }
+        if (filter.issuedTo() == null || filter.issuedTo().isBefore(filter.issuedFrom())
+                || ChronoUnit.DAYS.between(filter.issuedFrom(), filter.issuedTo()) + 1 > MAX_DAYS) {
+            throw invalid("issuedTo");
+        }
+        if (filter.page() < 0) {
+            throw invalid("page");
+        }
+        if (filter.size() < 1 || filter.size() > MAX_SIZE) {
+            throw invalid("size");
+        }
+        Set<CompanyDocumentRole> roles = roles(filter.roles());
+        FiscalDocumentStatus status = status(filter.status());
+        String key = filter.nfeAccessKey() == null || filter.nfeAccessKey().isBlank() ? null : filter.nfeAccessKey().strip();
+        if (key != null && (key.length() != 44 || !key.chars().allMatch(Character::isDigit))) {
+            throw invalid("nfeAccessKey");
+        }
+        Sort sort = sort(filter.sort());
+        Company company = companyValidation.checkExist(companyId);
+
+        List<UUID> carrying = key == null ? NO_IDS : referenceRepository.ctesCarrying(company.getId(), key);
+        if (key != null && carrying.isEmpty()) {
+            return new PageImpl<>(List.of(), PageRequest.of(filter.page(), filter.size(), sort), 0);
+        }
+        String search = filter.search() == null || filter.search().isBlank() ? null : filter.search().strip();
+        String like = search == null ? null : "%" + search.toLowerCase(Locale.ROOT).replace("%", "").replace("_", "") + "%";
+        String digits = search == null ? null : DocumentNumbers.onlyDigits(search);
+        Page<Cte> page = cteRepository.search(company.getId(), filter.issuedFrom().atStartOfDay(),
+                filter.issuedTo().plusDays(1).atStartOfDay(), status, !roles.isEmpty(),
+                roles.contains(CompanyDocumentRole.ISSUER), roles.contains(CompanyDocumentRole.SENDER),
+                roles.contains(CompanyDocumentRole.SHIPPER), roles.contains(CompanyDocumentRole.RECEIVER),
+                roles.contains(CompanyDocumentRole.RECIPIENT), roles.contains(CompanyDocumentRole.TAKER), like,
+                digits == null || digits.isEmpty() ? null : "%" + digits + "%", key != null, carrying,
+                PageRequest.of(filter.page(), filter.size(), sort));
+        Map<UUID, long[]> counts = referenceRepository.counts(page.getContent().stream().map(Cte::getId).toList());
+        return page.map(cte -> summary(cte, counts.get(cte.getId())));
+    }
+
+    @Transactional(readOnly = true)
+    public TransportDocumentDTOs.Detail detail(UUID id) {
+        Cte cte = cteRepository.findById(id).filter(found -> !found.isDeleted()).orElseThrow(this::notFound);
+        if (!tenantAccess.isSameFirm(cte.getCompany().getAccountingFirm().getId()) || !tenantAccess.canAccessCompany(cte.getCompany().getId())) {
+            throw notFound();
+        }
+        List<FiscalDocumentReferenceRepository.Reference> references = referenceRepository.ofDocument(cte.getId());
+        long linked = references.stream().filter(reference -> reference.referencedDocumentId() != null).count();
+        TransportDocumentDTOs.Summary summary = summary(cte, new long[]{references.size(), linked});
+        List<TransportDocumentDTOs.NfeRef> refs = references.stream().map(reference -> new TransportDocumentDTOs.NfeRef(
+                reference.referencedAccessKey(), reference.referencedDocumentId(), reference.nfeNumber(),
+                reference.nfeIssuerName(), reference.nfeDocumentType())).toList();
+        List<TransportDocumentDTOs.Event> events = new ArrayList<>();
+        for (FiscalXmlEventDTO event : eventService.eventsOf(cte.getId())) {
+            events.add(new TransportDocumentDTOs.Event(event.type(), event.eventAt()));
+        }
+        CteIcms icms = cte.getIcms();
+        return new TransportDocumentDTOs.Detail(summary.id(), summary.accessKey(), summary.number(), summary.series(),
+                summary.issueDate(), summary.status(), summary.roles(), summary.primaryRole(), summary.issuerName(),
+                summary.takerRole(), summary.takerName(), summary.originUf(), summary.destinationUf(), summary.serviceTotal(),
+                summary.icmsAmount(), summary.nfeRefCount(), summary.linkedNfeCount(), summary.parsed(), cte.getCteType(),
+                cte.getServiceType(), cte.getModal(), cte.getCfop(), cte.getOperationNature(),
+                participant(cte.getIssuer(), cte.getIssuer() == null ? null : cte.getIssuer().uf()),
+                participant(cte.getSender(), cte.getSenderUf()), participant(cte.getShipper(), null),
+                participant(cte.getReceiver(), null),
+                participant(cte.getRecipient(), cte.getRecipient() == null ? null : cte.getRecipient().uf()),
+                participant(cte.getTaker(), cte.getTakerUf()),
+                cte.getRoute() == null ? null : new TransportDocumentDTOs.Route(cte.getRoute().originCityCode(),
+                        cte.getRoute().originUf(), cte.getRoute().destinationCityCode(), cte.getRoute().destinationUf()),
+                cte.getAmountReceivable(), cte.getCargoValue(),
+                icms == null ? null : new TransportDocumentDTOs.Icms(icms.group(), icms.cst(), icms.base(), icms.rate(), icms.amount()),
+                cte.getCanceledAt(), refs, events, cte.getXmlFilePath() != null && cte.getXmlPurgedAt() == null);
+    }
+
+    /** The company's CT-e that carry the note (CT-NSU-44: only the same company), latest first. */
+    @Transactional(readOnly = true)
+    public List<TransportDocumentDTOs.Summary> ofNote(UUID noteId) {
+        FiscalDocument note = documentRepository.findXmlDocument(noteId)
+                .orElseThrow(() -> new ResourceNotFoundException("error.entity.not.found", messageService.getMessage("error.entity.not.found")));
+        tenantAccess.assertCompanyAccess(note.getCompany());
+        if (note instanceof Cte || note.getAccessKey() == null) {
+            return List.of();
+        }
+        List<UUID> ids = referenceRepository.ctesCarrying(note.getCompany().getId(), note.getAccessKey());
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<Cte> ctes = cteRepository.findOfCompany(note.getCompany().getId(), ids);
+        Map<UUID, long[]> counts = referenceRepository.counts(ctes.stream().map(Cte::getId).toList());
+        return ctes.stream().map(cte -> summary(cte, counts.get(cte.getId()))).toList();
+    }
+
+    private TransportDocumentDTOs.Summary summary(Cte cte, long[] counts) {
+        CteParticipation participation = cte.getParticipation();
+        List<String> roles = new ArrayList<>();
+        if (participation != null) {
+            addIf(roles, participation.issuer(), CompanyDocumentRole.ISSUER);
+            addIf(roles, participation.sender(), CompanyDocumentRole.SENDER);
+            addIf(roles, participation.shipper(), CompanyDocumentRole.SHIPPER);
+            addIf(roles, participation.receiver(), CompanyDocumentRole.RECEIVER);
+            addIf(roles, participation.recipient(), CompanyDocumentRole.RECIPIENT);
+            addIf(roles, participation.taker(), CompanyDocumentRole.TAKER);
+        }
+        CteIcms icms = cte.getIcms();
+        return new TransportDocumentDTOs.Summary(cte.getId(), cte.getAccessKey(), cte.getNumber(), cte.getSeries(), cte.getIssueDate(),
+                cte.getStatus() == null ? null : cte.getStatus().name(), roles,
+                cte.getCompanyRole() == null ? null : cte.getCompanyRole().name(), cte.getIssuer() == null ? null : cte.getIssuer().name(),
+                cte.getTakerRole() == null ? null : cte.getTakerRole().name(), cte.getTaker() == null ? null : cte.getTaker().name(),
+                cte.getRoute() == null ? null : cte.getRoute().originUf(), cte.getRoute() == null ? null : cte.getRoute().destinationUf(),
+                cte.getTotalAmount(), icms == null ? null : icms.amount(), counts == null ? 0 : counts[0], counts == null ? 0 : counts[1],
+                !cte.isUnparsedCopy());
+    }
+
+    private static void addIf(List<String> roles, Boolean flag, CompanyDocumentRole role) {
+        if (Boolean.TRUE.equals(flag)) {
+            roles.add(role.name());
+        }
+    }
+
+    private static TransportDocumentDTOs.Participant participant(Party party, String uf) {
+        return party == null ? null : participant(party, party.name(), uf);
+    }
+
+    private static TransportDocumentDTOs.Participant participant(CteParty party, String uf) {
+        return party == null ? null : participant(party, party.name(), uf);
+    }
+
+    private static TransportDocumentDTOs.Participant participant(PartyIdentity party, String name, String uf) {
+        if (party.document() == null && name == null) {
+            return null;
+        }
+        return new TransportDocumentDTOs.Participant(mask(party.document()),
+                party.documentType() == null ? null : party.documentType().name(), name, uf);
+    }
+
+    /** CX-RN-05: a CPF shows only its middle ({@code ***.456.789-**}); a CNPJ as it is. */
+    static String mask(String document) {
+        if (document == null) {
+            return null;
+        }
+        String digits = DocumentNumbers.onlyDigits(document);
+        if (digits.length() != 11) {
+            return document;
+        }
+        return "***." + digits.substring(3, 6) + "." + digits.substring(6, 9) + "-**";
+    }
+
+    private Set<CompanyDocumentRole> roles(List<String> values) {
+        Set<CompanyDocumentRole> roles = EnumSet.noneOf(CompanyDocumentRole.class);
+        if (values == null) {
+            return roles;
+        }
+        for (String value : values) {
+            for (String part : value.split(",")) {
+                if (part.isBlank()) {
+                    continue;
+                }
+                try {
+                    CompanyDocumentRole role = CompanyDocumentRole.valueOf(part.strip().toUpperCase(Locale.ROOT));
+                    if (role == CompanyDocumentRole.THIRD_PARTY) {
+                        throw invalid("roles");
+                    }
+                    roles.add(role);
+                } catch (IllegalArgumentException e) {
+                    throw invalid("roles");
+                }
+            }
+        }
+        return roles;
+    }
+
+    private FiscalDocumentStatus status(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return FiscalDocumentStatus.valueOf(value.strip().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw invalid("status");
+        }
+    }
+
+    private Sort sort(String value) {
+        String text = value == null || value.isBlank() ? "issueDate,desc" : value.strip();
+        String[] parts = text.split(",");
+        String property = SORTS.get(parts[0].strip());
+        if (property == null || parts.length > 2) {
+            throw invalid("sort");
+        }
+        String direction = parts.length == 2 ? parts[1].strip().toLowerCase(Locale.ROOT) : "asc";
+        if (!direction.equals("asc") && !direction.equals("desc")) {
+            throw invalid("sort");
+        }
+        Sort.Direction dir = direction.equals("desc") ? Sort.Direction.DESC : Sort.Direction.ASC;
+        Sort sort = Sort.by(dir, property);
+        if (!property.equals("number")) {
+            sort = sort.and(Sort.by(dir, "number"));
+        }
+        return sort.and(Sort.by(Sort.Direction.ASC, "id"));
+    }
+
+    private UUID companyIdOf(String companyId) {
+        if (companyId == null || companyId.isBlank()) {
+            throw invalid("companyId");
+        }
+        try {
+            return UUID.fromString(companyId.strip());
+        } catch (IllegalArgumentException e) {
+            throw invalid("companyId");
+        }
+    }
+
+    private BadRequestException invalid(String field) {
+        return new BadRequestException("error.transport.filter.invalid", messageService.getMessage("error.transport.filter.invalid"),
+                Map.of("invalidField", field));
+    }
+
+    private ResourceNotFoundException notFound() {
+        return new ResourceNotFoundException("error.transport.document.not.found",
+                messageService.getMessage("error.transport.document.not.found"));
+    }
+}

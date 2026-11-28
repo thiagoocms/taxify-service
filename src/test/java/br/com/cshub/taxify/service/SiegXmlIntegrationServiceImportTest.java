@@ -361,7 +361,10 @@ class SiegXmlIntegrationServiceImportTest {
                 .contains("companyId=" + companyId, "type=NFE", "source=SEFAZ_DFE", "position=0", "keyHash=-");
     }
 
-    /** CT-FD-21: an uploaded NFC-e with a key of 43 digits is not stored (I-11); never the raw key in the log. */
+    /**
+     * CT-FD-21 / CT-NSU-31: an uploaded NFC-e with a key of 43 digits is not stored - refused before the model with
+     * MISSING_ACCESS_KEY (NSU-RN-30 e); never the raw key in the log.
+     */
     @Test
     void ct21AnUploadWithAKeyOf43DigitsIsNotStored() {
         String key43 = "2624111234567800019565001000000001100000001";
@@ -371,8 +374,9 @@ class SiegXmlIntegrationServiceImportTest {
 
         assertThat(result.totalPersistedNew()).isZero();
         assertThat(result.totalParseErrors()).isEqualTo(1);
-        assertThat(logLines("fiscal.document.invariant.violated")).singleElement().asString()
-                .contains("source=UPLOAD", "position=0").doesNotContain(key43).doesNotContain("12345678000195");
+        assertThat(result.rejections()).singleElement()
+                .satisfies(rejection -> assertThat(rejection.reason()).isEqualTo("MISSING_ACCESS_KEY"));
+        assertThat(String.join("\n", logLines(""))).doesNotContain(key43).doesNotContain("12345678000195");
     }
 
     /** QA B3: an uploaded NF-e whose infNFe Id carries no key ("NFe") is not stored either (I-07, CA-FD-10). */
@@ -455,7 +459,10 @@ class SiegXmlIntegrationServiceImportTest {
                 """.formatted(key, toma, recipient);
     }
 
-    /** CT-FD-37: E1 is the recipient and not the taker - RECIPIENT, cte_is_recipient, no direction; in no group - THIRD_PARTY. */
+    /**
+     * CT-FD-37: E1 is the recipient and not the taker - RECIPIENT, cte_is_recipient, no direction. In no group: refused
+     * with COMPANY_NOT_IN_DOCUMENT since NSU-RN-33 b (before, stored as THIRD_PARTY).
+     */
     @Test
     void ct37ACteUploadedByItsRecipientOrByAThirdParty() {
         String own = "11594485000105";
@@ -468,11 +475,11 @@ class SiegXmlIntegrationServiceImportTest {
         assertThat(recipient.getDirection()).isNull();
 
         org.mockito.Mockito.clearInvocations(xmlDocumentRepository);
-        service.importManual(companyId.toString(), cte("26261112345678000195570010000000021000000020", "99999999000191",
-                "<toma3><toma>0</toma></toma3>").getBytes(StandardCharsets.UTF_8));
-        Cte thirdParty = (Cte) saved();
-        assertThat(thirdParty.getCompanyRole()).isEqualTo(CompanyDocumentRole.THIRD_PARTY);
-        assertThat(thirdParty.getParticipation().hasAnyRole()).isFalse();
-        assertThat(thirdParty.getDirection()).isNull();
+        XmlDownloadResultDTO thirdParty = service.importManual(companyId.toString(), cte("26261112345678000195570010000000021000000020",
+                "99999999000191", "<toma3><toma>0</toma></toma3>").getBytes(StandardCharsets.UTF_8));
+        verify(xmlDocumentRepository, org.mockito.Mockito.never()).save(any());
+        assertThat(thirdParty.totalParseErrors()).isEqualTo(1);
+        assertThat(thirdParty.rejections()).singleElement()
+                .satisfies(rejection -> assertThat(rejection.reason()).isEqualTo("COMPANY_NOT_IN_DOCUMENT"));
     }
 }

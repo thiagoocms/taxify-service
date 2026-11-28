@@ -9,6 +9,8 @@ import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocument;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocumentItem;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalText;
+import br.com.cshub.taxify.domain.fiscaldocument.Route;
+import br.com.cshub.taxify.domain.fiscaldocument.CteIcms;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoiceHeader;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsTotals;
@@ -46,6 +48,7 @@ import br.com.cshub.taxify.enumerated.TaxpayerDocumentType;
 import br.com.cshub.taxify.integration.fiscalxml.NfeRetentions;
 import br.com.cshub.taxify.integration.nfse.NfseXml;
 import br.com.cshub.taxify.integration.sieg.CteParticipants;
+import br.com.cshub.taxify.integration.sieg.CteDetails;
 import br.com.cshub.taxify.domain.fiscaldocument.PartyDocuments;
 import br.com.cshub.taxify.integration.sieg.FiscalXmlMetadata;
 import br.com.cshub.taxify.service.FiscalDirections;
@@ -290,6 +293,24 @@ public final class FiscalDocumentFactory {
                            int metadataVersion, NfeRetentions retentions) {
         Cte cte = new Cte(company, source);
         fillCommon(cte, metadata.accessKey(), metadata.issueDate(), xmlFilePath, metadataVersion);
+        cte.setWithholdings(retentions == null ? null : retentions.toWithholdings());
+        fillCte(cte, metadata, company);
+        return cte;
+    }
+
+    /**
+     * NSU-RN-34: a CT-e copied without the parser re-read with the full one - groups, roles, details - keeping its id,
+     * key, origin and file. The version passes to the current parser's.
+     */
+    public static void refreshCte(Cte cte, FiscalXmlMetadata metadata, Company company, int metadataVersion) {
+        if (metadata.issueDate() != null) {
+            cte.setIssueDate(metadata.issueDate());
+        }
+        fillCte(cte, metadata, company);
+        cte.setMetadataVersion(metadataVersion);
+    }
+
+    private static void fillCte(Cte cte, FiscalXmlMetadata metadata, Company company) {
         CteParticipants groups = metadata.cte();
         CteParticipants.Party issuer = groups == null ? null : groups.issuer();
         CteParticipants.Party recipient = groups == null ? null : groups.recipient();
@@ -297,7 +318,6 @@ public final class FiscalDocumentFactory {
                 null, issuer == null ? null : issuer.name(), issuer == null ? null : issuer.uf(), null));
         cte.setRecipient(Party.tagged(PartyDocuments.of(metadata.recipientCnpj(), recipient == null ? null : recipient.cpf(),
                 "Cte.recipient"), null, recipient == null ? null : recipient.name(), recipient == null ? null : recipient.uf(), null));
-        cte.setWithholdings(retentions == null ? null : retentions.toWithholdings());
         if (groups != null) {
             cte.setSender(cteParty(groups.sender(), "Cte.sender"));
             cte.setSenderUf(groups.sender() == null ? null : groups.sender().uf());
@@ -306,9 +326,37 @@ public final class FiscalDocumentFactory {
             cte.setTaker(cteParty(groups.taker(), "Cte.taker"));
             cte.setTakerUf(groups.taker() == null ? null : groups.taker().uf());
             cte.setTakerRole(groups.takerRole());
+            applyDetails(cte, groups.details());
         }
         cte.assignParticipation(participation(company, metadata.issuerCnpj(), groups));
-        return cte;
+    }
+
+    /** B-NSU-06: what the full parser read of the CT-e (values as in the XML, CX-RN-32 and 33). */
+    public static void applyDetails(Cte cte, CteDetails details) {
+        if (details == null) {
+            return;
+        }
+        cte.setCteType(blankToNull(FiscalText.trimSpaces(details.cteType())));
+        cte.setServiceType(blankToNull(FiscalText.trimSpaces(details.serviceType())));
+        cte.setModal(blankToNull(FiscalText.trimSpaces(details.modal())));
+        cte.setCfop(blankToNull(details.cfop()));
+        cte.setOperationNature(blankToNull(details.operationNature()));
+        cte.setNumber(blankToNull(FiscalText.trimSpaces(details.number())));
+        cte.setSeries(blankToNull(FiscalText.trimSpaces(details.series())));
+        if (FiscalText.hasText(details.originUf()) || FiscalText.hasText(details.destinationUf())) {
+            cte.setRoute(new Route(blankToNull(FiscalText.trimSpaces(details.originCityCode())),
+                    blankToNull(FiscalText.trimSpaces(details.originUf())),
+                    blankToNull(FiscalText.trimSpaces(details.destinationCityCode())),
+                    blankToNull(FiscalText.trimSpaces(details.destinationUf()))));
+        }
+        cte.setTotalAmount(details.serviceTotal());
+        cte.setAmountReceivable(details.amountReceivable());
+        cte.setCargoValue(details.cargoValue());
+        CteDetails.Icms icms = details.icms();
+        if (icms != null) {
+            cte.setIcms(new CteIcms(icms.group(), blankToNull(FiscalText.trimSpaces(icms.cst())), icms.base(), icms.rate(),
+                    icms.amount()));
+        }
     }
 
     private static CteParticipation participation(Company company, String issuerCnpj, CteParticipants groups) {
