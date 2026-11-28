@@ -42,7 +42,9 @@ public record FiscalXmlSummaryDTO(
         /** SIEG, SEFAZ_DIST or UPLOAD - where the note came from first. */
         String origem,
         /** What the fiscal checks found on the note; null = nothing (or canceled - never checked). */
-        DivergenceSummary divergencias
+        DivergenceSummary divergencias,
+        /** NSU-RN-33 (a, additive): NFE, NFCE or CTE; {@code documentType} and {@code modelo} stay as they were. */
+        String fiscalDocumentType
 ) {
 
     /** {@code messages}: the first few, distinct - for the badge tooltip. */

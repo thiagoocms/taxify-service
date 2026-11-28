@@ -99,7 +99,8 @@ public final class FiscalXmlApiMapper {
                 document.getReviewStatus(),
                 cfops,
                 sourceName(document),
-                divergences
+                divergences,
+                document.getDocumentType() == null ? null : document.getDocumentType().name()
         );
     }
 

@@ -1,6 +1,10 @@
 package br.com.cshub.taxify.service.fiscaldocument;
 
+import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlSummaryDTO;
+import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlTotalsDTO;
+import br.com.cshub.taxify.dto.fiscalxml.XmlSearchFilterDTO;
 import br.com.cshub.taxify.dto.sieg.XmlDownloadResultDTO;
+import br.com.cshub.taxify.service.FiscalXmlQueryService;
 import br.com.cshub.taxify.dto.transport.TransportDocumentDTOs;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.repository.FiscalDocumentReferenceRepository;
@@ -43,7 +47,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
 @SpringBootTest(properties = {
         "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
-        "fiscal-xml.storage-path=target/cte-it-xml",
+        "fiscal-xml.sync.storage-path=target/cte-it-xml",
         "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
         "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
         "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
@@ -65,6 +69,8 @@ class CteTransportIntegrationTest {
     private CteMaintenance maintenance;
     @Autowired
     private FiscalDocumentReferenceRepository references;
+    @Autowired
+    private FiscalXmlQueryService noteQueries;
 
     private String firmId;
     private UUID e1;
@@ -255,6 +261,61 @@ class CteTransportIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT metadata_version FROM fiscal_documents WHERE id = ?", Integer.class, purged)).isZero();
         assertThat(queries.detail(UUID.fromString(purged)).parsed()).isFalse();
         assertThat(references.countPending()).isGreaterThanOrEqualTo(0);
+    }
+
+    @Test
+    void theNotesListAndCardsFilterByDocumentType() {
+        // CT-NSU-36 in small: 2 NF-e, 3 NFC-e and 1 CT-e of E1 in the month
+        upload(e1, NsuXmls.nfe(E1, OUTSIDER, ISSUED, 701), NsuXmls.nfe(E1, OUTSIDER, ISSUED, 702),
+                NsuXmls.nfe("65", E1, null, ISSUED, 703, "5102", "10.00"), NsuXmls.nfe("65", E1, null, ISSUED, 704, "5102", "10.00"),
+                NsuXmls.nfe("65", E1, null, ISSUED, 705, "5102", "10.00"),
+                NsuXmls.cte("57", OUTSIDER, E1, OUTSIDER, "0", null, ISSUED, 706, List.of()));
+        assertThat(search(null).getTotalElements()).isEqualTo(6);
+        assertThat(search(List.of("NFE")).getTotalElements()).isEqualTo(2);
+        assertThat(search(List.of("NFCE")).getContent()).extracting(FiscalXmlSummaryDTO::fiscalDocumentType)
+                .containsOnly("NFCE").hasSize(3);
+        assertThat(search(List.of("nfe", "NFCE")).getTotalElements()).isEqualTo(5);
+        assertThat(search(List.of("CTE")).getContent()).extracting(FiscalXmlSummaryDTO::fiscalDocumentType).containsExactly("CTE");
+        // the cards sum the goods types of the filter only: CT-e alone = zeros
+        FiscalXmlTotalsDTO cte = noteQueries.totals(filter(List.of("CTE")));
+        assertThat(cte.outbound().count() + cte.inbound().count()).isZero();
+        assertThat(cte.filtered()).isTrue();
+        FiscalXmlTotalsDTO nfce = noteQueries.totals(filter(List.of("NFCE")));
+        assertThat(nfce.outbound().count()).isEqualTo(3);
+        assertThat(nfce.outbound().total()).isEqualByComparingTo("30.00");
+        assertThatThrownBy(() -> search(List.of("XPTO"))).isInstanceOf(BadRequestException.class)
+                .satisfies(e -> {
+                    BadRequestException bad = (BadRequestException) e;
+                    assertThat(bad.getCode()).isEqualTo("error.document.filter.invalid");
+                    assertThat(bad.getExtras()).containsEntry("invalidField", "documentTypes");
+                });
+    }
+
+    private XmlSearchFilterDTO filter(List<String> types) {
+        return new XmlSearchFilterDTO(e1.toString(), LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), null, null, null, null,
+                null, null, null, null, null, null, types);
+    }
+
+    private Page<FiscalXmlSummaryDTO> search(List<String> types) {
+        return noteQueries.search(filter(types));
+    }
+
+    @Test
+    void aCopiedThirdPartyCteKeepsItsOldDirectionToo() {
+        // a CT-e copied by V87 where E3 is in no group, shown INBOUND by the old model
+        upload(e3, NsuXmls.cte("57", E2, E1, E3, "0", null, ISSUED, 94, List.of()));
+        String cteId = jdbc.queryForObject("SELECT id FROM fiscal_documents WHERE company_id = ? AND document_type = 'CTE'",
+                String.class, e3.toString());
+        // the company's document no longer matches any group: the re-read finds no role (THIRD_PARTY)
+        jdbc.update("UPDATE documents d JOIN companies c ON c.document_id = d.id SET d.number = ? WHERE c.id = ?",
+                "44555666000110", e3.toString());
+        jdbc.update("UPDATE fiscal_documents SET metadata_version = 0, direction = 'INBOUND', company_role = 'THIRD_PARTY'"
+                + " WHERE id = ?", cteId);
+
+        maintenance.reparseAll();
+
+        assertThat(jdbc.queryForMap("SELECT direction, company_role, metadata_version FROM fiscal_documents WHERE id = ?", cteId))
+                .containsEntry("direction", "INBOUND").containsEntry("company_role", "THIRD_PARTY");
     }
 
     @Test

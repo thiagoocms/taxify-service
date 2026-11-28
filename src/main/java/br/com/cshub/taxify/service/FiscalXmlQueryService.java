@@ -38,6 +38,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import br.com.cshub.taxify.enumerated.FiscalDocumentType;
 import br.com.cshub.taxify.enumerated.ReviewStatus;
 import br.com.cshub.taxify.service.fiscalcheck.DocumentDivergenceService;
 import org.springframework.data.domain.Page;
@@ -51,7 +52,9 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
+import java.util.EnumSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -293,8 +296,32 @@ public class FiscalXmlQueryService {
                 source,
                 XmlSearchFilterDTO.ONLY_SIEG.equals(dto.fonte()) ? comparisonCutoff : null,
                 XmlSearchFilterDTO.ONLY_SEFAZ.equals(dto.fonte()) ? comparisonCutoff : null,
-                cfops);
+                cfops, documentTypes(dto.documentTypes()));
         return new ScreenFilter(filter, withOrigin && source == null);
+    }
+
+    /** NSU-RN-33 (a): NFE, NFCE, CTE (any case); empty = the three. Another value: 400 error.document.filter.invalid. */
+    private Set<FiscalDocumentType> documentTypes(List<String> values) {
+        Set<FiscalDocumentType> types = EnumSet.noneOf(FiscalDocumentType.class);
+        if (values == null) {
+            return types;
+        }
+        for (String value : values) {
+            FiscalDocumentType type = null;
+            if (value != null) {
+                try {
+                    type = FiscalDocumentType.valueOf(value.strip().toUpperCase(Locale.ROOT));
+                } catch (IllegalArgumentException ignored) {
+                    type = null;
+                }
+            }
+            if (type == null || !FiscalDocumentSearchFilter.SCREEN_TYPES.contains(type)) {
+                throw new BadRequestException("error.document.filter.invalid", messageService.getMessage("error.document.filter.invalid"),
+                        Map.of("invalidField", "documentTypes"));
+            }
+            types.add(type);
+        }
+        return types;
     }
 
     /** {@code origem} of the API (SIEG, SEFAZ_DIST, UPLOAD) as the source of the model; null when it is no valid source. */

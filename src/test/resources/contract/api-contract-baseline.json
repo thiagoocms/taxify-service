@@ -5879,6 +5879,9 @@
           "enum" : [ "\"INBOUND\"", "\"OUTBOUND\"" ]
         },
         "divergencia" : "Boolean",
+        "documentTypes" : {
+          "array" : "String"
+        },
         "fonte" : "String",
         "numero" : "String",
         "origem" : "String",
@@ -5918,6 +5921,7 @@
           "documentType" : "String",
           "emitenteCpf" : "String",
           "emitenteNome" : "String",
+          "fiscalDocumentType" : "String",
           "id" : "java.util.UUID",
           "issueDate" : "LocalDateTime",
           "issuerCnpj" : "String",
@@ -6630,6 +6634,9 @@
           "enum" : [ "\"INBOUND\"", "\"OUTBOUND\"" ]
         },
         "divergencia" : "Boolean",
+        "documentTypes" : {
+          "array" : "String"
+        },
         "fonte" : "String",
         "numero" : "String",
         "origem" : "String",
