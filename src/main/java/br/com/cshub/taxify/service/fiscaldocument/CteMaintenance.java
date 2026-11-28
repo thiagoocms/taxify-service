@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.fiscaldocument;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.domain.fiscaldocument.Cte;
 import br.com.cshub.taxify.enumerated.CompanyDocumentRole;
 import br.com.cshub.taxify.enumerated.FiscalDirection;
@@ -127,7 +128,7 @@ public class CteMaintenance {
             }
         } catch (RuntimeException e) {
             failed++;
-            log.warn("cte.maintenance.failed routine={} error={}", routine, e.getClass().getSimpleName());
+            log.warn("cte.maintenance.failed routine={} error={}", routine, SqlErrors.describe(e));
         } finally {
             reservation.finish(run.get(), processed, failed);
         }
@@ -149,7 +150,7 @@ public class CteMaintenance {
         try {
             return reparseAll();
         } catch (RuntimeException e) {
-            log.warn("cte.reparse.failed error={}", e.getClass().getSimpleName());
+            log.warn("cte.reparse.failed error={}", SqlErrors.describe(e));
             return Map.of();
         } finally {
             running.set(false);
@@ -217,7 +218,7 @@ public class CteMaintenance {
             }
             return outcome == null ? Outcome.FAILED : outcome;
         } catch (RuntimeException e) {
-            log.warn("cte.reparse.document.failed id={} error={}", id, e.getClass().getSimpleName());
+            log.warn("cte.reparse.document.failed id={} error={}", id, SqlErrors.describe(e));
             try {
                 statusRepository.mark(id, CteReparseStatusRepository.FAILED, false, now);
             } catch (RuntimeException ignored) {
@@ -236,8 +237,9 @@ public class CteMaintenance {
         FiscalDirection copiedDirection = cte.getDirection();
         FiscalDocumentFactory.refreshCte(cte, metadata, cte.getCompany(), FiscalXmlMetadataParser.CURRENT_VERSION);
         CompanyDocumentRole role = cte.getCompanyRole();
+        // only what I-04-T tolerates on a copy (D-03): RECIPIENT or THIRD_PARTY shown INBOUND; anything else derived
         boolean keepDirection = (role == CompanyDocumentRole.RECIPIENT || role == CompanyDocumentRole.THIRD_PARTY)
-                && copiedDirection != null;
+                && copiedDirection == FiscalDirection.INBOUND;
         if (keepDirection) {
             // D-03: the visible direction of a copied RECIPIENT/THIRD_PARTY CT-e does not change; I-04-T tolerates it on a copy
             cte.assignRole(role, copiedDirection);

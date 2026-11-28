@@ -31,6 +31,8 @@ import br.com.cshub.taxify.exception.ResourceNotFoundException;
 import br.com.cshub.taxify.integration.sieg.FiscalXmlMetadata;
 import br.com.cshub.taxify.integration.sieg.FiscalXmlMetadataParser;
 import br.com.cshub.taxify.validation.CfopFilterValidation;
+import br.com.cshub.taxify.validation.DocumentTypesValidation;
+import org.springframework.beans.factory.annotation.Autowired;
 import br.com.cshub.taxify.validation.CompanyValidation;
 import br.com.cshub.taxify.domain.fiscaldocument.CfopFilter;
 import br.com.cshub.taxify.repository.FiscalDocumentSearchFilter;
@@ -38,7 +40,6 @@ import java.time.Clock;
 import java.util.ArrayList;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import br.com.cshub.taxify.enumerated.FiscalDocumentType;
 import br.com.cshub.taxify.enumerated.ReviewStatus;
 import br.com.cshub.taxify.service.fiscalcheck.DocumentDivergenceService;
 import org.springframework.data.domain.Page;
@@ -52,9 +53,7 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
-import java.util.EnumSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -80,6 +79,13 @@ public class FiscalXmlQueryService {
     private final TenantAccessService tenantAccessService;
     private final MessageService messageService;
     private final CfopFilterValidation cfopFilterValidation;
+    /** NSU-RN-33 (a); the component when there is one (the tests build the service by hand). */
+    private DocumentTypesValidation documentTypesValidation;
+
+    @Autowired(required = false)
+    public void setDocumentTypesValidation(DocumentTypesValidation documentTypesValidation) {
+        this.documentTypesValidation = documentTypesValidation;
+    }
     private final Clock clock;
 
     public FiscalXmlQueryService(FiscalDocumentRepository documentRepository, GoodsInvoiceRepository goodsInvoiceRepository,
@@ -91,6 +97,7 @@ public class FiscalXmlQueryService {
                                  Clock clock) {
         this.divergenceService = divergenceService;
         this.cfopFilterValidation = cfopFilterValidation;
+        this.documentTypesValidation = new DocumentTypesValidation(messageService);
         this.clock = clock;
         this.fileStorage = fileStorage;
         this.eventService = eventService;
@@ -296,33 +303,11 @@ public class FiscalXmlQueryService {
                 source,
                 XmlSearchFilterDTO.ONLY_SIEG.equals(dto.fonte()) ? comparisonCutoff : null,
                 XmlSearchFilterDTO.ONLY_SEFAZ.equals(dto.fonte()) ? comparisonCutoff : null,
-                cfops, documentTypes(dto.documentTypes()));
+                cfops, documentTypesValidation.check(dto.documentTypes()));
         return new ScreenFilter(filter, withOrigin && source == null);
     }
 
-    /** NSU-RN-33 (a): NFE, NFCE, CTE (any case); empty = the three. Another value: 400 error.document.filter.invalid. */
-    private Set<FiscalDocumentType> documentTypes(List<String> values) {
-        Set<FiscalDocumentType> types = EnumSet.noneOf(FiscalDocumentType.class);
-        if (values == null) {
-            return types;
-        }
-        for (String value : values) {
-            FiscalDocumentType type = null;
-            if (value != null) {
-                try {
-                    type = FiscalDocumentType.valueOf(value.strip().toUpperCase(Locale.ROOT));
-                } catch (IllegalArgumentException ignored) {
-                    type = null;
-                }
-            }
-            if (type == null || !FiscalDocumentSearchFilter.SCREEN_TYPES.contains(type)) {
-                throw new BadRequestException("error.document.filter.invalid", messageService.getMessage("error.document.filter.invalid"),
-                        Map.of("invalidField", "documentTypes"));
-            }
-            types.add(type);
-        }
-        return types;
-    }
+
 
     /** {@code origem} of the API (SIEG, SEFAZ_DIST, UPLOAD) as the source of the model; null when it is no valid source. */
     private static DocumentSourceKey sourceOf(String origem) {

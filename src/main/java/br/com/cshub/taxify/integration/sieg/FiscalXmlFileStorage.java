@@ -86,7 +86,10 @@ public class FiscalXmlFileStorage {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCompletion(int status) {
-                if (status != STATUS_COMMITTED) {
+                if (status == STATUS_UNKNOWN) {
+                    // the commit's outcome is unknown: the file may be the row's - kept, never deleted on a doubt
+                    log.warn("fiscal.xml.file.commit.unknown company={}", companyId);
+                } else if (status == STATUS_ROLLED_BACK) {
                     try {
                         delete(location);
                     } catch (IOException | RuntimeException e) {

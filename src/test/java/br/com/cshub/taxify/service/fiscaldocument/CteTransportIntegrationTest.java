@@ -301,6 +301,24 @@ class CteTransportIntegrationTest {
     }
 
     @Test
+    void aCopiedCteShownOutboundAsRecipientGetsTheDerivedDirectionAndLeavesTheSweep() {
+        // the old model showed it OUTBOUND, which no copy tolerance keeps: the re-read derives the direction (none)
+        upload(e3, NsuXmls.cte("57", E2, E1, E3, "0", null, ISSUED, 95, List.of()));
+        String cteId = jdbc.queryForObject("SELECT id FROM fiscal_documents WHERE company_id = ? AND document_type = 'CTE'",
+                String.class, e3.toString());
+        jdbc.update("UPDATE fiscal_documents SET metadata_version = 0, direction = 'OUTBOUND' WHERE id = ?", cteId);
+
+        assertThat(maintenance.reparseAll()).containsEntry(CteMaintenance.Outcome.REPARSED, 1);
+
+        assertThat(jdbc.queryForMap("SELECT direction, company_role, metadata_version FROM fiscal_documents WHERE id = ?", cteId))
+                .containsEntry("company_role", "RECIPIENT").satisfies(row -> {
+                    assertThat(row.get("direction")).isNull();
+                    assertThat(((Number) row.get("metadata_version")).intValue()).isPositive();
+                });
+        assertThat(maintenance.reparseAll()).isEmpty();
+    }
+
+    @Test
     void aCopiedThirdPartyCteKeepsItsOldDirectionToo() {
         // a CT-e copied by V87 where E3 is in no group, shown INBOUND by the old model
         upload(e3, NsuXmls.cte("57", E2, E1, E3, "0", null, ISSUED, 94, List.of()));
