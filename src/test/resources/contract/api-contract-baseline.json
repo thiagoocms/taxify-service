@@ -641,6 +641,11 @@
         "required" : false,
         "default" : "false"
       },
+      "query:missingCertificate" : {
+        "type" : "boolean",
+        "required" : false,
+        "default" : "false"
+      },
       "query:sort" : {
         "type" : "String",
         "required" : false
@@ -837,7 +842,12 @@
           "mapKey" : "String",
           "mapValue" : "Long"
         },
-        "lastAttemptAt" : "OffsetDateTime"
+        "lastAttemptAt" : "OffsetDateTime",
+        "missingCertificate" : {
+          "adn" : "long",
+          "companies" : "long",
+          "sefaz" : "long"
+        }
       }
     }
   },
@@ -2640,6 +2650,11 @@
         "required" : false,
         "default" : "false"
       },
+      "query:missingCertificate" : {
+        "type" : "boolean",
+        "required" : false,
+        "default" : "false"
+      },
       "query:firmId" : {
         "type" : "UUID",
         "required" : false
@@ -2840,7 +2855,12 @@
           "mapKey" : "String",
           "mapValue" : "Long"
         },
-        "lastAttemptAt" : "OffsetDateTime"
+        "lastAttemptAt" : "OffsetDateTime",
+        "missingCertificate" : {
+          "adn" : "long",
+          "companies" : "long",
+          "sefaz" : "long"
+        }
       }
     }
   },

@@ -15,6 +15,7 @@ import java.util.Set;
 /**
  * Validações de entrada do painel da captura (CP-RN-13, CP-RN-14): filtros, ordem e página. Valor desconhecido,
  * página negativa ou tamanho fora de 1..{@code TAXIFY_CAPTURE_PANEL_MAX_PAGE_SIZE}: 400 {@code error.generic.bad.request}.
+ * O filtro "sem certificado" (spec 2026-11-28, CNC-RN-08) exclui {@code situacao} e o canal SIEG: os dois também 400.
  */
 @Component
 public class CapturePanelValidation {
@@ -29,9 +30,13 @@ public class CapturePanelValidation {
         STATUS, NAME, NEXT_ATTEMPT
     }
 
-    /** Os filtros já validados. */
+    /**
+     * Os filtros já validados.
+     *
+     * @param missingCertificate SEFAZ ou ADN {@code NOT_CONFIGURED} (só o {@code channel}, quando informado) - CNC-RN-08
+     */
     public record Filter(Set<CaptureSituation> situations, CaptureChannel channel, ItemType type, String search,
-                         boolean includeInactive, Sort sort, int page, int size) {
+                         boolean includeInactive, Sort sort, int page, int size, boolean missingCertificate) {
     }
 
     /** Bigger than any real scope (thousands of companies): a nonsense page is a 400, never a 500. */
@@ -46,7 +51,7 @@ public class CapturePanelValidation {
     }
 
     public Filter check(List<String> situations, String channel, String type, String search, boolean includeInactive,
-                        String sort, int page, int size) {
+                        String sort, int page, int size, boolean missingCertificate) {
         if (page < 0 || page > MAX_PAGE || size < 1 || size > properties.getMaxPageSize()) {
             throw badRequest();
         }
@@ -68,9 +73,13 @@ public class CapturePanelValidation {
         if (term != null && term.length() > 150) {
             throw badRequest();
         }
-        return new Filter(parsed, blank(channel) ? null : parse(CaptureChannel.class, channel),
-                blank(type) ? null : parse(ItemType.class, type), term, includeInactive,
-                blank(sort) ? Sort.STATUS : parseSort(sort), page, size);
+        CaptureChannel parsedChannel = blank(channel) ? null : parse(CaptureChannel.class, channel);
+        // CNC-RN-08: the certificate card and the situation cards are exclusive; SIEG is never "not configured"
+        if (missingCertificate && (!parsed.isEmpty() || parsedChannel == CaptureChannel.SIEG)) {
+            throw badRequest();
+        }
+        return new Filter(parsed, parsedChannel, blank(type) ? null : parse(ItemType.class, type), term, includeInactive,
+                blank(sort) ? Sort.STATUS : parseSort(sort), page, size, missingCertificate);
     }
 
     private Sort parseSort(String value) {

@@ -184,13 +184,23 @@ public class CapturePanelQueryService {
 
         Map<String, Long> byStatus = new LinkedHashMap<>();
         for (CaptureSituation situation : List.of(CaptureSituation.EM_DIA, CaptureSituation.PENDENTE, CaptureSituation.ATRASADA,
-                CaptureSituation.COM_ERRO, CaptureSituation.NUNCA_TENTADA, CaptureSituation.FORA_DO_PLANO, CaptureSituation.BLOQUEADA)) {
+                CaptureSituation.COM_ERRO, CaptureSituation.NUNCA_TENTADA, CaptureSituation.NOT_CONFIGURED,
+                CaptureSituation.FORA_DO_PLANO, CaptureSituation.BLOQUEADA)) {
             byStatus.put(situation.name(), 0L);
         }
         LocalDateTime lastAttempt = null;
         int neverAttempted = 0;
+        // CNC-RN-07: the same base as byStatus (after incluirInativas, before the situation, type and search filters)
+        long missingCompanies = 0;
+        long missingSefaz = 0;
+        long missingAdn = 0;
         for (Evaluated item : inScope) {
             byStatus.merge(item.overall.situation().name(), 1L, Long::sum);
+            boolean sefazMissing = missingCertificate(item, CaptureChannel.SEFAZ);
+            boolean adnMissing = missingCertificate(item, CaptureChannel.ADN);
+            missingSefaz += sefazMissing ? 1 : 0;
+            missingAdn += adnMissing ? 1 : 0;
+            missingCompanies += sefazMissing || adnMissing ? 1 : 0;
             if (item.row.lastAttemptAt() != null && (lastAttempt == null || item.row.lastAttemptAt().isAfter(lastAttempt))) {
                 lastAttempt = item.row.lastAttemptAt();
             }
@@ -209,7 +219,8 @@ public class CapturePanelQueryService {
         int totalPages = (int) Math.ceil(filtered.size() / (double) filter.size());
 
         return new CapturePanelResponseDTO(
-                new CapturePanelResponseDTO.Summary(byStatus, offset(lastAttempt)),
+                new CapturePanelResponseDTO.Summary(byStatus,
+                        new CapturePanelResponseDTO.MissingCertificate(missingCompanies, missingSefaz, missingAdn), offset(lastAttempt)),
                 queueDto(context, scope, neverAttempted),
                 new CapturePanelResponseDTO.Page(content, filtered.size(), totalPages, filter.page(), filter.size()));
     }
@@ -385,6 +396,11 @@ public class CapturePanelQueryService {
     // ------------------------------------------------------------------ filter and order (CP-RN-13, CP-RN-14)
 
     private boolean matches(Evaluated item, Filter filter, Context context) {
+        if (filter.missingCertificate() && !(filter.channel() == null
+                ? missingCertificate(item, CaptureChannel.SEFAZ) || missingCertificate(item, CaptureChannel.ADN)
+                : missingCertificate(item, filter.channel()))) {
+            return false;
+        }
         if (!filter.situations().isEmpty()) {
             CaptureSituation situation = filter.channel() == null ? item.overall.situation() : switch (filter.channel()) {
                 case SIEG -> item.siegVerdict.situation();
@@ -402,6 +418,16 @@ public class CapturePanelQueryService {
             return false;
         }
         return true;
+    }
+
+    /** SEFAZ or ADN without the A1 certificate of the company or of the head office (CNC-RN-07, CNC-RN-08); SIEG never. */
+    private static boolean missingCertificate(Evaluated item, CaptureChannel channel) {
+        Verdict verdict = switch (channel) {
+            case SIEG -> null;
+            case SEFAZ -> item.sefazVerdict;
+            case ADN -> item.adnVerdict;
+        };
+        return verdict != null && verdict.situation() == CaptureSituation.NOT_CONFIGURED;
     }
 
     private static boolean matchesType(Evaluated item, ItemType type, Context context) {
@@ -574,7 +600,7 @@ public class CapturePanelQueryService {
     }
 
     private CaptureCompanyDTO.LastFailure lastFailureDto(Evaluated item, String statusReason) {
-        StageFacts stage = CaptureSituationRules.lastFailure(item.stages);
+        StageFacts stage = CaptureSituationRules.lastFailure(stagesForLastFailure(item));
         if (stage == null) {
             return null;
         }
@@ -584,6 +610,27 @@ public class CapturePanelQueryService {
                 message, !stage.failure(), stage.consecutiveFailures(), offset(stage.lastSuccessAt()), stageMemory(stage),
                 // the open failure that is already the company's statusReason: the screen shows it once
                 stage.failure() && message != null && message.equals(statusReason));
+    }
+
+    /**
+     * CNC-RN-06: without the open SEFAZ_DIST / NFSE_ADN failure of a channel not configured or whose certificate arrived
+     * after it (CNC-RN-05); the stage list of the detail still has it.
+     */
+    private static Map<CaptureStage, StageFacts> stagesForLastFailure(Evaluated item) {
+        boolean hideSefaz = CaptureSituationRules.hidesOpenStageFailure(item.sefazVerdict);
+        boolean hideAdn = CaptureSituationRules.hidesOpenStageFailure(item.adnVerdict);
+        if (!hideSefaz && !hideAdn) {
+            return item.stages;
+        }
+        Map<CaptureStage, StageFacts> kept = new EnumMap<>(CaptureStage.class);
+        item.stages.forEach((stage, facts) -> {
+            boolean hidden = facts != null && facts.failure()
+                    && ((hideSefaz && stage == CaptureStage.SEFAZ_DIST) || (hideAdn && stage == CaptureStage.NFSE_ADN));
+            if (!hidden) {
+                kept.put(stage, facts);
+            }
+        });
+        return kept;
     }
 
     /** The failure's message with the certificate's validity (CERT_EXPIRED) - the same text as the channel's. */

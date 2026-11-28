@@ -10,8 +10,21 @@ import java.util.Map;
  */
 public record CapturePanelResponseDTO(Summary summary, Queue queue, Page page) {
 
-    /** Contagem por situação geral (sem os filtros de situação) e a última empresa atendida do escopo (CP-RN-12). */
-    public record Summary(Map<String, Long> byStatus, OffsetDateTime lastAttemptAt) {
+    /**
+     * Contagem por situação geral (sem os filtros de situação), as empresas sem certificado A1 (CNC-RN-07) e a última
+     * empresa atendida do escopo (CP-RN-12).
+     */
+    public record Summary(Map<String, Long> byStatus, MissingCertificate missingCertificate, OffsetDateTime lastAttemptAt) {
+    }
+
+    /**
+     * Sem certificado A1 da empresa nem da matriz (spec 2026-11-28, CNC-RN-07), na mesma base do {@code byStatus}.
+     *
+     * @param companies empresas com SEFAZ ou ADN {@code NOT_CONFIGURED}
+     * @param sefaz     empresas com o SEFAZ {@code NOT_CONFIGURED}
+     * @param adn       empresas com o ADN {@code NOT_CONFIGURED}
+     */
+    public record MissingCertificate(long companies, long sefaz, long adn) {
     }
 
     /**
