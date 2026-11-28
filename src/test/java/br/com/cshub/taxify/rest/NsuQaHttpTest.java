@@ -19,7 +19,11 @@ import br.com.cshub.taxify.service.capture.nsu.FakeCursorProvider;
 import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
 import br.com.cshub.taxify.support.NsuXmls;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -331,6 +335,10 @@ class NsuQaHttpTest {
         String carla = token("carla.admin");
         ExecutorService pool = Executors.newFixedThreadPool(4);
         CountDownLatch start = new CountDownLatch(1);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        logs.start();
+        root.addAppender(logs);
         try {
             List<Future<Resp>> calls = new ArrayList<>();
             for (int i = 0; i < 4; i++) {
@@ -352,6 +360,13 @@ class NsuQaHttpTest {
             assertThat(duplicated).isEqualTo(3);
         } finally {
             pool.shutdownNow();
+            root.detachAppender(logs);
+        }
+        // no line of the race carries the key or the CNPJ (Hibernate's SQL error lines are off; ours log codes only)
+        for (ILoggingEvent event : logs.list) {
+            String line = event.getFormattedMessage() + (event.getThrowableProxy() == null ? ""
+                    : " " + event.getThrowableProxy().getMessage());
+            assertThat(line).as(event.getLoggerName()).doesNotContain(key).doesNotContain(E1);
         }
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_documents WHERE company_id = ? AND access_key = ?",
                 Integer.class, a1, key)).isEqualTo(1);
