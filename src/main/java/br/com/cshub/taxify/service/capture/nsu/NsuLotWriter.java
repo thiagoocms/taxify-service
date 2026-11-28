@@ -110,4 +110,40 @@ public class NsuLotWriter {
         statsRepository.add(streamId, statDay, counters, nowRecife);
         return counters;
     }
+
+    /**
+     * A batch that failed to store several times in a row, isolated: one document in its own transaction - what it
+     * stored goes into {@code counters} only when it commits.
+     */
+    @Transactional
+    public void storeOne(Routed item, DocumentSourceKey source, NsuCounters counters) {
+        NsuCounters own = new NsuCounters();
+        for (Company company : companyRepository.findAllById(item.decision().companies())) {
+            XmlDownloadResultDTO result = ingestion.ingestCaptured(company, List.of(item.xml()), source, RetrievalMode.NSU);
+            if (item.decision().outcome() == NsuRouting.Outcome.OLD_EVENT) {
+                own.oldEventsApplied += result.totalEventsRecorded();
+            } else {
+                own.storedNew += result.totalPersistedNew();
+                own.duplicated += result.totalDuplicatedSkipped();
+                own.parseErrors += result.totalParseErrors();
+                own.eventsStored += result.totalEventsRecorded();
+            }
+        }
+        counters.storedNew += own.storedNew;
+        counters.duplicated += own.duplicated;
+        counters.parseErrors += own.parseErrors;
+        counters.eventsStored += own.eventsStored;
+        counters.oldEventsApplied += own.oldEventsApplied;
+    }
+
+    /** The advance and the counters of an isolated batch (its documents already stored one by one). */
+    @Transactional
+    public void advanceOnly(String streamId, String owner, Long expectedCursor, NsuAdvance advance, CaptureStreamCode warning,
+                            NsuCounters counters, LocalDate statDay, Instant now, LocalDateTime nowRecife) {
+        if (streamRepository.advance(streamId, owner, expectedCursor, advance.cursor(), advance.missingCursor(),
+                advance.missingAttempts(), warning, now) != 1) {
+            throw new CursorConflict();
+        }
+        statsRepository.add(streamId, statDay, counters, nowRecife);
+    }
 }

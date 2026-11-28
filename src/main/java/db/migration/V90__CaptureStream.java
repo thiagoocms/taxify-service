@@ -5,7 +5,8 @@ package db.migration;
  * cursor. Uma linha por escopo (escritório, {@code scope_type = FIRM}) x provedor x modo x tipo x lado ({@code *} no
  * escopo do escritório). Reserva por {@code UPDATE} condicional em {@code lease_until}; o cursor só avança com
  * {@code WHERE cursor_value <=> :esperado AND lease_owner = :instancia}. {@code missing_cursor}/{@code missing_attempts}:
- * o primeiro NSU que não veio e em quantos ticks ele já foi pedido (NSU-RN-10). Instantes em UTC (NSU-RN-19). Tabela
+ * o primeiro NSU que não veio e em quantos ticks ele já foi pedido (NSU-RN-10); {@code failed_batch_*}: o lote que não
+ * gravou e quantas vezes seguidas (depois de N, os documentos dele vão um a um). Instantes em UTC (NSU-RN-19). Tabela
  * nova e pequena (uma linha por escritório com o NSU ligado): nenhuma versão anterior a lê.
  */
 public class V90__CaptureStream extends TableMigration {
@@ -28,6 +29,8 @@ public class V90__CaptureStream extends TableMigration {
         column("lease_until", "datetime(6)");
         column("missing_cursor", "bigint");
         column("missing_attempts", "int not null default 0");
+        column("failed_batch_from", "bigint");
+        column("failed_batch_attempts", "int not null default 0");
         column("gap_from", "bigint");
         column("gap_to", "bigint");
         column("start_search_point", "bigint");

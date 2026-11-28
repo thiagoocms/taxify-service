@@ -30,6 +30,12 @@ public final class NsuCounters {
     public int searchRequests;
     public int repositionedNsus;
 
+    public NsuCounters copy() {
+        NsuCounters copy = new NsuCounters();
+        copy.add(this);
+        return copy;
+    }
+
     public void add(NsuCounters other) {
         requests += other.requests;
         fetched += other.fetched;

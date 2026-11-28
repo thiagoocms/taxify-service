@@ -22,6 +22,8 @@ public enum CaptureStreamCode {
     PROVIDER_UNAVAILABLE,
     /** A ZIP that does not open, an envelope that does not parse or says it failed. */
     PROVIDER_BAD_RESPONSE,
+    /** A batch could not be stored (database, storage, or a document that breaks the write) - done again on the next tick. */
+    STORE_FAILED,
     /** The firm has no API key of the provider (FD-RN-44): no call is made. */
     CREDENTIAL_MISSING
 }

@@ -28,6 +28,8 @@ public class FakeCursorProvider implements CursorCaptureProvider {
     public final AtomicInteger singleCalls = new AtomicInteger();
     /** The next calls answered with 429. */
     public final AtomicInteger rateLimitedCalls = new AtomicInteger();
+    /** A pause in every range call (two cycles at the same time). */
+    public volatile long rangeDelayMillis = 0;
     public volatile long first = 1;
     public volatile long last = 0;
 
@@ -39,6 +41,7 @@ public class FakeCursorProvider implements CursorCaptureProvider {
         batchCalls.set(0);
         singleCalls.set(0);
         rateLimitedCalls.set(0);
+        rangeDelayMillis = 0;
         first = 1;
         last = 0;
     }
@@ -52,6 +55,13 @@ public class FakeCursorProvider implements CursorCaptureProvider {
     public NsuRange range(String credential) {
         rangeCalls.incrementAndGet();
         limited();
+        if (rangeDelayMillis > 0) {
+            try {
+                Thread.sleep(rangeDelayMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         return new NsuRange(first, last);
     }
 

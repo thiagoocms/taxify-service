@@ -88,8 +88,33 @@ public class CaptureStreamRepository {
     /** NSU-RN-08: 1 = this instance holds the stream until {@code until}; 0 = another instance has it. */
     public int reserve(String id, String owner, Instant now, Instant until) {
         return jdbc.update("UPDATE capture_stream SET lease_owner = :owner, lease_until = :until, last_attempt_at = :now"
-                        + " WHERE id = :id AND (lease_until IS NULL OR lease_until < :now OR lease_owner = :owner)",
+                        + " WHERE id = :id AND (lease_until IS NULL OR lease_until < :now)",
                 params().addValue("id", id).addValue("owner", owner).addValue("now", utc(now)).addValue("until", utc(until)));
+    }
+
+    /** Extends this owner's lease (before each batch): 0 = the lease was lost. */
+    public int renew(String id, String owner, Instant now, Instant until) {
+        return jdbc.update("UPDATE capture_stream SET lease_until = :until WHERE id = :id AND lease_owner = :owner"
+                        + " AND lease_until >= :now",
+                params().addValue("id", id).addValue("owner", owner).addValue("now", utc(now)).addValue("until", utc(until)));
+    }
+
+    /**
+     * A batch that could not be stored (not a cursor conflict): its first NSU, how many times in a row, and the code.
+     * Auto-commit, outside the rolled-back transaction of the batch. @return the attempts so far
+     */
+    public int recordBatchFailure(String id, long from, CaptureStreamCode code, Instant at) {
+        jdbc.update("UPDATE capture_stream SET failed_batch_attempts = IF(failed_batch_from <=> :from, failed_batch_attempts + 1, 1),"
+                        + " failed_batch_from = :from, failure_code = :code, last_failure_at = :at WHERE id = :id",
+                params().addValue("id", id).addValue("from", from).addValue("code", code.name()).addValue("at", utc(at)));
+        Integer attempts = jdbc.queryForObject("SELECT failed_batch_attempts FROM capture_stream WHERE id = :id",
+                params().addValue("id", id), Integer.class);
+        return attempts == null ? 1 : attempts;
+    }
+
+    public void clearBatchFailure(String id) {
+        jdbc.update("UPDATE capture_stream SET failed_batch_from = NULL, failed_batch_attempts = 0 WHERE id = :id",
+                params().addValue("id", id));
     }
 
     public int release(String id, String owner) {

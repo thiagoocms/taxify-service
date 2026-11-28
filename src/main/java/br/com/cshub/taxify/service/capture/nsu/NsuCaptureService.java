@@ -50,7 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Supplier;
 
 /**
  * One cycle of the NSU stream of a firm (NSU-RN-07 to 13, 22 to 25): the lease, the range (at most every
@@ -96,7 +96,8 @@ public class NsuCaptureService {
     private final NsuModeService modeService;
     private final SiegNsuProperties properties;
     private final Clock clock;
-    private final String owner;
+    /** The instance part of each cycle's lease owner (diagnosis only); the owner itself is new on every cycle. */
+    private final String instance;
 
     public NsuCaptureService(CursorCaptureProvider provider, FiscalXmlEnvelopeReader envelopeReader,
                              CaptureStreamRepository streamRepository, CaptureStreamStatsRepository statsRepository,
@@ -119,9 +120,16 @@ public class NsuCaptureService {
         this.periodRequests = periodRequests;
         this.properties = properties;
         this.clock = clock;
-        String suffix = Long.toHexString(ThreadLocalRandom.current().nextLong());
-        String base = reservation.instanceId() + "#" + suffix;
-        this.owner = base.length() > 60 ? base.substring(base.length() - 60) : base;
+        String id = reservation.instanceId();
+        this.instance = id.length() > 23 ? id.substring(0, 23) : id;
+    }
+
+    /**
+     * A lease owner of its own for each cycle (at most 60 characters): two cycles of the same instance (the cron and a
+     * "Sincronizar agora" at the same time) never share a lease - the second one is BUSY.
+     */
+    private String newOwner() {
+        return instance + "#" + UUID.randomUUID();
     }
 
     public String providerKey() {
@@ -141,10 +149,11 @@ public class NsuCaptureService {
                     CaptureStreamCode.CREDENTIAL_MISSING);
         }
         Instant now = clock.instant();
+        String owner = newOwner();
         if (streamRepository.reserve(stream.id(), owner, now, now.plusSeconds(properties.getLeaseSeconds())) != 1) {
             return CycleResult.busy();
         }
-        Cycle cycle = new Cycle(firmId, stream, credential, deadline, trigger);
+        Cycle cycle = new Cycle(firmId, stream, credential, deadline, trigger, owner);
         try {
             return cycle.run(started);
         } catch (CursorProviderException e) {
@@ -160,8 +169,9 @@ public class NsuCaptureService {
             return cycle.result(Status.FAILED, started, CaptureStreamCode.NSU_SEARCH_FAILED);
         } catch (RuntimeException e) {
             cycle.flushPending();
+            streamRepository.recordFailure(stream.id(), CaptureStreamCode.STORE_FAILED, clock.instant());
             log.warn("capture.nsu.cycle.failed streamId={} error={}", stream.id(), e.getClass().getSimpleName());
-            return cycle.result(Status.FAILED, started, null);
+            return cycle.result(Status.FAILED, started, CaptureStreamCode.STORE_FAILED);
         } finally {
             streamRepository.release(stream.id(), owner);
         }
@@ -173,6 +183,7 @@ public class NsuCaptureService {
 
     /** The state of one cycle - one per call, never shared. */
     private final class Cycle {
+        private final String owner;
         private final UUID firmId;
         private final String streamId;
         private final String credential;
@@ -195,7 +206,8 @@ public class NsuCaptureService {
         private int eventsStored;
         private NsuRouting.FirmCompanies companies;
 
-        Cycle(UUID firmId, Stream stream, String credential, Instant deadline, Trigger trigger) {
+        Cycle(UUID firmId, Stream stream, String credential, Instant deadline, Trigger trigger, String owner) {
+            this.owner = owner;
             this.firmId = firmId;
             this.streamId = stream.id();
             this.credential = credential;
@@ -220,7 +232,7 @@ public class NsuCaptureService {
                 return result(Status.FAILED, started, null);
             }
             companies = firmCompanies();
-            while (clock.instant().isBefore(deadline) && streamRepository.holds(streamId, owner, clock.instant())) {
+            while (clock.instant().isBefore(deadline) && renewLease()) {
                 long[] batch = NsuAdvance.nextBatch(cursor, range.last(), properties.getBatchSize());
                 if (batch == null) {
                     upToDate = true;
@@ -367,21 +379,25 @@ public class NsuCaptureService {
             batchCounters.skippedNsu += advance.skipped().size();
             CaptureStreamCode warning = advance.skipped().isEmpty() ? null : CaptureStreamCode.NSU_SKIPPED;
             try {
-                lotWriter.store(streamId, owner, cursor, advance, routed, DocumentSourceKey.SIEG, warning, batchCounters,
-                        LocalDate.now(clock), clock.instant(), LocalDateTime.now(clock));
+                // a copy: the counters of a batch that rolls back are not the ones of its retry
+                batchCounters = lotWriter.store(streamId, owner, cursor, advance, routed, DocumentSourceKey.SIEG, warning,
+                        batchCounters.copy(), LocalDate.now(clock), clock.instant(), LocalDateTime.now(clock));
             } catch (NsuLotWriter.CursorConflict e) {
                 pending.requests += batchCounters.requests;
                 log.info("capture.nsu.cursor.conflict streamId={}", streamId);
                 return false;
-            } catch (DataIntegrityViolationException e) {
-                if (DuplicateKeys.isDuplicateKey(e)) {
+            } catch (RuntimeException e) {
+                if (e instanceof DataIntegrityViolationException && DuplicateKeys.isDuplicateKey(e)) {
                     // CT-NSU-32: another instance or an upload stored the same key at the same time - done again next tick
                     pending.requests += batchCounters.requests;
                     log.info("capture.nsu.batch.retry streamId={} reason=duplicate", streamId);
                     return false;
                 }
-                throw e;
+                if (!isolate(from, advance, routed, batchCounters, e)) {
+                    return false;
+                }
             }
+            streamRepository.clearBatchFailure(streamId);
             if (!advance.skipped().isEmpty()) {
                 log.info("capture.nsu.skipped streamId={} nsus={}", streamId, advance.skipped());
             }
@@ -393,6 +409,68 @@ public class NsuCaptureService {
             missingCursor = advance.missingCursor();
             missingAttempts = advance.missingAttempts();
             return advance.missingCursor() == null;
+        }
+
+        /**
+         * A batch that does not store (not a conflict): the failure is recorded (code of the list, the class only in the
+         * log) and the batch is done again next tick. After {@code maxRetries} failures of the same batch in a row, its
+         * documents go one by one, each in its own transaction: the one that keeps failing is skipped (counted in
+         * {@code parse_errors} and {@code skipped_nsu}, {@code NSU_SKIPPED}) and the cursor goes on - a poisoned XML never
+         * holds the stream forever. A failure of everything (storage down) never advances.
+         *
+         * @return true when the batch was stored this way and the cursor moved
+         */
+        private boolean isolate(long from, NsuAdvance advance, List<NsuLotWriter.Routed> routed, NsuCounters batchCounters,
+                                RuntimeException failure) {
+            pending.requests += batchCounters.requests;
+            int attempts = streamRepository.recordBatchFailure(streamId, from, CaptureStreamCode.STORE_FAILED, clock.instant());
+            log.warn("capture.nsu.batch.failed streamId={} from={} attempts={} error={}", streamId, from, attempts,
+                    failure.getClass().getSimpleName());
+            if (attempts < Math.max(1, properties.getMaxRetries())) {
+                return false;
+            }
+            NsuCounters isolated = batchCounters.copy();
+            isolated.requests = 0;
+            int failed = 0;
+            for (NsuLotWriter.Routed item : routed) {
+                try {
+                    lotWriter.storeOne(item, DocumentSourceKey.SIEG, isolated);
+                } catch (RuntimeException e) {
+                    failed++;
+                    log.warn("capture.nsu.document.skipped streamId={} error={}", streamId, e.getClass().getSimpleName());
+                }
+            }
+            if (!routed.isEmpty() && failed == routed.size()) {
+                return false; // nothing stored: not a document of its own - the stream waits
+            }
+            isolated.parseErrors += failed;
+            isolated.skippedNsu += failed;
+            CaptureStreamCode warning = failed > 0 || !advance.skipped().isEmpty() ? CaptureStreamCode.NSU_SKIPPED : null;
+            try {
+                lotWriter.advanceOnly(streamId, owner, cursor, advance, warning, isolated, LocalDate.now(clock), clock.instant(),
+                        LocalDateTime.now(clock));
+            } catch (NsuLotWriter.CursorConflict e) {
+                log.info("capture.nsu.cursor.conflict streamId={}", streamId);
+                return false;
+            }
+            batchCounters.storedNew = isolated.storedNew;
+            batchCounters.duplicated = isolated.duplicated;
+            batchCounters.parseErrors = isolated.parseErrors;
+            batchCounters.eventsStored = isolated.eventsStored;
+            batchCounters.oldEventsApplied = isolated.oldEventsApplied;
+            batchCounters.skippedNsu = isolated.skippedNsu;
+            batchCounters.requests = 0;
+            return true;
+        }
+
+        /** The lease for one more batch; false = lost (another instance took the stream). */
+        private boolean renewLease() {
+            Instant now = clock.instant();
+            if (streamRepository.renew(streamId, owner, now, now.plusSeconds(properties.getLeaseSeconds())) == 1) {
+                return true;
+            }
+            log.info("capture.nsu.lease.lost streamId={}", streamId);
+            return false;
         }
 
         private List<NsuLotWriter.Routed> route(List<byte[]> xmls, NsuCounters batchCounters) {
@@ -471,7 +549,7 @@ public class NsuCaptureService {
         }
 
         /** NSU-RN-11: an HTTP 429 waits 1, 2, 4... s (with jitter), outside any transaction, then tries again. */
-        private <T> T withBackoff(java.util.function.Supplier<T> call) {
+        private <T> T withBackoff(Supplier<T> call) {
             int attempt = 0;
             while (true) {
                 try {
@@ -481,7 +559,9 @@ public class NsuCaptureService {
                         throw e;
                     }
                     streamRepository.recordWarning(streamId, CaptureStreamCode.RATE_LIMITED);
-                    if (!rateLimiter.pause(ProviderRateLimiter.backoffMillis(attempt))) {
+                    long wait = ProviderRateLimiter.backoffMillis(attempt);
+                    // never past the cycle's budget, and the lease is renewed before going on
+                    if (clock.instant().plusMillis(wait).isAfter(deadline) || !rateLimiter.pause(wait) || !renewLease()) {
                         throw e;
                     }
                 }

@@ -28,6 +28,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -365,6 +366,58 @@ class NsuCaptureIntegrationTest {
         assertThat(result.status()).isEqualTo(NsuCaptureService.Status.BUSY);
         assertThat(sieg.rangeCalls.get() + sieg.batchCalls.get()).isZero();
         assertThat(stream().leaseOwner()).isEqualTo("outra-instancia");
+    }
+
+    @Test
+    void twoCyclesOfTheSameInstanceAtTheSameTimeNeverShareTheLease() throws Exception {
+        cursorAt(0);
+        sieg.documents.put(1L, NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", 1));
+        sieg.last = 1;
+        sieg.rangeDelayMillis = 1_500;
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<NsuCaptureService.CycleResult> first = pool.submit(
+                    () -> captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED));
+            Thread.sleep(400);
+            Future<NsuCaptureService.CycleResult> second = pool.submit(
+                    () -> captureService.runCycle(firmId, NsuCaptureService.Trigger.SYNC_NOW));
+            assertThat(second.get().status()).isEqualTo(NsuCaptureService.Status.BUSY);
+            assertThat(first.get().status()).isEqualTo(NsuCaptureService.Status.DONE);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(documentsOf(company1)).isEqualTo(1);
+        assertThat(sieg.rangeCalls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void aPoisonedXmlInTheMiddleOfTheBatchIsSkippedAfterTheRetriesAndTheCursorGoesOn() {
+        cursorAt(0);
+        for (long nsu = 1; nsu <= 5; nsu++) {
+            sieg.documents.put(nsu, NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", (int) nsu));
+        }
+        // a number longer than its column: the row breaks only on the write, not on the parser nor on the invariants
+        String poisoned = new String(NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", 3), StandardCharsets.UTF_8)
+                .replace("<nNF>3</nNF>", "<nNF>" + "9".repeat(60) + "</nNF>");
+        sieg.documents.put(3L, poisoned.getBytes(StandardCharsets.UTF_8));
+        sieg.last = 5;
+
+        NsuCaptureService.CycleResult first = captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(first.cursorTo()).isEqualTo(0);
+        assertThat(documentsOf(company1)).isZero();
+        assertThat(stream().failureCode()).isEqualTo("STORE_FAILED");
+
+        // max-retries=2: the second tick takes the documents one by one, skips the poisoned one and moves on
+        clock.set(NOW.plusMinutes(5));
+        NsuCaptureService.CycleResult second = captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(second.cursorTo()).isEqualTo(5);
+        assertThat(documentsOf(company1)).isEqualTo(4);
+        assertThat(stream().warningCode()).isEqualTo("NSU_SKIPPED");
+        Map<String, Object> stats = stats();
+        assertThat(((Number) stats.get("parse_errors")).intValue()).isEqualTo(1);
+        assertThat(((Number) stats.get("stored_new")).intValue()).isEqualTo(4);
+        assertThat(jdbc.queryForObject("SELECT failed_batch_attempts FROM capture_stream WHERE scope_id = ?", Integer.class,
+                firmId.toString())).isZero();
     }
 
     @Test
