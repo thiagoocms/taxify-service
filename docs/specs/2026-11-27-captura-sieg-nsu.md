@@ -683,8 +683,9 @@ Tudo nasce desligado: `TAXIFY_SIEG_NSU_ENABLED=false`, `TAXIFY_CAPTURE_PERIOD_QU
   `THIRD_PARTY`; a mesma recusa vale para as capturas.
 - Correção encontrada: o parser lia o `infDoc/infNFe` de um CT-e como se fosse uma NF-e (CT-e com NF-e transportada
   era recusado pela I-07). Agora o CT-e é reconhecido primeiro.
-- Fora desta entrega: `documentTypes` na lista e nos totais de notas e `fiscalDocumentType` no resumo (outra pessoa
-  mexe na mesma consulta).
+- `documentTypes` na lista e nos totais e `fiscalDocumentType` no resumo: entraram depois do merge do filtro de CFOP,
+  como componente do `FiscalDocumentSearchFilter` (cláusula `type(d) in`, e `narrowsTheScope` quando não são os três
+  tipos). Valor fora de `NFE`/`NFCE`/`CTE`: 400 `error.document.filter.invalid` (`invalidField = documentTypes`).
 
 **Ajustes da revisão (2026-11-28):**
 - Lease por ciclo: cada `runCycle` tem o próprio dono, e a reserva não aceita o mesmo dono de novo. Dois ciclos da
@@ -702,3 +703,18 @@ Tudo nasce desligado: `TAXIFY_SIEG_NSU_ENABLED=false`, `TAXIFY_CAPTURE_PERIOD_QU
   `metadata_version = 0` (a tolerância da I-04-T); a tela mostra `parsed = true` pelo resultado `REPARSED`.
 - **Pendente do D-CX-04:** CT-e simplificado (`tpCTe` 5 e 6) não tem tratamento próprio; continua lido como CT-e
   comum até a conferência no MOC do CT-e vigente.
+
+**Ajustes do QA (2026-11-28):**
+- "Sincronizar agora": `imported_any_mode` conta só NF-e (modelo 55), porque o `provider_total` da linha NFE é de NF-e;
+  as NFC-e que o NSU traz nunca cobrem uma NF-e que falta. O `Skip` do modo por período não mudou (já conta só
+  `SIEG`/`PERIOD`, e o modo por período só pede NF-e).
+- Upload simultâneo da mesma chave: a violação de `uk_fiscal_documents_company_key` relê o pacote uma vez e a nota
+  conta como `duplicated` (sem 500). As linhas de erro de SQL do Hibernate (que citam a chave) ficam desligadas no log.
+- NSU-RN-37: só a data de abertura do cadastro encurta a janela; sem ela, valem os 12 meses (a primeira nota no Taxify
+  não é início de atividade).
+- NSU-RN-05: o arquivo de um documento novo ganha um nome só dele (`<chave>-<8 hex>.xml`) e é apagado quando a
+  transação não confirma; nunca sobra arquivo de cliente sem linha, nem se apaga o arquivo de outra linha.
+- O aviso do fluxo (`warning_code`) é limpo pelo ciclo seguinte que termina sem aviso novo; o `capture.nsu.tick` sem
+  trabalho vai para DEBUG.
+- Releitura: o CT-e copiado `THIRD_PARTY` com direção `INBOUND` também mantém a direção (a tolerância da I-04-T passou a
+  valer para `RECIPIENT` e `THIRD_PARTY` copiados).
