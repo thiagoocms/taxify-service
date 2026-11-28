@@ -3,20 +3,19 @@ package br.com.cshub.taxify.rest;
 import br.com.cshub.taxify.integration.mail.MailMessage;
 import br.com.cshub.taxify.integration.mail.MailSender;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -48,19 +47,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * permissao), 404, 405, 409 (limite do teste e cadastro duplicado), 415 e 429. O 500 e o 503 estao em
  * {@link ErrorContractServerErrorsIntegrationTest}. Nenhum corpo ecoa texto interno (nome de classe, SQL, parser).
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        "taxify.saas.signup-enabled=true",
-        "taxify.saas.terms-version=QA-2026-11",
+@TaxifySpringBootTest
+@TestPropertySource(properties = {
+        "taxify.saas.signup-enabled=true", "taxify.saas.terms-version=QA-2026-11",
         "taxify.platform.admin-logins=qa.err.admin",
-        "taxify.platform.firm-id=" + ErrorContractIntegrationTest.PLATFORM_FIRM,
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false"
+        "taxify.platform.firm-id=" + ErrorContractIntegrationTest.PLATFORM_FIRM
 })
-@AutoConfigureMockMvc
 class ErrorContractIntegrationTest {
 
     static final String PLATFORM_FIRM = "00000000-0000-0000-0000-00000000cf04";

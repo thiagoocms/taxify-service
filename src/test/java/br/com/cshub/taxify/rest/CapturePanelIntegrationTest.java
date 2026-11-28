@@ -19,6 +19,7 @@ import br.com.cshub.taxify.service.capture.CapturePriorityService;
 import br.com.cshub.taxify.service.capture.CaptureStageRecorder;
 import br.com.cshub.taxify.service.firmaccess.FirmAccessService;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -26,17 +27,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -74,24 +73,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <p><b>Só roda contra um MySQL local</b> ({@code DB_HOST=localhost}); cada teste confere a URL real da conexão.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
+@TaxifySpringBootTest
+@TestPropertySource(properties = {
         "taxify.platform.admin-logins=it.cp.csadmin",
         "taxify.platform.firm-id=" + CapturePanelIntegrationTest.PLATFORM_FIRM,
         "taxify.capture-panel.platform-enabled=true",
-        "taxify.capture-priority.purge-enabled=false",
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false", "taxify.saas.access-enabled=false",
-        "taxify.pendency-alerts.enabled=false", "taxify.password.reset-purge-enabled=false",
         // the SIEG capture "on" for the panel and the button, but its cron never fires: the test runs the ticks itself
         "fiscal-xml.sync.enabled=true", "fiscal-xml.sync.cron=-", "fiscal-xml.sync.batch-size=2",
-        "fiscal-xml.sync.reference-date=2026-11-27",
-        "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "sefaz.dist.ufs=PE", "nfse.adn.enabled=false", "audit.enabled=false",
-        "pendencies.enabled=false", "acessorias.sync-enabled=false", "billing.sync-enabled=false",
-        "efisco.sync.enabled=false", "efisco.certidao.enabled=false"
+        "fiscal-xml.sync.reference-date=2026-11-27", "sefaz.dist.ufs=PE"
 })
-@AutoConfigureMockMvc
 class CapturePanelIntegrationTest {
 
     static final String PLATFORM_FIRM = "00000000-0000-0000-0000-0000000c0de1";

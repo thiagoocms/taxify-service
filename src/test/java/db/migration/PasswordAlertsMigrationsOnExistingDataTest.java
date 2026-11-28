@@ -1,10 +1,10 @@
 package db.migration;
 
+import br.com.cshub.taxify.support.IntegrationTest;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -28,8 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Usa um banco descartavel proprio (taxify_qa_migr2) do MySQL local - criado e apagado pelo teste; so com
  * DB_HOST=localhost. Nunca toca o banco da aplicacao.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
+@IntegrationTest
 class PasswordAlertsMigrationsOnExistingDataTest {
 
     private static final String SCRATCH = "taxify_qa_migr2";

@@ -5,15 +5,13 @@ import br.com.cshub.taxify.integration.mail.MailMessage;
 import br.com.cshub.taxify.integration.mail.MailSender;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
 import br.com.cshub.taxify.service.pendency.alert.PendencyAlertScheduler;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
@@ -22,6 +20,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -57,20 +56,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <p><b>Só roda contra um MySQL local</b> ({@code DB_HOST=localhost}); cada teste confere a URL real da conexão.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false", "taxify.saas.access-enabled=false",
-        "taxify.password.reset-enabled=true", "taxify.password.reset-purge-enabled=false",
-        // the digest is run by the test itself (sendDue), never by its cron
-        "taxify.pendency-alerts.enabled=false",
-        "taxify.mail.send-interval-ms=0",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false"
+@TaxifySpringBootTest
+@TestPropertySource(properties = {
+        "taxify.password.reset-enabled=true", "taxify.mail.send-interval-ms=0"
 })
-@AutoConfigureMockMvc
 class PasswordAndAlertsIntegrationTest {
 
     private static final String BASE = "/api/v1";

@@ -7,6 +7,7 @@ import br.com.cshub.taxify.dto.fiscalrule.ProductRuleSuggestionDTO.OtherUnit;
 import br.com.cshub.taxify.dto.fiscalrule.ProductRuleSuggestionDTO.UnitPrice;
 import br.com.cshub.taxify.repository.FiscalDocumentItemRepository;
 import br.com.cshub.taxify.repository.ProductFiscalRuleRepository;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import br.com.cshub.taxify.validation.CompanyValidation;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -15,9 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
@@ -39,15 +38,7 @@ import static org.mockito.Mockito.when;
  * items without a price or quantity (CT-06), and the number of statements whatever the number of products (CT-13).
  * Fictitious data.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false"
-})
+@TaxifySpringBootTest
 class ProductRuleSuggestionUnitPriceIntegrationTest {
 
     private static final String SUPPLIER_A = "11222333000181";

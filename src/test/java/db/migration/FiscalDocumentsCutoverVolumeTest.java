@@ -1,12 +1,12 @@
 package db.migration;
 
+import br.com.cshub.taxify.support.IntegrationTest;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -24,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * companies with their sync control - times {@code FD_VOLUME_FACTOR} (default 1; 10 for the 10x rehearsal). Measures
  * V86 to V89 and checks that everything was copied and the parity passed. Prints only counts and milliseconds.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1")
+@IntegrationTest
 class FiscalDocumentsCutoverVolumeTest {
 
     private static final int DOCUMENTS = 1_580;

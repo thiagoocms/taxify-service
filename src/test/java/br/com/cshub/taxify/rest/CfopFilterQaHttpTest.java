@@ -1,18 +1,19 @@
 package br.com.cshub.taxify.rest;
 
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -51,18 +52,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Dados fictícios (@exemplo.test, CNPJ fictício válido), apagados no fim. Só roda com DB_HOST=localhost.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+@TaxifySpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@TestPropertySource(properties = {
         "taxify.platform.admin-logins=it.qacf.csadmin",
-        "taxify.platform.firm-id=" + CfopFilterQaHttpTest.PLATFORM_FIRM,
-        "taxify.capture-priority.purge-enabled=false",
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false", "taxify.saas.access-enabled=false",
-        "taxify.pendency-alerts.enabled=false", "taxify.password.reset-purge-enabled=false",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false",
-        "pendencies.enabled=false", "acessorias.sync-enabled=false", "billing.sync-enabled=false",
-        "efisco.sync.enabled=false", "efisco.certidao.enabled=false"
+        "taxify.platform.firm-id=" + CfopFilterQaHttpTest.PLATFORM_FIRM
 })
 class CfopFilterQaHttpTest {
 

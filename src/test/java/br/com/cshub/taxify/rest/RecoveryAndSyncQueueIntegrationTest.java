@@ -22,22 +22,21 @@ import br.com.cshub.taxify.service.firmaccess.FirmAccessService;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
 import br.com.cshub.taxify.service.fronteira.EfiscoSyncScheduler;
 import br.com.cshub.taxify.service.fronteira.EfiscoSyncService;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -84,20 +83,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <p>So roda com {@code DB_HOST=localhost}. Dados ficticios; limpa no {@code @AfterEach}.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        // the daily purge and trial notices never run on their own against the shared test database
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
+@TaxifySpringBootTest
+@TestPropertySource(properties = {
         "taxify.platform.admin-logins=qa.rec.admin",
-        "taxify.platform.firm-id=" + RecoveryAndSyncQueueIntegrationTest.PLATFORM_FIRM,
-        "fiscal-xml.storage-path=target/qa-fiscal-xml",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false"
+        "taxify.platform.firm-id=" + RecoveryAndSyncQueueIntegrationTest.PLATFORM_FIRM
 })
-@AutoConfigureMockMvc
 class RecoveryAndSyncQueueIntegrationTest {
 
     static final String PLATFORM_FIRM = "00000000-0000-0000-0000-00000000cf03";

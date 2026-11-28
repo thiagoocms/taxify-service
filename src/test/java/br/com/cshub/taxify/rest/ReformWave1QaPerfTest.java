@@ -4,16 +4,18 @@ import br.com.cshub.taxify.config.StockSurveyProperties;
 import br.com.cshub.taxify.domain.reform.stock.PurchaseCfops;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
 import br.com.cshub.taxify.service.reform.StockSurveyScheduler;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
@@ -43,15 +45,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @EnabledIfEnvironmentVariable(named = "QA_PERF", matches = "1")
 @EnabledIfEnvironmentVariable(named = "DB_NAME", matches = "taxify_qa_perf_reform")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
-        "taxify.reform.stock-survey.enabled=true", "taxify.reform.stock-survey.cron=-", "taxify.reform.stock-survey.retry-cron=-",
-        "taxify.capture-priority.purge-enabled=false",
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false", "taxify.saas.access-enabled=false",
-        "taxify.pendency-alerts.enabled=false", "taxify.password.reset-purge-enabled=false",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false",
-        "pendencies.enabled=false", "acessorias.sync-enabled=false", "billing.sync-enabled=false",
-        "efisco.sync.enabled=false", "efisco.certidao.enabled=false"
+@TaxifySpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@TestPropertySource(properties = {
+        "taxify.reform.stock-survey.enabled=true", "taxify.reform.stock-survey.cron=-",
+        "taxify.reform.stock-survey.retry-cron=-"
 })
 class ReformWave1QaPerfTest {
 

@@ -9,6 +9,7 @@ import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
 import br.com.cshub.taxify.domain.fiscaldocument.LegacyFiscalDocumentTranslator;
 import br.com.cshub.taxify.domain.fiscalrule.ProductFiscalRule;
 import br.com.cshub.taxify.domain.fiscalrule.ProductRules;
+import br.com.cshub.taxify.support.IntegrationTest;
 import legacy.xml.FiscalXmlDocument;
 import legacy.xml.FiscalXmlDocumentItem;
 import legacy.xml.FiscalXmlEvent;
@@ -26,7 +27,6 @@ import org.hibernate.persister.entity.EntityPersister;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -81,8 +81,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>The ids of the fixtures are made UUIDs first (the old entities map them as {@code UUID}), with the same
  * {@code MD5} rule for every table, so the links between the rows stay.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
+@IntegrationTest
 class TranslatorAndCutoverParityTest {
 
     private static final LocalDateTime COPIED_AT = LocalDateTime.of(2026, 11, 27, 3, 0);

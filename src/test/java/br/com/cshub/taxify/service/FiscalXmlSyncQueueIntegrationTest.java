@@ -11,12 +11,12 @@ import br.com.cshub.taxify.repository.FiscalXmlSyncControlRepository;
 import br.com.cshub.taxify.repository.SubscriptionRepository;
 import br.com.cshub.taxify.service.firmaccess.FirmAccessService;
 import br.com.cshub.taxify.service.firmaccess.RoutineGate;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.mockito.Mockito;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.fiscaldocument.CapturePeriodCount;
@@ -26,7 +26,6 @@ import br.com.cshub.taxify.enumerated.FiscalDocumentType;
 import br.com.cshub.taxify.repository.CapturePeriodCountRepository;
 import br.com.cshub.taxify.service.capture.CaptureCountsService;
 import java.time.YearMonth;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.Timestamp;
@@ -59,17 +58,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Only runs with {@code DB_HOST=localhost}. Fictitious data, removed in {@code @AfterEach}.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        // the daily purge and trial notices never run on their own against the shared test database
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
-        "fiscal-xml.storage-path=target/qa-fiscal-xml",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false"
-})
+@TaxifySpringBootTest
 class FiscalXmlSyncQueueIntegrationTest {
 
     private static final Random RANDOM = new Random();

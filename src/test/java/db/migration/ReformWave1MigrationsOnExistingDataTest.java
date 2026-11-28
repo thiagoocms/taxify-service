@@ -1,11 +1,11 @@
 package db.migration;
 
+import br.com.cshub.taxify.support.IntegrationTest;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.migration.Context;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -33,8 +33,7 @@ import static org.mockito.Mockito.when;
  * <p>Own scratch database (taxify_qa_reform1) of the local MySQL, created and dropped by the test; only with
  * DB_HOST=localhost.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
+@IntegrationTest
 class ReformWave1MigrationsOnExistingDataTest {
 
     private static final String SCRATCH = "taxify_qa_reform1";

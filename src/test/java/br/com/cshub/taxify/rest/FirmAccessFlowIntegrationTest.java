@@ -3,19 +3,18 @@ package br.com.cshub.taxify.rest;
 import br.com.cshub.taxify.integration.mail.MailMessage;
 import br.com.cshub.taxify.integration.mail.MailSender;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -51,22 +50,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * {@code @AfterEach} tudo o que criou (escritórios do cadastro, o escritório e o admin da plataforma, usuários,
  * documentos, aceites, links, assinaturas e eventos).
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        // the daily purge and trial notices never run on their own against the shared test database
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
-        "taxify.saas.signup-enabled=true",
-        "taxify.saas.terms-version=IT-2026-11",
+@TaxifySpringBootTest
+@TestPropertySource(properties = {
+        "taxify.saas.signup-enabled=true", "taxify.saas.terms-version=IT-2026-11",
         "taxify.platform.admin-logins=it.csadmin.f1",
-        "taxify.platform.firm-id=" + FirmAccessFlowIntegrationTest.PLATFORM_FIRM,
-        // no scheduler talks to the outside world during the test
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false"
+        "taxify.platform.firm-id=" + FirmAccessFlowIntegrationTest.PLATFORM_FIRM
 })
-@AutoConfigureMockMvc
 class FirmAccessFlowIntegrationTest {
 
     static final String PLATFORM_FIRM = "00000000-0000-0000-0000-00000000cf01";
