@@ -12,6 +12,7 @@ import org.springframework.stereotype.Repository;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -51,8 +52,7 @@ public interface CteRepository extends AbstractJpaRepository<Cte, UUID> {
     @Query("select c from Cte c where c.id in :ids and c.company.id = :companyId and c.deleted = false order by c.issueDate desc, c.id")
     List<Cte> findOfCompany(@Param("companyId") UUID companyId, @Param("ids") Collection<UUID> ids);
 
-    /** NSU-RN-34: the next CT-e copied without the parser, by id (keyset), with a file not purged. */
-    @Query("select c.id from Cte c where c.metadataVersion = 0 and c.deleted = false and c.xmlPurgedAt is null"
-            + " and c.xmlFilePath is not null and cast(c.id as string) > :after order by cast(c.id as string)")
-    List<UUID> findUnparsedAfter(@Param("after") String after, Pageable page);
+    /** NSU-RN-34: where the XML of the CT-e is (read before the re-read's transaction). */
+    @Query("select c.xmlFilePath from Cte c where c.id = :id and c.deleted = false and c.xmlPurgedAt is null")
+    Optional<String> findXmlPath(@Param("id") UUID id);
 }

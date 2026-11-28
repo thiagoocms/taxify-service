@@ -104,6 +104,7 @@ class CteTransportIntegrationTest {
         for (UUID company : companies) {
             String id = company.toString();
             jdbc.update("DELETE r FROM fiscal_document_references r JOIN fiscal_documents d ON d.id = r.document_id WHERE d.company_id = ?", id);
+            jdbc.update("DELETE s FROM cte_reparse_status s JOIN fiscal_documents d ON d.id = s.document_id WHERE d.company_id = ?", id);
             jdbc.update("DELETE i FROM fiscal_document_items i JOIN fiscal_documents d ON d.id = i.document_id WHERE d.company_id = ?", id);
             for (int pass = 0; pass < 3; pass++) {
                 for (String table : jdbc.queryForList("SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = DATABASE()"
@@ -243,8 +244,10 @@ class CteTransportIntegrationTest {
         jdbc.update("UPDATE fiscal_documents SET metadata_version = 0, xml_file_path = 'nao-existe/arquivo-ficticio.xml'"
                 + " WHERE id = ?", purged);
 
-        maintenance.reparseAll();
-        maintenance.reparseAll();
+        assertThat(maintenance.reparseAll()).containsEntry(CteMaintenance.Outcome.REPARSED, 1)
+                .containsEntry(CteMaintenance.Outcome.WITHOUT_FILE, 1);
+        // both left the sweep: the second run (the next boot, 05:40) reads nothing
+        assertThat(maintenance.reparseAll()).isEmpty();
 
         assertThat(jdbc.queryForMap("SELECT metadata_version, cte_type, total_amount, cte_icms_group FROM fiscal_documents WHERE id = ?",
                 cteId)).containsEntry("cte_type", "0").containsEntry("cte_icms_group", "ICMS00")
@@ -252,5 +255,24 @@ class CteTransportIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT metadata_version FROM fiscal_documents WHERE id = ?", Integer.class, purged)).isZero();
         assertThat(queries.detail(UUID.fromString(purged)).parsed()).isFalse();
         assertThat(references.countPending()).isGreaterThanOrEqualTo(0);
+    }
+
+    @Test
+    void aCopiedCteThatStaysRecipientKeepsTheDirectionOfTheOldModel() {
+        // E3 only the recipient (the taker is the sender, toma3 = 0); the old model showed it INBOUND (D-03)
+        upload(e3, NsuXmls.cte("57", E2, E1, E3, "0", null, ISSUED, 93, List.of()));
+        String cteId = jdbc.queryForObject("SELECT id FROM fiscal_documents WHERE company_id = ? AND document_type = 'CTE'",
+                String.class, e3.toString());
+        jdbc.update("UPDATE fiscal_documents SET metadata_version = 0, direction = 'INBOUND', cte_type = NULL WHERE id = ?", cteId);
+
+        maintenance.reparseAll();
+
+        assertThat(jdbc.queryForMap("SELECT metadata_version, direction, company_role, cte_type FROM fiscal_documents WHERE id = ?",
+                cteId)).containsEntry("direction", "INBOUND").containsEntry("company_role", "RECIPIENT")
+                .containsEntry("cte_type", "0").satisfies(row -> assertThat(((Number) row.get("metadata_version")).intValue()).isZero());
+        assertThat(jdbc.queryForObject("SELECT kept_legacy_direction FROM cte_reparse_status WHERE document_id = ?", Boolean.class,
+                cteId)).isTrue();
+        assertThat(queries.detail(UUID.fromString(cteId)).parsed()).isTrue();
+        assertThat(maintenance.reparseAll()).isEmpty();
     }
 }

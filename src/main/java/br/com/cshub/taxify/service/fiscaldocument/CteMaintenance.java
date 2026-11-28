@@ -1,12 +1,15 @@
 package br.com.cshub.taxify.service.fiscaldocument;
 
 import br.com.cshub.taxify.domain.fiscaldocument.Cte;
+import br.com.cshub.taxify.enumerated.CompanyDocumentRole;
+import br.com.cshub.taxify.enumerated.FiscalDirection;
 import br.com.cshub.taxify.enumerated.InvariantScope;
 import br.com.cshub.taxify.exception.FiscalDocumentInvariantException;
 import br.com.cshub.taxify.integration.sieg.FiscalXmlFileStorage;
 import br.com.cshub.taxify.integration.sieg.FiscalXmlMetadata;
 import br.com.cshub.taxify.integration.sieg.FiscalXmlMetadataParser;
 import br.com.cshub.taxify.mapper.fiscaldocument.FiscalDocumentFactory;
+import br.com.cshub.taxify.repository.CteReparseStatusRepository;
 import br.com.cshub.taxify.repository.CteRepository;
 import br.com.cshub.taxify.repository.FiscalDocumentReferenceRepository;
 import br.com.cshub.taxify.service.routine.RoutineRunReservation;
@@ -16,7 +19,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -36,26 +38,31 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * The two routines of the CT-e that only touch documents already in the Taxify:
  * <ul>
  *   <li>NSU-RN-31 ({@code TAXIFY_CTE_LINK_ENABLED}, {@code TAXIFY_CTE_LINK_CRON}): links the references a CT-e and its
- *       note stored at the same time in two instances left open - one conditional UPDATE, safe with two instances, once
- *       a day per instance pair ({@code routine_runs});</li>
+ *       note stored at the same time in two instances left open - one conditional UPDATE, safe with two instances;</li>
  *   <li>NSU-RN-34 ({@code TAXIFY_CTE_REPARSE_ENABLED}): re-reads each CT-e copied without the parser
- *       ({@code metadata_version = 0}) whose XML is still there, in batches of 200 by id, one transaction per CT-e; on
- *       startup and with the daily run. Without the file (purged) the row stays as it is ({@code parsed = false}).</li>
+ *       ({@code metadata_version = 0}) whose XML is still there, in batches of 200 by id. The file is read before the
+ *       transaction; each CT-e ends with an outcome in {@code cte_reparse_status} (re-read, without file, unreadable,
+ *       failed) and leaves the sweep. A copied CT-e whose role is still RECIPIENT keeps the direction it had in the old
+ *       model (D-03) - and so its {@code metadata_version = 0}, which is what the invariant I-04-T tolerates.</li>
  * </ul>
- * Logs carry only counts.
+ * Both on startup and at {@code TAXIFY_CTE_LINK_CRON}, each reserved once a day across instances ({@code routine_runs}).
+ * Logs carry only counts and ids.
  */
 @Component
 public class CteMaintenance {
 
     private static final Logger log = LoggerFactory.getLogger(CteMaintenance.class);
     static final int BATCH = 200;
-    static final String LINK_ROUTINE = "cte-link";
+    static final String DAILY_ROUTINE = "cte-link";
+    static final String BOOT_ROUTINE = "cte-reparse-boot";
+    static final int STALE_MINUTES = 60;
 
-    enum Outcome { REPARSED, WITHOUT_FILE, UNREADABLE, FAILED }
+    enum Outcome { REPARSED, WITHOUT_FILE, UNREADABLE, FAILED, SKIPPED }
 
     private final boolean linkEnabled;
     private final boolean reparseEnabled;
     private final CteRepository cteRepository;
+    private final CteReparseStatusRepository statusRepository;
     private final FiscalDocumentReferenceRepository referenceRepository;
     private final FiscalXmlFileStorage storage;
     private final FiscalXmlMetadataParser parser;
@@ -67,12 +74,13 @@ public class CteMaintenance {
 
     public CteMaintenance(@Value("${taxify.cte.link-enabled:true}") boolean linkEnabled,
                           @Value("${taxify.cte.reparse-enabled:true}") boolean reparseEnabled, CteRepository cteRepository,
-                          FiscalDocumentReferenceRepository referenceRepository, FiscalXmlFileStorage storage,
-                          FiscalXmlMetadataParser parser, TransactionTemplate transaction, RoutineRunReservation reservation,
-                          Clock clock) {
+                          CteReparseStatusRepository statusRepository, FiscalDocumentReferenceRepository referenceRepository,
+                          FiscalXmlFileStorage storage, FiscalXmlMetadataParser parser, TransactionTemplate transaction,
+                          RoutineRunReservation reservation, Clock clock) {
         this.linkEnabled = linkEnabled;
         this.reparseEnabled = reparseEnabled;
         this.cteRepository = cteRepository;
+        this.statusRepository = statusRepository;
         this.referenceRepository = referenceRepository;
         this.storage = storage;
         this.parser = parser;
@@ -84,7 +92,7 @@ public class CteMaintenance {
     @EventListener(ApplicationReadyEvent.class)
     public void startInBackground() {
         if (reparseEnabled) {
-            Thread.ofVirtual().name("cte-reparse").start(this::reparseGuarded);
+            Thread.ofVirtual().name("cte-reparse").start(() -> reserved(BOOT_ROUTINE, false));
         }
     }
 
@@ -95,10 +103,14 @@ public class CteMaintenance {
 
     @Scheduled(cron = "${taxify.cte.link-cron:0 40 5 * * *}", zone = "America/Recife")
     public void daily() {
-        if (!linkEnabled && !reparseEnabled) {
-            return;
+        if (linkEnabled || reparseEnabled) {
+            reserved(DAILY_ROUTINE, linkEnabled);
         }
-        Optional<RoutineRunReservation.Reservation> run = reservation.reserve(LINK_ROUTINE, 60);
+    }
+
+    /** The run of the day of the routine, in one instance only. */
+    private void reserved(String routine, boolean withLink) {
+        Optional<RoutineRunReservation.Reservation> run = reservation.reserve(routine, STALE_MINUTES);
         if (run.isEmpty()) {
             return;
         }
@@ -110,12 +122,12 @@ public class CteMaintenance {
                 processed += totals.getOrDefault(Outcome.REPARSED, 0);
                 failed += totals.getOrDefault(Outcome.FAILED, 0);
             }
-            if (linkEnabled) {
+            if (withLink) {
                 processed += link();
             }
         } catch (RuntimeException e) {
             failed++;
-            log.warn("cte.maintenance.failed error={}", e.getClass().getSimpleName());
+            log.warn("cte.maintenance.failed routine={} error={}", routine, e.getClass().getSimpleName());
         } finally {
             reservation.finish(run.get(), processed, failed);
         }
@@ -144,13 +156,13 @@ public class CteMaintenance {
         }
     }
 
-    /** NSU-RN-34: every CT-e still copied without the parser, by id. Idempotent: a re-read one is no longer selected. */
+    /** NSU-RN-34: every CT-e still copied without the parser and without an outcome, by id. */
     public Map<Outcome, Integer> reparseAll() {
         long started = System.nanoTime();
         Map<Outcome, Integer> totals = new EnumMap<>(Outcome.class);
         String after = "";
         while (!stopping) {
-            List<UUID> ids = cteRepository.findUnparsedAfter(after, PageRequest.of(0, BATCH));
+            List<UUID> ids = statusRepository.nextBatch(after, BATCH);
             if (ids.isEmpty()) {
                 break;
             }
@@ -172,44 +184,76 @@ public class CteMaintenance {
     }
 
     Outcome reparse(UUID id) {
+        LocalDateTime now = LocalDateTime.now(clock);
         try {
+            String path = cteRepository.findXmlPath(id).orElse(null);
+            if (path == null) {
+                return Outcome.SKIPPED;
+            }
+            byte[] xml;
+            try {
+                xml = storage.read(path);
+            } catch (NoSuchFileException e) {
+                statusRepository.mark(id, CteReparseStatusRepository.WITHOUT_FILE, false, now);
+                return Outcome.WITHOUT_FILE;
+            } catch (IOException e) {
+                statusRepository.mark(id, CteReparseStatusRepository.FAILED, false, now);
+                return Outcome.FAILED;
+            }
+            FiscalXmlMetadata metadata = parser.parse(xml);
+            if (!FiscalXmlMetadata.CTE.equals(metadata.documentType()) || metadata.cte() == null) {
+                statusRepository.mark(id, CteReparseStatusRepository.UNREADABLE, false, now);
+                return Outcome.UNREADABLE;
+            }
             Outcome outcome = transaction.execute(status -> {
-                Cte cte = cteRepository.findById(id).orElse(null);
-                if (cte == null || !cte.isUnparsedCopy()) {
-                    return Outcome.REPARSED; // another run got it first
+                Outcome applied = apply(id, metadata, now);
+                if (applied == Outcome.UNREADABLE) {
+                    status.setRollbackOnly(); // the refreshed CT-e breaks an invariant: nothing of it is kept
                 }
-                byte[] xml;
-                try {
-                    xml = storage.read(cte.getXmlFilePath());
-                } catch (NoSuchFileException e) {
-                    return Outcome.WITHOUT_FILE;
-                } catch (IOException e) {
-                    return Outcome.FAILED;
-                }
-                FiscalXmlMetadata metadata = parser.parse(xml);
-                if (!FiscalXmlMetadata.CTE.equals(metadata.documentType()) || metadata.cte() == null) {
-                    return Outcome.UNREADABLE;
-                }
-                FiscalDocumentFactory.refreshCte(cte, metadata, cte.getCompany(), FiscalXmlMetadataParser.CURRENT_VERSION);
-                try {
-                    cte.verifyInvariants(InvariantScope.UPDATE);
-                } catch (FiscalDocumentInvariantException e) {
-                    status.setRollbackOnly();
-                    return Outcome.UNREADABLE;
-                }
-                cteRepository.save(cte);
-                LocalDateTime now = LocalDateTime.now(clock);
-                if (metadata.cte().details() != null) {
-                    for (String key : metadata.cte().details().carriedKeys()) {
-                        referenceRepository.record(cte.getCompany().getId(), cte.getId(), key, "system", now);
-                    }
-                }
-                return Outcome.REPARSED;
+                return applied;
             });
+            if (outcome == Outcome.UNREADABLE) {
+                statusRepository.mark(id, CteReparseStatusRepository.UNREADABLE, false, now);
+            }
             return outcome == null ? Outcome.FAILED : outcome;
         } catch (RuntimeException e) {
             log.warn("cte.reparse.document.failed id={} error={}", id, e.getClass().getSimpleName());
+            try {
+                statusRepository.mark(id, CteReparseStatusRepository.FAILED, false, now);
+            } catch (RuntimeException ignored) {
+                // the outcome is only bookkeeping: the next run tries again
+            }
             return Outcome.FAILED;
         }
+    }
+
+    /** In the transaction: the CT-e refreshed from what was already read, its references and its outcome. */
+    private Outcome apply(UUID id, FiscalXmlMetadata metadata, LocalDateTime now) {
+        Cte cte = cteRepository.findById(id).orElse(null);
+        if (cte == null || !cte.isUnparsedCopy() || statusRepository.exists(id)) {
+            return Outcome.SKIPPED; // another run got it first
+        }
+        FiscalDirection copiedDirection = cte.getDirection();
+        FiscalDocumentFactory.refreshCte(cte, metadata, cte.getCompany(), FiscalXmlMetadataParser.CURRENT_VERSION);
+        boolean keepDirection = cte.getCompanyRole() == CompanyDocumentRole.RECIPIENT && copiedDirection != null;
+        if (keepDirection) {
+            // D-03: the visible direction of a copied RECIPIENT CT-e does not change; I-04-T tolerates it on a copy
+            cte.assignRole(CompanyDocumentRole.RECIPIENT, copiedDirection);
+            cte.setMetadataVersion(Cte.NOT_PARSED_VERSION);
+        }
+        try {
+            cte.verifyInvariants(InvariantScope.UPDATE);
+        } catch (FiscalDocumentInvariantException e) {
+            return Outcome.UNREADABLE;
+        }
+        cteRepository.save(cte);
+        if (metadata.cte().details() != null) {
+            cteRepository.flush();
+            for (String key : metadata.cte().details().carriedKeys()) {
+                referenceRepository.record(cte.getCompany().getId(), cte.getId(), key, "system", now);
+            }
+        }
+        statusRepository.mark(id, CteReparseStatusRepository.REPARSED, keepDirection, now);
+        return Outcome.REPARSED;
     }
 }

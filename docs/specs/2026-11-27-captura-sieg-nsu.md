@@ -685,3 +685,20 @@ Tudo nasce desligado: `TAXIFY_SIEG_NSU_ENABLED=false`, `TAXIFY_CAPTURE_PERIOD_QU
   era recusado pela I-07). Agora o CT-e é reconhecido primeiro.
 - Fora desta entrega: `documentTypes` na lista e nos totais de notas e `fiscalDocumentType` no resumo (outra pessoa
   mexe na mesma consulta).
+
+**Ajustes da revisão (2026-11-28):**
+- Lease por ciclo: cada `runCycle` tem o próprio dono, e a reserva não aceita o mesmo dono de novo. Dois ciclos da
+  mesma instância ao mesmo tempo (cron e "Sincronizar agora") dão `BUSY` no segundo. O lease é renovado a cada lote, e o
+  backoff do 429 nunca passa do prazo do ciclo.
+- Lote que não grava (não é conflito de cursor): `failure_code = STORE_FAILED` (código novo na lista do NSU-RN-21) e o
+  lote é refeito no próximo tick. Depois de `TAXIFY_SIEG_NSU_MAX_RETRIES` falhas seguidas do mesmo lote, os documentos
+  dele são gravados um a um, cada um na sua transação; o que falhar é pulado (`parse_errors`, `skipped_nsu`,
+  `NSU_SKIPPED`, log só com a classe) e o cursor avança. Se nenhum documento gravar, o fluxo espera (falha geral, não
+  documento). Colunas `failed_batch_from`/`failed_batch_attempts` em `capture_stream`.
+- Releitura dos CT-e copiados (NSU-RN-34): o arquivo é lido antes da transação; cada CT-e ganha um resultado em
+  `cte_reparse_status` (V90_6: `REPARSED`, `WITHOUT_FILE`, `UNREADABLE`, `FAILED`) e sai da varredura; a rodada da
+  subida também é reservada em `routine_runs` (`cte-reparse-boot`). **A direção visível não muda:** um CT-e copiado
+  cujo papel continua `RECIPIENT` e que tinha direção no modelo antigo (D-03) mantém essa direção e, por isso, a
+  `metadata_version = 0` (a tolerância da I-04-T); a tela mostra `parsed = true` pelo resultado `REPARSED`.
+- **Pendente do D-CX-04:** CT-e simplificado (`tpCTe` 5 e 6) não tem tratamento próprio; continua lido como CT-e
+  comum até a conferência no MOC do CT-e vigente.

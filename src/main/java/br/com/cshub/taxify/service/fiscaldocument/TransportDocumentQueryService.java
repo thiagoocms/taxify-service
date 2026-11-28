@@ -17,6 +17,7 @@ import br.com.cshub.taxify.enumerated.CompanyDocumentRole;
 import br.com.cshub.taxify.enumerated.FiscalDocumentStatus;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.exception.ResourceNotFoundException;
+import br.com.cshub.taxify.repository.CteReparseStatusRepository;
 import br.com.cshub.taxify.repository.CteRepository;
 import br.com.cshub.taxify.repository.FiscalDocumentReferenceRepository;
 import br.com.cshub.taxify.repository.FiscalDocumentRepository;
@@ -60,11 +61,13 @@ public class TransportDocumentQueryService {
     private final CompanyValidation companyValidation;
     private final TenantAccessService tenantAccess;
     private final MessageService messageService;
+    private final CteReparseStatusRepository reparseStatus;
 
     public TransportDocumentQueryService(CteRepository cteRepository, FiscalDocumentRepository documentRepository,
                                          FiscalDocumentReferenceRepository referenceRepository, FiscalXmlEventService eventService,
                                          CompanyValidation companyValidation, TenantAccessService tenantAccess,
-                                         MessageService messageService) {
+                                         MessageService messageService, CteReparseStatusRepository reparseStatus) {
+        this.reparseStatus = reparseStatus;
         this.cteRepository = cteRepository;
         this.documentRepository = documentRepository;
         this.referenceRepository = referenceRepository;
@@ -118,8 +121,10 @@ public class TransportDocumentQueryService {
                 roles.contains(CompanyDocumentRole.RECIPIENT), roles.contains(CompanyDocumentRole.TAKER), like,
                 digits == null || digits.isEmpty() ? null : "%" + digits + "%", key != null, carrying,
                 PageRequest.of(filter.page(), filter.size(), sort));
-        Map<UUID, long[]> counts = referenceRepository.counts(page.getContent().stream().map(Cte::getId).toList());
-        return page.map(cte -> summary(cte, counts.get(cte.getId())));
+        List<UUID> ids = page.getContent().stream().map(Cte::getId).toList();
+        Map<UUID, long[]> counts = referenceRepository.counts(ids);
+        Set<UUID> reparsed = reparseStatus.reparsed(ids);
+        return page.map(cte -> summary(cte, counts.get(cte.getId()), reparsed));
     }
 
     @Transactional(readOnly = true)
@@ -130,7 +135,8 @@ public class TransportDocumentQueryService {
         }
         List<FiscalDocumentReferenceRepository.Reference> references = referenceRepository.ofDocument(cte.getId());
         long linked = references.stream().filter(reference -> reference.referencedDocumentId() != null).count();
-        TransportDocumentDTOs.Summary summary = summary(cte, new long[]{references.size(), linked});
+        TransportDocumentDTOs.Summary summary = summary(cte, new long[]{references.size(), linked},
+                reparseStatus.reparsed(List.of(cte.getId())));
         List<TransportDocumentDTOs.NfeRef> refs = references.stream().map(reference -> new TransportDocumentDTOs.NfeRef(
                 reference.referencedAccessKey(), reference.referencedDocumentId(), reference.nfeNumber(),
                 reference.nfeIssuerName(), reference.nfeDocumentType())).toList();
@@ -170,11 +176,14 @@ public class TransportDocumentQueryService {
             return List.of();
         }
         List<Cte> ctes = cteRepository.findOfCompany(note.getCompany().getId(), ids);
-        Map<UUID, long[]> counts = referenceRepository.counts(ctes.stream().map(Cte::getId).toList());
-        return ctes.stream().map(cte -> summary(cte, counts.get(cte.getId()))).toList();
+        List<UUID> found = ctes.stream().map(Cte::getId).toList();
+        Map<UUID, long[]> counts = referenceRepository.counts(found);
+        Set<UUID> reparsed = reparseStatus.reparsed(found);
+        return ctes.stream().map(cte -> summary(cte, counts.get(cte.getId()), reparsed)).toList();
     }
 
-    private TransportDocumentDTOs.Summary summary(Cte cte, long[] counts) {
+    /** {@code reparsed}: the copied CT-e re-read by the full parser that kept the old direction (still version 0). */
+    private TransportDocumentDTOs.Summary summary(Cte cte, long[] counts, Set<UUID> reparsed) {
         CteParticipation participation = cte.getParticipation();
         List<String> roles = new ArrayList<>();
         if (participation != null) {
@@ -192,7 +201,7 @@ public class TransportDocumentQueryService {
                 cte.getTakerRole() == null ? null : cte.getTakerRole().name(), cte.getTaker() == null ? null : cte.getTaker().name(),
                 cte.getRoute() == null ? null : cte.getRoute().originUf(), cte.getRoute() == null ? null : cte.getRoute().destinationUf(),
                 cte.getTotalAmount(), icms == null ? null : icms.amount(), counts == null ? 0 : counts[0], counts == null ? 0 : counts[1],
-                !cte.isUnparsedCopy());
+                !cte.isUnparsedCopy() || reparsed.contains(cte.getId()));
     }
 
     private static void addIf(List<String> roles, Boolean flag, CompanyDocumentRole role) {
@@ -299,6 +308,7 @@ public class TransportDocumentQueryService {
                 Map.of("invalidField", field));
     }
 
+    /** Inexistent, deleted, of another firm or outside the portfolio: the same 404, never telling which. */
     private ResourceNotFoundException notFound() {
         return new ResourceNotFoundException("error.transport.document.not.found",
                 messageService.getMessage("error.transport.document.not.found"));
