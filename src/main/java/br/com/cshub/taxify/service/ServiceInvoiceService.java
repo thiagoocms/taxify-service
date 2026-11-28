@@ -24,7 +24,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -233,6 +232,12 @@ public class ServiceInvoiceService {
      */
     @Transactional
     public Stored store(Company company, byte[] xml, String source, int position) {
+        return store(company, xml, source, position, LegacySourceNames.toSource(source).currentRetrievalMode());
+    }
+
+    /** Same, with how the source delivered it ({@code fiscal_document_sources.retrieval_mode}): the NSU of the SIEG is {@code NSU}. */
+    @Transactional
+    public Stored store(Company company, byte[] xml, String source, int position, RetrievalMode mode) {
         Optional<NfseXml> parsed = NfseXml.parse(xml);
         if (parsed.isEmpty()) {
             return Stored.INVALID;
@@ -243,7 +248,7 @@ public class ServiceInvoiceService {
         if (known.isPresent()) {
             // FD-RN-31: seen again - an atomic upsert, so a duplicate never fails the batch (I-3)
             repository.recordSeen(UUID.randomUUID().toString(), known.get().getId().toString(), company.getId().toString(),
-                    origin.value(), origin.currentRetrievalMode().name(), LocalDateTime.now(clock));
+                    origin.value(), mode.name(), LocalDateTime.now(clock));
             if (nfse.canceled() && !known.get().isCanceled()) {
                 known.get().cancelByLayout();
                 repository.save(known.get());
@@ -256,7 +261,7 @@ public class ServiceInvoiceService {
                     FiscalDocumentFactory.fromParsed(nfse, company, origin, "NFSE-" + nfse.accessKey()));
             invoice = built.value();
             ImportLog.adjustments(company, NFSE_TYPE, origin, position, built.adjustments());
-            markSeenIn(invoice, origin);
+            invoice.markSeenIn(origin, mode, LocalDateTime.now(clock));
             invoice.verifyInvariants(InvariantScope.CREATE);
         } catch (FiscalDocumentInvariantException e) {
             ImportLog.violated(company, NFSE_TYPE, e, origin, position, nfse.accessKey());
@@ -265,7 +270,7 @@ public class ServiceInvoiceService {
             ImportLog.violated(company, NFSE_TYPE, e.getClass().getSimpleName(), origin, position, nfse.accessKey());
             return Stored.INVALID;
         }
-        invoice.setXmlFilePath(fileStorage.store(company.getId(), "NFSE-" + nfse.accessKey(), xml));
+        invoice.setXmlFilePath(fileStorage.storeForTransaction(company.getId(), "NFSE-" + nfse.accessKey(), xml));
         repository.save(invoice);
         return Stored.NEW;
     }
@@ -281,11 +286,6 @@ public class ServiceInvoiceService {
                     return true;
                 })
                 .orElse(false);
-    }
-
-    /** FD-RN-31: the source delivered the note now - first or last time. */
-    private void markSeenIn(Nfse invoice, DocumentSourceKey source) {
-        invoice.markSeenIn(source, source.currentRetrievalMode(), LocalDateTime.now(clock));
     }
 
     /** The company is the provider (PRESTADA), the taker (TOMADA) or neither (TERCEIRO). */

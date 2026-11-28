@@ -31,6 +31,8 @@ import br.com.cshub.taxify.exception.ResourceNotFoundException;
 import br.com.cshub.taxify.integration.sieg.FiscalXmlMetadata;
 import br.com.cshub.taxify.integration.sieg.FiscalXmlMetadataParser;
 import br.com.cshub.taxify.validation.CfopFilterValidation;
+import br.com.cshub.taxify.validation.DocumentTypesValidation;
+import org.springframework.beans.factory.annotation.Autowired;
 import br.com.cshub.taxify.validation.CompanyValidation;
 import br.com.cshub.taxify.domain.fiscaldocument.CfopFilter;
 import br.com.cshub.taxify.repository.FiscalDocumentSearchFilter;
@@ -77,6 +79,13 @@ public class FiscalXmlQueryService {
     private final TenantAccessService tenantAccessService;
     private final MessageService messageService;
     private final CfopFilterValidation cfopFilterValidation;
+    /** NSU-RN-33 (a); the component when there is one (the tests build the service by hand). */
+    private DocumentTypesValidation documentTypesValidation;
+
+    @Autowired(required = false)
+    public void setDocumentTypesValidation(DocumentTypesValidation documentTypesValidation) {
+        this.documentTypesValidation = documentTypesValidation;
+    }
     private final Clock clock;
 
     public FiscalXmlQueryService(FiscalDocumentRepository documentRepository, GoodsInvoiceRepository goodsInvoiceRepository,
@@ -88,6 +97,7 @@ public class FiscalXmlQueryService {
                                  Clock clock) {
         this.divergenceService = divergenceService;
         this.cfopFilterValidation = cfopFilterValidation;
+        this.documentTypesValidation = new DocumentTypesValidation(messageService);
         this.clock = clock;
         this.fileStorage = fileStorage;
         this.eventService = eventService;
@@ -293,9 +303,11 @@ public class FiscalXmlQueryService {
                 source,
                 XmlSearchFilterDTO.ONLY_SIEG.equals(dto.fonte()) ? comparisonCutoff : null,
                 XmlSearchFilterDTO.ONLY_SEFAZ.equals(dto.fonte()) ? comparisonCutoff : null,
-                cfops);
+                cfops, documentTypesValidation.check(dto.documentTypes()));
         return new ScreenFilter(filter, withOrigin && source == null);
     }
+
+
 
     /** {@code origem} of the API (SIEG, SEFAZ_DIST, UPLOAD) as the source of the model; null when it is no valid source. */
     private static DocumentSourceKey sourceOf(String origem) {

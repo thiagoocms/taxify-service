@@ -22,6 +22,12 @@ public interface TermsAcceptanceRepository extends AbstractJpaRepository<TermsAc
     @Query("select min(t.acceptedAt) from TermsAcceptance t where t.accountingFirmId = :firmId and t.deleted = false")
     Optional<LocalDateTime> findSignupAt(@Param("firmId") UUID firmId);
 
+    /** NSU-RN-38: whether the firm accepted this version (any of its users). */
+    boolean existsByAccountingFirmIdAndTermsVersionAndDeletedIsFalse(UUID accountingFirmId, String termsVersion);
+
+    /** The firm's latest acceptance (the screen shows the version and when). */
+    Optional<TermsAcceptance> findFirstByAccountingFirmIdAndDeletedIsFalseOrderByAcceptedAtDesc(UUID accountingFirmId);
+
     /** Purge of an unverified signup (F1-RN-03): physical delete (LGPD). */
     @Modifying
     @Query("delete from TermsAcceptance t where t.accountingFirmId = :firmId")

@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.capture;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.NamedLocks;
 import br.com.cshub.taxify.config.CapturePriorityProperties;
@@ -110,7 +111,7 @@ public class CapturePriorityWriter {
             repository.releaseLock(name);
         } catch (RuntimeException e) {
             // the MySQL session drops it anyway when the connection is closed
-            log.warn("capture.priority.lock.release.failed: {}", e.getClass().getSimpleName());
+            log.warn("capture.priority.lock.release.failed: {}", SqlErrors.describe(e));
         }
     }
 

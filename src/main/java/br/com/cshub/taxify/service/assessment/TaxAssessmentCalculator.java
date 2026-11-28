@@ -13,6 +13,7 @@ import br.com.cshub.taxify.service.CompanyTaxRegimeService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.YearMonth;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -81,12 +82,44 @@ public final class TaxAssessmentCalculator {
      * force in the month (regime history); {@code activityStart} is the opening date when
      * known, else the month of the first sale note.
      */
+    /** {@code nfceMonths}: the months (of the 12 before and the month) with an outbound NFC-e in the Taxify (NSU-RN-37). */
     public record Input(Company company, YearMonth month, CompanyTaxRegimeService.RegimeAt regime,
                         Map<YearMonth, MonthRevenue> revenueByMonth, long invoicesIssued, YearMonth activityStart,
-                        boolean withHistory) {
+                        boolean withHistory, Set<YearMonth> nfceMonths) {
+
+        public Input(Company company, YearMonth month, CompanyTaxRegimeService.RegimeAt regime,
+                     Map<YearMonth, MonthRevenue> revenueByMonth, long invoicesIssued, YearMonth activityStart,
+                     boolean withHistory) {
+            this(company, month, regime, revenueByMonth, invoicesIssued, activityStart, withHistory, Set.of());
+        }
     }
 
     private TaxAssessmentCalculator() {
+    }
+
+    /**
+     * NSU-RN-37 (P-NSU-13 b): the month has an NFC-e and one of the 12 months before it has none in the Taxify - the RBT12
+     * may lack the retail revenue of before the capture. Changes no number. Only the opening date of the company
+     * (registry) shortens the window; without it, the 12 months count (the first note in the Taxify is no start of
+     * activity: it may be exactly the NFC-e that came late).
+     */
+    static boolean missingEarlierNfce(Input input) {
+        Set<YearMonth> months = input.nfceMonths();
+        if (months == null || !months.contains(input.month())) {
+            return false;
+        }
+        YearMonth first = input.month().minusMonths(12);
+        YearMonth opened = input.company() == null || input.company().getOpeningDate() == null ? null
+                : YearMonth.from(input.company().getOpeningDate());
+        if (opened != null && opened.isAfter(first)) {
+            first = opened;
+        }
+        for (YearMonth m = first; m.isBefore(input.month()); m = m.plusMonths(1)) {
+            if (!months.contains(m)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static TaxAssessmentDTO assess(Input input) {
@@ -124,6 +157,10 @@ public final class TaxAssessmentCalculator {
         if (rbt12.proportional() && regime == TaxRegime.SIMPLES_NACIONAL) {
             alerts.add(new AssessmentAlertDTO(Level.INFO, "RBT12_PROPORTIONAL",
                     "Menos de 12 meses de notas antes do período: RBT12 proporcionalizado pela média dos meses com notas."));
+        }
+        if (regime == TaxRegime.SIMPLES_NACIONAL && missingEarlierNfce(input)) {
+            alerts.add(new AssessmentAlertDTO(Level.WARNING, "RBT12_MISSING_NFCE",
+                    "RBT12 pode estar subavaliado: faltam NFC-e de meses anteriores; importe os XMLs."));
         }
 
         BigDecimal totalTaxes = taxes.stream().map(TaxEstimateDTO::amount).filter(a -> a != null)

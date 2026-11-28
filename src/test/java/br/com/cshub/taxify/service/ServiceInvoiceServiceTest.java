@@ -70,7 +70,7 @@ class ServiceInvoiceServiceTest {
         company.setAccountingFirm(firm);
         when(companyValidation.checkExist(company.getId())).thenReturn(company);
         when(repository.findByCompany_IdAndAccessKey(any(), anyString())).thenReturn(Optional.empty());
-        when(fileStorage.store(any(), anyString(), any())).thenReturn("path.xml");
+        when(fileStorage.storeForTransaction(any(), anyString(), any())).thenReturn("path.xml");
         when(firmIntegrationService.getApiKey(firm.getId(), IntegrationType.SIEG)).thenReturn("key");
     }
 
@@ -102,7 +102,7 @@ class ServiceInvoiceServiceTest {
         String canceled = NfseXmlTest.ABRASF.replace("</Nfse>", "</Nfse><NfseCancelamento/>");
         service.store(company, bytes(canceled), "SIEG");
         assertThat(known.isCanceled()).isTrue();
-        verify(fileStorage, never()).store(any(), anyString(), any());
+        verify(fileStorage, never()).storeForTransaction(any(), anyString(), any());
     }
 
     @Test

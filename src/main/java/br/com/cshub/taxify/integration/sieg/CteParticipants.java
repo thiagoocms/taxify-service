@@ -15,8 +15,15 @@ public record CteParticipants(
         Party receiver,
         Party recipient,
         Party taker,
-        CteTakerRole takerRole
+        CteTakerRole takerRole,
+        CteDetails details
 ) {
+
+    /** Without the details (the groups only). */
+    public CteParticipants(Party issuer, Party sender, Party shipper, Party receiver, Party recipient, Party taker,
+                           CteTakerRole takerRole) {
+        this(issuer, sender, shipper, receiver, recipient, taker, takerRole, null);
+    }
 
     /** One participant group: document (CNPJ, else CPF), name and UF of its address. */
     public record Party(String cnpj, String cpf, String name, String uf) {

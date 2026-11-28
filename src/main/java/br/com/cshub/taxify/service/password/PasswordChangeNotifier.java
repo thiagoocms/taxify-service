@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.password;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.config.PasswordProperties;
 import br.com.cshub.taxify.domain.user.User;
 import br.com.cshub.taxify.enumerated.PasswordChangeChannel;
@@ -70,7 +71,7 @@ public class PasswordChangeNotifier {
             log.warn("password.notice.failed user={} {}", event.userId(), e.getMessage());
         } catch (RuntimeException e) {
             // only the class: the text could carry the address
-            log.warn("password.notice.failed user={} error={}", event.userId(), e.getClass().getSimpleName());
+            log.warn("password.notice.failed user={} error={}", event.userId(), SqlErrors.describe(e));
         }
     }
 }

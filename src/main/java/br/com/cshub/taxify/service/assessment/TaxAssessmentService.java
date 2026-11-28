@@ -26,6 +26,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -223,6 +225,11 @@ public class TaxAssessmentService {
         }
         Map<UUID, CompanyTaxRegimeService.RegimeAt> regimes = taxRegimeService.regimesAt(companies, month);
         Map<UUID, IbsCbsSummaryDTO> ibsCbs = ibsCbsByCompany(ids, month);
+        Map<UUID, Set<YearMonth>> nfceMonths = new HashMap<>();
+        for (Object[] row : documentRepository.nfceMonthsByCompany(ids, from, to)) {
+            nfceMonths.computeIfAbsent((UUID) row[0], key -> new HashSet<>())
+                    .add(YearMonth.of(((Number) row[1]).intValue(), ((Number) row[2]).intValue()));
+        }
 
         return companies.stream()
                 .map(company -> TaxAssessmentCalculator.assess(new TaxAssessmentCalculator.Input(
@@ -231,7 +238,8 @@ public class TaxAssessmentService {
                         revenue.getOrDefault(company.getId(), Map.of()),
                         invoices.getOrDefault(company.getId(), 0L),
                         company.getOpeningDate() != null ? YearMonth.from(company.getOpeningDate()) : firstSale.get(company.getId()),
-                        withHistory)).withIbsCbs(ibsCbs.get(company.getId())))
+                        withHistory, nfceMonths.getOrDefault(company.getId(), Set.of())))
+                        .withIbsCbs(ibsCbs.get(company.getId())))
                 .toList();
     }
 

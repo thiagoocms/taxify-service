@@ -425,12 +425,12 @@ class CapturePanelIntegrationTest {
         control(x, NOW.withHour(8), 40, 40, 12, 12, NOW.withHour(8), NOW.toLocalDate());
         String carlaToken = token("carla.admin");
 
-        // X: no certificate of the root
+        // X: no certificate of the root - not configured, not an error (spec 2026-11-28, CNC-RN-02 and CNC-RN-04)
         JsonNode xRow = row(ok(get(BASE + "/capture-panel"), carlaToken), x);
-        assertThat(xRow.at("/channels/SEFAZ/status").asText()).isEqualTo("COM_ERRO");
-        assertThat(xRow.at("/channels/SEFAZ/failureCode").asText()).isEqualTo("CERT_MISSING");
+        assertThat(xRow.at("/channels/SEFAZ/status").asText()).isEqualTo("NOT_CONFIGURED");
+        assertThat(xRow.at("/channels/SEFAZ/failureCode").isNull()).isTrue();
         assertThat(xRow.at("/channels/SIEG/status").asText()).isEqualTo("EM_DIA");
-        assertThat(xRow.get("status").asText()).as("the worst channel (CA-CP-11)").isEqualTo("COM_ERRO");
+        assertThat(xRow.get("status").asText()).as("a channel not configured is not the worst one").isEqualTo("EM_DIA");
         assertThat(ids(ok(get(BASE + "/capture-panel?canal=SIEG&situacao=EM_DIA"), carlaToken))).contains(x);
 
         // CA-CP-09: expired on 20/11/2026 with last_status ERRO

@@ -44,20 +44,21 @@ public class PlatformCapturePanelResource {
         this.validation = validation;
     }
 
-    /** As mesmas queries do painel do escritório, mais {@code firmId}. */
+    /** As mesmas queries e filtros do painel do escritório (inclusive {@code missingCertificate}), mais {@code firmId}. */
     @GetMapping
     public ResponseEntity<CapturePanelResponseDTO> panel(@RequestParam(required = false) List<String> situacao,
                                                          @RequestParam(required = false) String canal,
                                                          @RequestParam(required = false) String tipo,
                                                          @RequestParam(required = false) String busca,
                                                          @RequestParam(defaultValue = "false") boolean incluirInativas,
+                                                         @RequestParam(defaultValue = "false") boolean missingCertificate,
                                                          @RequestParam(required = false) UUID firmId,
                                                          @RequestParam(required = false) String sort,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "50") int size) {
         queryService.assertPlatformEnabled();
         return ResponseEntity.ok(queryService.platformPanel(
-                validation.check(situacao, canal, tipo, busca, incluirInativas, sort, page, size), firmId));
+                validation.check(situacao, canal, tipo, busca, incluirInativas, sort, page, size, missingCertificate), firmId));
     }
 
     @GetMapping("/companies/{companyId}")
@@ -69,6 +70,8 @@ public class PlatformCapturePanelResource {
     @PostMapping("/companies/{companyId}/sync-now")
     public ResponseEntity<CapturePriorityResponseDTO> syncNow(@PathVariable UUID companyId) {
         queryService.assertPlatformEnabled();
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(priorityService.request(companyId, true));
+        CapturePriorityResponseDTO answer = priorityService.request(companyId, true);
+        // NSU-RN-27: 200 when the NSU brought what was missing (nothing queued); 202 queued, as before
+        return ResponseEntity.status(answer.resolvedByNsu() ? HttpStatus.OK : HttpStatus.ACCEPTED).body(answer);
     }
 }

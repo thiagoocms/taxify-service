@@ -641,6 +641,11 @@
         "required" : false,
         "default" : "false"
       },
+      "query:missingCertificate" : {
+        "type" : "boolean",
+        "required" : false,
+        "default" : "false"
+      },
       "query:sort" : {
         "type" : "String",
         "required" : false
@@ -720,7 +725,22 @@
                   "totalSieg" : "Integer"
                 },
                 "lastAttemptAt" : "OffsetDateTime",
+                "mode" : "String",
                 "nextAttemptEstimate" : "OffsetDateTime",
+                "nsu" : {
+                  "gap" : {
+                    "from" : "Long",
+                    "to" : "Long"
+                  },
+                  "lagNsu" : "Long",
+                  "lastSuccessAt" : "OffsetDateTime",
+                  "parallel" : {
+                    "nsuDelivered" : "long",
+                    "onlyNsu" : "long",
+                    "onlyPeriod" : "long",
+                    "providerCount" : "Integer"
+                  }
+                },
                 "priorityRequest" : {
                   "estimatedAt" : "OffsetDateTime",
                   "position" : "int",
@@ -837,7 +857,12 @@
           "mapKey" : "String",
           "mapValue" : "Long"
         },
-        "lastAttemptAt" : "OffsetDateTime"
+        "lastAttemptAt" : "OffsetDateTime",
+        "missingCertificate" : {
+          "adn" : "long",
+          "companies" : "long",
+          "sefaz" : "long"
+        }
       }
     }
   },
@@ -909,7 +934,22 @@
             "totalSieg" : "Integer"
           },
           "lastAttemptAt" : "OffsetDateTime",
+          "mode" : "String",
           "nextAttemptEstimate" : "OffsetDateTime",
+          "nsu" : {
+            "gap" : {
+              "from" : "Long",
+              "to" : "Long"
+            },
+            "lagNsu" : "Long",
+            "lastSuccessAt" : "OffsetDateTime",
+            "parallel" : {
+              "nsuDelivered" : "long",
+              "onlyNsu" : "long",
+              "onlyPeriod" : "long",
+              "providerCount" : "Integer"
+            }
+          },
           "priorityRequest" : {
             "estimatedAt" : "OffsetDateTime",
             "position" : "int",
@@ -2640,6 +2680,11 @@
         "required" : false,
         "default" : "false"
       },
+      "query:missingCertificate" : {
+        "type" : "boolean",
+        "required" : false,
+        "default" : "false"
+      },
       "query:firmId" : {
         "type" : "UUID",
         "required" : false
@@ -2723,7 +2768,22 @@
                   "totalSieg" : "Integer"
                 },
                 "lastAttemptAt" : "OffsetDateTime",
+                "mode" : "String",
                 "nextAttemptEstimate" : "OffsetDateTime",
+                "nsu" : {
+                  "gap" : {
+                    "from" : "Long",
+                    "to" : "Long"
+                  },
+                  "lagNsu" : "Long",
+                  "lastSuccessAt" : "OffsetDateTime",
+                  "parallel" : {
+                    "nsuDelivered" : "long",
+                    "onlyNsu" : "long",
+                    "onlyPeriod" : "long",
+                    "providerCount" : "Integer"
+                  }
+                },
                 "priorityRequest" : {
                   "estimatedAt" : "OffsetDateTime",
                   "position" : "int",
@@ -2840,7 +2900,12 @@
           "mapKey" : "String",
           "mapValue" : "Long"
         },
-        "lastAttemptAt" : "OffsetDateTime"
+        "lastAttemptAt" : "OffsetDateTime",
+        "missingCertificate" : {
+          "adn" : "long",
+          "companies" : "long",
+          "sefaz" : "long"
+        }
       }
     }
   },
@@ -2912,7 +2977,22 @@
             "totalSieg" : "Integer"
           },
           "lastAttemptAt" : "OffsetDateTime",
+          "mode" : "String",
           "nextAttemptEstimate" : "OffsetDateTime",
+          "nsu" : {
+            "gap" : {
+              "from" : "Long",
+              "to" : "Long"
+            },
+            "lagNsu" : "Long",
+            "lastSuccessAt" : "OffsetDateTime",
+            "parallel" : {
+              "nsuDelivered" : "long",
+              "onlyNsu" : "long",
+              "onlyPeriod" : "long",
+              "providerCount" : "Integer"
+            }
+          },
           "priorityRequest" : {
             "estimatedAt" : "OffsetDateTime",
             "position" : "int",
@@ -4474,8 +4554,31 @@
     },
     "response" : {
       "estimatedAt" : "OffsetDateTime",
-      "position" : "int",
+      "month" : "String",
+      "nsu" : {
+        "cursorFrom" : "Long",
+        "cursorTo" : "Long",
+        "durationMs" : "long",
+        "eventsStored" : "int",
+        "fetched" : "int",
+        "status" : "String",
+        "storedNew" : "int",
+        "upToDate" : "boolean"
+      },
+      "outcome" : "String",
+      "position" : "Integer",
+      "reason" : "String",
       "requestId" : "java.util.UUID",
+      "sides" : {
+        "array" : {
+          "countedAt" : "LocalDateTime",
+          "delivered" : "Integer",
+          "knownGap" : "Integer",
+          "missing" : "Integer",
+          "providerTotal" : "Integer",
+          "side" : "String"
+        }
+      },
       "status" : "String"
     }
   },
@@ -5796,6 +5899,9 @@
           "enum" : [ "\"INBOUND\"", "\"OUTBOUND\"" ]
         },
         "divergencia" : "Boolean",
+        "documentTypes" : {
+          "array" : "String"
+        },
         "fonte" : "String",
         "numero" : "String",
         "origem" : "String",
@@ -5835,6 +5941,7 @@
           "documentType" : "String",
           "emitenteCpf" : "String",
           "emitenteNome" : "String",
+          "fiscalDocumentType" : "String",
           "id" : "java.util.UUID",
           "issueDate" : "LocalDateTime",
           "issuerCnpj" : "String",
@@ -6118,6 +6225,12 @@
       "persistedAccessKeys" : {
         "array" : "String"
       },
+      "rejections" : {
+        "array" : {
+          "fileName" : "String",
+          "reason" : "String"
+        }
+      },
       "totalDuplicatedSkipped" : "int",
       "totalEventsRecorded" : "int",
       "totalItemsFromSieg" : "int",
@@ -6341,6 +6454,12 @@
       "persistedAccessKeys" : {
         "array" : "String"
       },
+      "rejections" : {
+        "array" : {
+          "fileName" : "String",
+          "reason" : "String"
+        }
+      },
       "totalDuplicatedSkipped" : "int",
       "totalEventsRecorded" : "int",
       "totalItemsFromSieg" : "int",
@@ -6535,6 +6654,9 @@
           "enum" : [ "\"INBOUND\"", "\"OUTBOUND\"" ]
         },
         "divergencia" : "Boolean",
+        "documentTypes" : {
+          "array" : "String"
+        },
         "fonte" : "String",
         "numero" : "String",
         "origem" : "String",
@@ -6907,8 +7029,31 @@
     },
     "response" : {
       "estimatedAt" : "OffsetDateTime",
-      "position" : "int",
+      "month" : "String",
+      "nsu" : {
+        "cursorFrom" : "Long",
+        "cursorTo" : "Long",
+        "durationMs" : "long",
+        "eventsStored" : "int",
+        "fetched" : "int",
+        "status" : "String",
+        "storedNew" : "int",
+        "upToDate" : "boolean"
+      },
+      "outcome" : "String",
+      "position" : "Integer",
+      "reason" : "String",
       "requestId" : "java.util.UUID",
+      "sides" : {
+        "array" : {
+          "countedAt" : "LocalDateTime",
+          "delivered" : "Integer",
+          "knownGap" : "Integer",
+          "missing" : "Integer",
+          "providerTotal" : "Integer",
+          "side" : "String"
+        }
+      },
       "status" : "String"
     }
   },

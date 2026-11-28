@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.service.capture;
 
+import br.com.cshub.taxify.common.SqlErrors;
+import br.com.cshub.taxify.service.capture.nsu.NsuSyncNowService;
 import br.com.cshub.taxify.common.CurrentUserService;
 import br.com.cshub.taxify.common.DuplicateKeys;
 import br.com.cshub.taxify.common.MessageService;
@@ -23,7 +25,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * "Sincronizar agora" (CP-RN-15 a CP-RN-20): o pedido põe a empresa no início da fila SIEG - a captura <b>não</b> roda
@@ -115,6 +117,13 @@ public class CapturePriorityService {
             throw new ConflictException("error.capture.priority.not.in.plan",
                     messageService.getMessage("error.capture.priority.not.in.plan"));
         }
+        // NSU-RN-27: with the NSU on, one NSU cycle right now (outside any transaction) and the month's missing notes;
+        // nothing missing = resolved, nothing queued. Without the service (tests built without it) = as before.
+        NsuSyncNowService.Attempt attempt = nsuSyncNow == null ? null : nsuSyncNow.attempt(company);
+        if (attempt != null && attempt.resolved()) {
+            log.info("capture.priority.resolved.by.nsu company={} firm={} by={}", companyId, firmId, user.getId());
+            return CapturePriorityResponseDTO.resolved(attempt.nsu(), attempt.month(), attempt.sides());
+        }
         // 5-8 and the INSERT: under the firm's named lock, in one transaction (CapturePriorityWriter)
         String scope = platform ? CapturePriorityRequest.SCOPE_PLATFORM : CapturePriorityRequest.SCOPE_FIRM;
         CapturePriorityWriter.Opened opened;
@@ -125,13 +134,26 @@ public class CapturePriorityService {
                 throw e;
             }
             // two clicks at the same time without the lock: the other one opened it - answer with that one
-            return response(repository.findByOpenKey(companyId.toString()).orElseThrow(this::companyNotFound));
+            return withAttempt(response(repository.findByOpenKey(companyId.toString()).orElseThrow(this::companyNotFound)),
+                    attempt);
         }
         if (opened.created()) {
             log.info("capture.priority.requested company={} firm={} by={} scope={}", companyId, firmId, user.getId(),
                     platform ? "platform" : "firm");
         }
-        return response(opened.request());
+        return withAttempt(response(opened.request()), attempt);
+    }
+
+    private static CapturePriorityResponseDTO withAttempt(CapturePriorityResponseDTO queued, NsuSyncNowService.Attempt attempt) {
+        return attempt == null ? queued : queued.withNsu(attempt.reason(), attempt.nsu(), attempt.month(), attempt.sides());
+    }
+
+    /** "Sincronizar agora" with the NSU (NSU-RN-27); null = as before (tests built without it). */
+    private NsuSyncNowService nsuSyncNow;
+
+    @Autowired(required = false)
+    public void setNsuSyncNow(NsuSyncNowService nsuSyncNow) {
+        this.nsuSyncNow = nsuSyncNow;
     }
 
     /** 202 {requestId, status, position, estimatedAt}: a posição na fila de prioridade (0 = a próxima) e a estimativa. */
@@ -223,7 +245,7 @@ public class CapturePriorityService {
                 log.info("capture.priority.purged count={}", removed);
             }
         } catch (RuntimeException e) {
-            log.warn("Capture priority purge failed - tried again on the next run: {}", e.getClass().getSimpleName());
+            log.warn("Capture priority purge failed - tried again on the next run: {}", SqlErrors.describe(e));
         } finally {
             purging.set(false);
         }

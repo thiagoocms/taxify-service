@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.reform;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.common.CurrentUserService;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.NamedLocks;
@@ -179,7 +180,7 @@ public class StockSurveyService {
         try {
             result = calculator.calculate(List.of(ref));
         } catch (RuntimeException e) {
-            log.warn("stock.survey.company.failed companyId={} error={}", ref.companyId(), e.getClass().getSimpleName());
+            log.warn("stock.survey.company.failed companyId={} error={}", ref.companyId(), SqlErrors.describe(e));
             throw calculationFailed();
         }
         if (result.failed() > 0) {
@@ -249,7 +250,7 @@ public class StockSurveyService {
             sourceRepository.releaseLock(name);
         } catch (RuntimeException e) {
             // the MySQL session drops it anyway when the connection is closed
-            log.warn("stock.survey.refresh.lock.release.failed error={}", e.getClass().getSimpleName());
+            log.warn("stock.survey.refresh.lock.release.failed error={}", SqlErrors.describe(e));
         }
     }
 

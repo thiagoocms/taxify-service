@@ -1,13 +1,20 @@
 package br.com.cshub.taxify.repository;
 
 import br.com.cshub.taxify.domain.fiscaldocument.CfopFilter;
+import br.com.cshub.taxify.domain.fiscaldocument.Cte;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
+import br.com.cshub.taxify.domain.fiscaldocument.Nfce;
+import br.com.cshub.taxify.domain.fiscaldocument.Nfe;
 import br.com.cshub.taxify.enumerated.FiscalDirection;
+import br.com.cshub.taxify.enumerated.FiscalDocumentType;
 import br.com.cshub.taxify.enumerated.ReviewStatus;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -43,8 +50,14 @@ public record FiscalDocumentSearchFilter(
         DocumentSourceKey source,
         LocalDateTime onlySiegBefore,
         LocalDateTime onlySefazBefore,
-        CfopFilter cfops
+        CfopFilter cfops,
+        /** NSU-RN-33 (a): some of NFE, NFCE, CTE; empty = the three (the screen as before). */
+        Set<FiscalDocumentType> documentTypes
 ) {
+
+    /** The goods and transport types the notes screen lists. */
+    public static final Set<FiscalDocumentType> SCREEN_TYPES = EnumSet.of(FiscalDocumentType.NFE, FiscalDocumentType.NFCE,
+            FiscalDocumentType.CTE);
 
     /** The {@code @Param} name the queries bind this record as. */
     public static final String PARAM = "filter";
@@ -71,19 +84,30 @@ public record FiscalDocumentSearchFilter(
             + "      and not exists (select s.id from FiscalDocumentSource s where s.document = d and s.source = :#{#filter.sieg()})))"
             + " and (:#{#filter.noCfops()} = true"
             + "      or exists (select ci.id from FiscalDocumentItem ci where ci.document = d"
-            + "                 and ci.effectiveCfop in :#{#filter.cfopValues()}))";
+            + "                 and ci.effectiveCfop in :#{#filter.cfopValues()}))"
+            + " and (:#{#filter.allTypes()} = true or type(d) in :#{#filter.typeClasses()})";
+
+    /** Every type of the screen (the old 11 fields). */
+    public FiscalDocumentSearchFilter(UUID companyId, LocalDateTime issuedFrom, LocalDateTime issuedBefore, String number,
+                                      FiscalDirection direction, String participant, ReviewStatus reviewStatus,
+                                      DocumentSourceKey source, LocalDateTime onlySiegBefore, LocalDateTime onlySefazBefore,
+                                      CfopFilter cfops) {
+        this(companyId, issuedFrom, issuedBefore, number, direction, participant, reviewStatus, source, onlySiegBefore,
+                onlySefazBefore, cfops, Set.of());
+    }
 
     public FiscalDocumentSearchFilter {
         Objects.requireNonNull(companyId, "companyId");
         Objects.requireNonNull(issuedFrom, "issuedFrom");
         Objects.requireNonNull(issuedBefore, "issuedBefore");
         cfops = cfops == null ? CfopFilter.none() : cfops;
+        documentTypes = documentTypes == null || documentTypes.isEmpty() ? Set.of() : Set.copyOf(documentTypes);
     }
 
     /** CF-RN-11: the cards are the tab selector - the same filter without the tab. */
     public FiscalDocumentSearchFilter withoutDirection() {
         return new FiscalDocumentSearchFilter(companyId, issuedFrom, issuedBefore, number, null, participant, reviewStatus,
-                source, onlySiegBefore, onlySefazBefore, cfops);
+                source, onlySiegBefore, onlySefazBefore, cfops, documentTypes);
     }
 
     /**
@@ -92,7 +116,28 @@ public record FiscalDocumentSearchFilter(
      */
     public boolean narrowsTheScope() {
         return number != null || participant != null || reviewStatus != null || source != null
-                || onlySiegBefore != null || onlySefazBefore != null || !cfops.isEmpty();
+                || onlySiegBefore != null || onlySefazBefore != null || !cfops.isEmpty() || !allTypes();
+    }
+
+    /** No type filter, or all three types of the screen. */
+    public boolean allTypes() {
+        return documentTypes.isEmpty() || documentTypes.containsAll(SCREEN_TYPES);
+    }
+
+    /** What {@code type(d) in (...)} binds (FD-RN-04): the classes of the chosen types, never empty. */
+    public List<Class<?>> typeClasses() {
+        List<Class<?>> classes = new ArrayList<>();
+        Set<FiscalDocumentType> types = allTypes() ? SCREEN_TYPES : documentTypes;
+        if (types.contains(FiscalDocumentType.NFE)) {
+            classes.add(Nfe.class);
+        }
+        if (types.contains(FiscalDocumentType.NFCE)) {
+            classes.add(Nfce.class);
+        }
+        if (types.contains(FiscalDocumentType.CTE)) {
+            classes.add(Cte.class);
+        }
+        return classes;
     }
 
     public boolean noCfops() {

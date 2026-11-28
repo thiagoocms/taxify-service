@@ -10,7 +10,11 @@ import br.com.cshub.taxify.integration.storage.S3XmlStorage;
 import br.com.cshub.taxify.integration.storage.XmlStorageBackend;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -27,6 +31,8 @@ import java.util.UUID;
  */
 @Component
 public class FiscalXmlFileStorage {
+
+    private static final Logger log = LoggerFactory.getLogger(FiscalXmlFileStorage.class);
 
     private final XmlStorageBackend writer;
     private final List<XmlStorageBackend> readers;
@@ -63,6 +69,36 @@ public class FiscalXmlFileStorage {
 
     public String store(UUID companyId, String accessKey, byte[] xmlBytes) {
         return write(companyId, fileName(accessKey, ".xml"), xmlBytes);
+    }
+
+    /**
+     * NSU-RN-05: the file of a document whose row is written in the current transaction. The name is the key plus a
+     * piece of its own, so the file is this transaction's only: when the transaction does not commit (the batch rolled
+     * back, the key lost the race to another instance or upload) the file is deleted, never one another row points to.
+     * Outside a transaction it is a plain {@link #store}.
+     */
+    public String storeForTransaction(UUID companyId, String accessKey, byte[] xmlBytes) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return store(companyId, accessKey, xmlBytes);
+        }
+        String base = accessKey != null && !accessKey.isBlank() ? accessKey : UUID.randomUUID().toString();
+        String location = write(companyId, base + "-" + UUID.randomUUID().toString().substring(0, 8) + ".xml", xmlBytes);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                if (status == STATUS_UNKNOWN) {
+                    // the commit's outcome is unknown: the file may be the row's - kept, never deleted on a doubt
+                    log.warn("fiscal.xml.file.commit.unknown company={}", companyId);
+                } else if (status == STATUS_ROLLED_BACK) {
+                    try {
+                        delete(location);
+                    } catch (IOException | RuntimeException e) {
+                        log.warn("fiscal.xml.file.cleanup.failed company={} error={}", companyId, e.getClass().getSimpleName());
+                    }
+                }
+            }
+        });
+        return location;
     }
 
     /**

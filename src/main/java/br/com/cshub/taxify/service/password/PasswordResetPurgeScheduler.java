@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.password;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.config.PasswordProperties;
 import br.com.cshub.taxify.repository.PasswordResetTokenRepository;
 import org.slf4j.Logger;
@@ -48,7 +49,7 @@ public class PasswordResetPurgeScheduler {
                 log.info("password.reset.purged count={}", removed);
             }
         } catch (RuntimeException e) {
-            log.warn("Password reset purge failed - tried again on the next run: {}", e.getClass().getSimpleName());
+            log.warn("Password reset purge failed - tried again on the next run: {}", SqlErrors.describe(e));
         } finally {
             running.set(false);
         }

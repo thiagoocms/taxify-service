@@ -1,5 +1,10 @@
 package br.com.cshub.taxify.service.capture;
 
+import br.com.cshub.taxify.common.SqlErrors;
+import br.com.cshub.taxify.dto.capture.NsuDTOs;
+import br.com.cshub.taxify.repository.CaptureStreamRepository;
+import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
+import br.com.cshub.taxify.service.capture.nsu.NsuPanelService;
 import br.com.cshub.taxify.common.CurrentUserService;
 import br.com.cshub.taxify.common.DocumentNumbers;
 import br.com.cshub.taxify.common.MessageService;
@@ -39,9 +44,9 @@ import br.com.cshub.taxify.validation.CapturePanelValidation.ItemType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-
 import java.text.Collator;
 import java.text.Normalizer;
+import java.time.Instant;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -64,6 +69,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * O painel da captura de XML (spec 2026-11-27): monta o resumo, a saúde da fila e a página de empresas com um número
@@ -184,13 +190,23 @@ public class CapturePanelQueryService {
 
         Map<String, Long> byStatus = new LinkedHashMap<>();
         for (CaptureSituation situation : List.of(CaptureSituation.EM_DIA, CaptureSituation.PENDENTE, CaptureSituation.ATRASADA,
-                CaptureSituation.COM_ERRO, CaptureSituation.NUNCA_TENTADA, CaptureSituation.FORA_DO_PLANO, CaptureSituation.BLOQUEADA)) {
+                CaptureSituation.COM_ERRO, CaptureSituation.NUNCA_TENTADA, CaptureSituation.NOT_CONFIGURED,
+                CaptureSituation.FORA_DO_PLANO, CaptureSituation.BLOQUEADA)) {
             byStatus.put(situation.name(), 0L);
         }
         LocalDateTime lastAttempt = null;
         int neverAttempted = 0;
+        // CNC-RN-07: the same base as byStatus (after incluirInativas, before the situation, type and search filters)
+        long missingCompanies = 0;
+        long missingSefaz = 0;
+        long missingAdn = 0;
         for (Evaluated item : inScope) {
             byStatus.merge(item.overall.situation().name(), 1L, Long::sum);
+            boolean sefazMissing = missingCertificate(item, CaptureChannel.SEFAZ);
+            boolean adnMissing = missingCertificate(item, CaptureChannel.ADN);
+            missingSefaz += sefazMissing ? 1 : 0;
+            missingAdn += adnMissing ? 1 : 0;
+            missingCompanies += sefazMissing || adnMissing ? 1 : 0;
             if (item.row.lastAttemptAt() != null && (lastAttempt == null || item.row.lastAttemptAt().isAfter(lastAttempt))) {
                 lastAttempt = item.row.lastAttemptAt();
             }
@@ -209,7 +225,8 @@ public class CapturePanelQueryService {
         int totalPages = (int) Math.ceil(filtered.size() / (double) filter.size());
 
         return new CapturePanelResponseDTO(
-                new CapturePanelResponseDTO.Summary(byStatus, offset(lastAttempt)),
+                new CapturePanelResponseDTO.Summary(byStatus,
+                        new CapturePanelResponseDTO.MissingCertificate(missingCompanies, missingSefaz, missingAdn), offset(lastAttempt)),
                 queueDto(context, scope, neverAttempted),
                 new CapturePanelResponseDTO.Page(content, filtered.size(), totalPages, filter.page(), filter.size()));
     }
@@ -385,6 +402,11 @@ public class CapturePanelQueryService {
     // ------------------------------------------------------------------ filter and order (CP-RN-13, CP-RN-14)
 
     private boolean matches(Evaluated item, Filter filter, Context context) {
+        if (filter.missingCertificate() && !(filter.channel() == null
+                ? missingCertificate(item, CaptureChannel.SEFAZ) || missingCertificate(item, CaptureChannel.ADN)
+                : missingCertificate(item, filter.channel()))) {
+            return false;
+        }
         if (!filter.situations().isEmpty()) {
             CaptureSituation situation = filter.channel() == null ? item.overall.situation() : switch (filter.channel()) {
                 case SIEG -> item.siegVerdict.situation();
@@ -402,6 +424,16 @@ public class CapturePanelQueryService {
             return false;
         }
         return true;
+    }
+
+    /** SEFAZ or ADN without the A1 certificate of the company or of the head office (CNC-RN-07, CNC-RN-08); SIEG never. */
+    private static boolean missingCertificate(Evaluated item, CaptureChannel channel) {
+        Verdict verdict = switch (channel) {
+            case SIEG -> null;
+            case SEFAZ -> item.sefazVerdict;
+            case ADN -> item.adnVerdict;
+        };
+        return verdict != null && verdict.situation() == CaptureSituation.NOT_CONFIGURED;
     }
 
     private static boolean matchesType(Evaluated item, ItemType type, Context context) {
@@ -439,7 +471,21 @@ public class CapturePanelQueryService {
     // ------------------------------------------------------------------ page extras (step 4)
 
     record PageExtras(Map<UUID, Map<String, LocalDateTime>> invoices, Map<UUID, Map<String, LocalDateTime>> serviceInvoices,
-                      Map<UUID, Set<YearMonth>> recoveries, Map<String, String> userNames) {
+                      Map<UUID, Set<YearMonth>> recoveries, Map<String, String> userNames,
+                      Map<UUID, NsuModeService.Mode> nsuModes, Map<UUID, CaptureStreamRepository.Stream> nsuStreams,
+                      boolean detail) {
+    }
+
+    /** The NSU of the page's firms (one query each, captura SIEG por NSU); empty without the NSU service. */
+    private NsuModeService nsuModeService;
+    private CaptureStreamRepository nsuStreamRepository;
+    private NsuPanelService nsuPanelService;
+
+    @Autowired(required = false)
+    public void setNsu(NsuModeService nsuModeService, CaptureStreamRepository nsuStreamRepository, NsuPanelService nsuPanelService) {
+        this.nsuModeService = nsuModeService;
+        this.nsuStreamRepository = nsuStreamRepository;
+        this.nsuPanelService = nsuPanelService;
     }
 
     /** @param detail the detail's extras too (last note per source, recovery) - the list only needs the requesters' names */
@@ -471,7 +517,28 @@ public class CapturePanelQueryService {
                 names.put((String) row[0], (String) row[1]);
             }
         }
-        return new PageExtras(invoices, serviceInvoices, recoveries, names);
+        Map<UUID, NsuModeService.Mode> nsuModes = new HashMap<>();
+        Map<UUID, CaptureStreamRepository.Stream> nsuStreams = new HashMap<>();
+        Set<UUID> firms = new HashSet<>();
+        page.forEach(item -> {
+            if (item.row.firmId() != null) {
+                firms.add(item.row.firmId());
+            }
+        });
+        if (nsuModeService != null && !firms.isEmpty()) {
+            try {
+                nsuModes.putAll(nsuModeService.modes(firms));
+                if (!nsuModes.isEmpty()) {
+                    for (CaptureStreamRepository.Stream stream : nsuStreamRepository.findFirmStreams(nsuModes.keySet(), "SIEG", "NSU")) {
+                        nsuStreams.put(UUID.fromString(stream.scopeId()), stream);
+                    }
+                }
+            } catch (RuntimeException e) {
+                // the NSU block is additive: the panel never fails because of it
+                log.warn("capture.panel.nsu.unavailable error={}", SqlErrors.describe(e));
+            }
+        }
+        return new PageExtras(invoices, serviceInvoices, recoveries, names, nsuModes, nsuStreams, detail);
     }
 
     private static LocalDateTime later(LocalDateTime a, LocalDateTime b) {
@@ -520,10 +587,33 @@ public class CapturePanelQueryService {
         }
         // the platform sees the position only; the firm's ADMIN, the position and the estimate (CP-RN-12)
         OffsetDateTime estimate = scope.platform() ? null : offset(item.estimate);
+        NsuModeService.Mode mode = row.firmId() == null ? null : extras.nsuModes().get(row.firmId());
         return new CaptureCompanyDTO.Sieg(item.siegVerdict.situation().name(), text(item.siegVerdict.reason()),
                 offset(row.lastAttemptAt()), offset(facts.verifiedAt()), item.position, estimate, received, issued,
                 new CaptureCompanyDTO.EventsCheckedOn(row.receivedEventsOn(), row.issuedEventsOn()), row.serviceInvoicesOn(),
-                priority);
+                priority, mode == null ? NsuModeService.Mode.PERIOD.name() : mode.name(), nsuDto(row, mode, extras));
+    }
+
+    /** The NSU block of the SIEG channel: the firm's stream (lag, last success, gap) and, in the detail, the parallel. */
+    private NsuDTOs.PanelNsu nsuDto(CompanyRow row, NsuModeService.Mode mode, PageExtras extras) {
+        if (mode == null || mode == NsuModeService.Mode.PERIOD) {
+            return null;
+        }
+        CaptureStreamRepository.Stream stream = extras.nsuStreams().get(row.firmId());
+        Long lag = stream == null || stream.cursor() == null || stream.providerLast() == null ? null
+                : Math.max(0, stream.providerLast() - stream.cursor());
+        OffsetDateTime lastSuccess = stream == null || stream.lastSuccessAt() == null ? null
+                : offset(stream.lastSuccessAt());
+        NsuDTOs.Gap gap = stream == null || stream.gapFrom() == null ? null : new NsuDTOs.Gap(stream.gapFrom(), stream.gapTo());
+        NsuDTOs.Parallel parallel = null;
+        if (extras.detail() && mode == NsuModeService.Mode.PARALLEL && nsuPanelService != null) {
+            try {
+                parallel = nsuPanelService.parallelOf(row.firmId(), row.companyId());
+            } catch (RuntimeException e) {
+                log.warn("capture.panel.nsu.parallel.unavailable company={} error={}", row.companyId(), SqlErrors.describe(e));
+            }
+        }
+        return new NsuDTOs.PanelNsu(lag, lastSuccess, gap, parallel);
     }
 
     private CaptureCompanyDTO.Side side(int imported, Integer totalSieg, LocalDate from, LocalDate to, LocalDateTime checkedAt,
@@ -574,7 +664,7 @@ public class CapturePanelQueryService {
     }
 
     private CaptureCompanyDTO.LastFailure lastFailureDto(Evaluated item, String statusReason) {
-        StageFacts stage = CaptureSituationRules.lastFailure(item.stages);
+        StageFacts stage = CaptureSituationRules.lastFailure(stagesForLastFailure(item));
         if (stage == null) {
             return null;
         }
@@ -584,6 +674,27 @@ public class CapturePanelQueryService {
                 message, !stage.failure(), stage.consecutiveFailures(), offset(stage.lastSuccessAt()), stageMemory(stage),
                 // the open failure that is already the company's statusReason: the screen shows it once
                 stage.failure() && message != null && message.equals(statusReason));
+    }
+
+    /**
+     * CNC-RN-06: without the open SEFAZ_DIST / NFSE_ADN failure of a channel not configured or whose certificate arrived
+     * after it (CNC-RN-05); the stage list of the detail still has it.
+     */
+    private static Map<CaptureStage, StageFacts> stagesForLastFailure(Evaluated item) {
+        boolean hideSefaz = CaptureSituationRules.hidesOpenStageFailure(item.sefazVerdict);
+        boolean hideAdn = CaptureSituationRules.hidesOpenStageFailure(item.adnVerdict);
+        if (!hideSefaz && !hideAdn) {
+            return item.stages;
+        }
+        Map<CaptureStage, StageFacts> kept = new EnumMap<>(CaptureStage.class);
+        item.stages.forEach((stage, facts) -> {
+            boolean hidden = facts != null && facts.failure()
+                    && ((hideSefaz && stage == CaptureStage.SEFAZ_DIST) || (hideAdn && stage == CaptureStage.NFSE_ADN));
+            if (!hidden) {
+                kept.put(stage, facts);
+            }
+        });
+        return kept;
     }
 
     /** The failure's message with the certificate's validity (CERT_EXPIRED) - the same text as the channel's. */
@@ -753,6 +864,14 @@ public class CapturePanelQueryService {
 
     static OffsetDateTime offset(LocalDateTime recife) {
         return recife == null ? null : recife.atZone(ClockConfig.RECIFE).toOffsetDateTime();
+    }
+
+    /**
+     * An instant of {@code capture_stream} (kept in UTC, NSU-RN-19) shown like every other time of the panel: the same
+     * instant with the offset of Recife.
+     */
+    static OffsetDateTime offset(Instant instant) {
+        return instant == null ? null : instant.atZone(ClockConfig.RECIFE).toOffsetDateTime();
     }
 
     private String text(Reason reason) {

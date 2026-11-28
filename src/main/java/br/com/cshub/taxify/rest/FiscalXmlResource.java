@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.rest;
 
+import br.com.cshub.taxify.service.capture.period.PeriodRequestService;
 import br.com.cshub.taxify.security.ReadOnlyOperation;
 import org.springframework.web.bind.annotation.PutMapping;
 import br.com.cshub.taxify.service.FiscalXmlReviewService;
@@ -16,6 +17,8 @@ import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlProdutoDTO;
 import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlSummaryDTO;
 import br.com.cshub.taxify.dto.fiscalxml.XmlSearchFilterDTO;
 import br.com.cshub.taxify.dto.sieg.XmlDownloadFilterDTO;
+import br.com.cshub.taxify.service.fiscaldocument.FiscalXmlUploadService;
+import br.com.cshub.taxify.dto.capture.PeriodRequestQueuedDTO;
 import br.com.cshub.taxify.dto.sieg.XmlDownloadResultDTO;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.service.DanfePdfService;
@@ -36,12 +39,13 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-
 import java.io.IOException;
+
 import java.util.List;
 import java.util.UUID;
 import br.com.cshub.taxify.dto.fiscalxml.ManifestationDTOs;
 import br.com.cshub.taxify.service.SefazManifestationScreenService;
+import org.springframework.http.HttpStatus;
 
 @RequiresPermission(Permission.INVOICES_VIEW)
 @RestController
@@ -54,11 +58,14 @@ public class FiscalXmlResource {
     private final DanfePdfService danfePdfService;
     private final FiscalXmlReviewService reviewService;
     private final SefazManifestationScreenService manifestationService;
+    private final FiscalXmlUploadService uploadService;
 
     @Autowired
     public FiscalXmlResource(FiscalXmlIntegrationService service, FiscalXmlRectificationService rectificationService,
                              FiscalXmlQueryService queryService, DanfePdfService danfePdfService,
-                             FiscalXmlReviewService reviewService, SefazManifestationScreenService manifestationService) {
+                             FiscalXmlReviewService reviewService, SefazManifestationScreenService manifestationService,
+                             FiscalXmlUploadService uploadService) {
+        this.uploadService = uploadService;
         this.manifestationService = manifestationService;
         this.reviewService = reviewService;
         this.service = service;
@@ -155,11 +162,33 @@ public class FiscalXmlResource {
      * live SIEG check/download for an explicit date window, for one company. Exists so a
      * specific period (e.g. "agosto inteiro") can be tested on demand, without editing
      * the scheduler - that one always runs against the current month for every company.
+     *
+     * <p>Two answers, by {@code TAXIFY_CAPTURE_PERIOD_QUEUE_ENABLED}: off (default) = 200 with the
+     * {@link XmlDownloadResultDTO} of the synchronous sync, the declared type, which the contract guard keeps covering;
+     * on = 202 with the {@link PeriodRequestQueuedDTO} of the period queue (NSU-RN-28), no SIEG call in the request.
      */
     @RequiresPermission(Permission.INVOICES_SYNC)
     @PostMapping("/sincronizar")
     public ResponseEntity<XmlDownloadResultDTO> sincronizarComSieg(@Valid @RequestBody XmlDownloadFilterDTO filter) {
+        if (periodRequests != null && periodRequests.queueEnabled()) {
+            return queued(periodRequests.requestManual(filter.companyId(), filter.dataEmissaoInicio(), filter.dataEmissaoFim(),
+                    filter.side() == null ? null : filter.side().captureSide(), PeriodRequestService.DocumentType.NFE));
+        }
         return ResponseEntity.ok(service.syncFromSieg(filter));
+    }
+
+    /** The 202 of the queue under the declared type of the synchronous answer (the body is the queued request). */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static ResponseEntity<XmlDownloadResultDTO> queued(PeriodRequestQueuedDTO body) {
+        return (ResponseEntity) ResponseEntity.status(HttpStatus.ACCEPTED).body(body);
+    }
+
+    /** The period queue (NSU-RN-28); null = the synchronous sync of before (tests built without it). */
+    private PeriodRequestService periodRequests;
+
+    @Autowired(required = false)
+    public void setPeriodRequests(PeriodRequestService periodRequests) {
+        this.periodRequests = periodRequests;
     }
 
     /**
@@ -178,9 +207,7 @@ public class FiscalXmlResource {
                 return ResponseEntity.ok(service.importManual(companyId, new byte[0]));
             }
             // streamed from the multipart temp file - a big zip never sits whole in memory
-            try (java.io.InputStream upload = file.getInputStream()) {
-                return ResponseEntity.ok(service.importManual(companyId, upload));
-            }
+            return ResponseEntity.ok(uploadService.upload(companyId, file::getInputStream, file.getOriginalFilename()));
         } catch (IOException e) {
             throw new BadRequestException();
         }

@@ -43,6 +43,18 @@ public interface GoodsInvoiceRepository extends AbstractJpaRepository<GoodsInvoi
                           @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                           @Param("source") DocumentSourceKey source, @Param("mode") RetrievalMode mode);
 
+    /**
+     * NSU-RN-27 (b): the side's NF-e (model 55 only - the {@code provider_total} of the NFE row counts NF-e, never the
+     * NFC-e the NSU also brings) of a window [from, to) that {@code source} delivered in any mode
+     * ({@code imported_any_mode}: the period mode and the NSU of the SIEG together).
+     */
+    @Query("select count(d) from Nfe d where d.company.id = :companyId"
+            + " and d.issueDate >= :from and d.issueDate < :to" + SIDE
+            + " and exists (select s.id from FiscalDocumentSource s where s.document = d and s.source = :source)")
+    long countSeenIn(@Param("companyId") UUID companyId, @Param("issued") boolean issued,
+                     @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                     @Param("source") DocumentSourceKey source);
+
     /** What a sync side holds in a window from any source - shown on the capture panel next to the provider's numbers. */
     @Query("select count(d) from GoodsInvoice d where d.company.id = :companyId and d.issueDate >= :from and d.issueDate < :to" + SIDE)
     long countStored(@Param("companyId") UUID companyId, @Param("issued") boolean issued,
@@ -142,6 +154,17 @@ public interface GoodsInvoiceRepository extends AbstractJpaRepository<GoodsInvoi
     List<Object[]> totalsByDirection(@Param("companyId") UUID companyId,
                                      @Param("issueDateFrom") LocalDateTime issueDateFrom,
                                      @Param("issueDateTo") LocalDateTime issueDateTo);
+
+    /**
+     * NSU-RN-37: the months with an outbound, non-canceled NFC-e of each company in [from, to). Row: company id, year,
+     * month. One query for the assessment screen (uses {@code idx_fd_company_type_direction_issue}).
+     */
+    @Query("select d.company.id, year(d.issueDate), month(d.issueDate) from Nfce d where d.company.id in :companyIds"
+            + " and d.deleted = false and d.direction = " + OUTBOUND + " and d.status <> " + CANCELED
+            + " and d.issueDate >= :from and d.issueDate < :to"
+            + " group by d.company.id, year(d.issueDate), month(d.issueDate)")
+    List<Object[]> nfceMonthsByCompany(@Param("companyIds") Collection<UUID> companyIds,
+                                       @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
     /**
      * The cards of the notes screen ({@link #TOTALS_BY_DIRECTION}): the NF-e and NFC-e matching the list's predicate

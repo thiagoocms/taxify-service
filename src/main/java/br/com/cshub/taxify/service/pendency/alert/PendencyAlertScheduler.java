@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.pendency.alert;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.config.PendencyAlertProperties;
 import br.com.cshub.taxify.config.SaasProperties;
 import br.com.cshub.taxify.domain.pendency.PendencyAlertDigest;
@@ -85,7 +86,7 @@ public class PendencyAlertScheduler {
             RunResult result = sendDue();
             log.info("pendency.alert.run sent={} failed={} capped={}", result.sent(), result.failed(), result.capped());
         } catch (RuntimeException e) {
-            log.warn("Pendency alert run failed: {}", e.getClass().getSimpleName());
+            log.warn("Pendency alert run failed: {}", SqlErrors.describe(e));
         } finally {
             running.set(false);
         }
@@ -142,7 +143,7 @@ public class PendencyAlertScheduler {
                 }
             } catch (RuntimeException e) {
                 failed++;
-                log.warn("pendency.alert.failed user={} error={}", recipient.userId(), e.getClass().getSimpleName());
+                log.warn("pendency.alert.failed user={} error={}", recipient.userId(), SqlErrors.describe(e));
             }
         }
         if (capped > 0) {
@@ -157,7 +158,7 @@ public class PendencyAlertScheduler {
                 log.info("pendency.alert.cleanup items={} digests={}", removed[0], removed[1]);
             }
         } catch (RuntimeException e) {
-            log.warn("pendency.alert.cleanup.failed error={}", e.getClass().getSimpleName());
+            log.warn("pendency.alert.cleanup.failed error={}", SqlErrors.describe(e));
         }
         return new RunResult(sent, failed, capped, skipped);
     }

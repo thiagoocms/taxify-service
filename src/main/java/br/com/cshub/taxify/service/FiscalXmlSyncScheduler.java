@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.common.DuplicateKeys;
 import br.com.cshub.taxify.domain.capture.CapturePriorityRequest;
 import br.com.cshub.taxify.enumerated.CaptureFailureCode;
@@ -29,6 +30,7 @@ import br.com.cshub.taxify.service.firmaccess.BlockedPeriodRecoveryService;
 import org.springframework.dao.DataIntegrityViolationException;
 import br.com.cshub.taxify.service.firmaccess.FirmAccessService;
 import br.com.cshub.taxify.service.firmaccess.RoutineGate;
+import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -175,6 +177,17 @@ public class FiscalXmlSyncScheduler {
         this.properties = properties;
     }
 
+    /**
+     * NSU-RN-15: the firms whose daily capture the NSU replaced (on and out of the parallel) - only their queue runs
+     * here. Null = no NSU (tests built without it).
+     */
+    private NsuModeService nsuModeService;
+
+    @Autowired(required = false)
+    public void setNsuModeService(NsuModeService nsuModeService) {
+        this.nsuModeService = nsuModeService;
+    }
+
     @Scheduled(cron = "${fiscal-xml.sync.cron:0 * * * * *}")
     public void syncAllCompanies() {
         if (!properties.isEnabled()) {
@@ -219,9 +232,16 @@ public class FiscalXmlSyncScheduler {
                 properties.getProvider(), batch.size(), controls.size(), batch.stream().filter(Slot::forced).count(),
                 head == null ? "never" : head);
 
+        Set<UUID> replacedByNsu = firmsReplacedByNsu();
         for (Slot slot : batch) {
             FiscalXmlSyncControl control = slot.control();
             try {
+                Company company = control.getCompany();
+                if (company.getAccountingFirm() != null && replacedByNsu.contains(company.getAccountingFirm().getId())) {
+                    // NSU-RN-15: the NSU brings the notes, events and NFS-e of this firm; the period mode serves its queue only
+                    ProviderCallContext.run(ProviderCallPurpose.RECOVERY, () -> recoverBlockedMonths(provider, control));
+                    continue;
+                }
                 syncCompany(provider, control, today, slot.forced());
             } catch (Exception e) {
                 log.warn("Scheduled fiscal XML sync failed for company {}", control.getCompany().getId(), e);
@@ -230,6 +250,19 @@ public class FiscalXmlSyncScheduler {
                     priorityService.served(slot.request());
                 }
             }
+        }
+    }
+
+    private Set<UUID> firmsReplacedByNsu() {
+        if (nsuModeService == null) {
+            return Set.of();
+        }
+        try {
+            return nsuModeService.firmsReplacingPeriod();
+        } catch (RuntimeException e) {
+            // never a reason to skip the period capture: without the answer, every firm is captured as before
+            log.warn("capture.nsu.mode.unavailable - the period mode captures every firm this tick: {}", SqlErrors.describe(e));
+            return Set.of();
         }
     }
 
@@ -245,7 +278,7 @@ public class FiscalXmlSyncScheduler {
             return priorityService.prepareTick(controls.stream().map(control -> control.getCompany().getId())
                     .collect(Collectors.toSet()));
         } catch (RuntimeException e) {
-            log.warn("capture.priority.tick.failed - this tick runs without priority: {}", e.getClass().getSimpleName());
+            log.warn("capture.priority.tick.failed - this tick runs without priority: {}", SqlErrors.describe(e));
             return List.of();
         }
     }

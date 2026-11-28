@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.domain.firmaccess;
 
 import br.com.cshub.taxify.domain.AbstractAuditingEntity;
+import br.com.cshub.taxify.enumerated.RecoveryTaskOrigin;
 import br.com.cshub.taxify.enumerated.RecoveryTaskSource;
 import br.com.cshub.taxify.enumerated.RecoveryTaskStatus;
 import jakarta.persistence.Column;
@@ -77,7 +78,55 @@ public class RecoveryTask extends AbstractAuditingEntity {
     @Column(name = "done_at")
     private LocalDateTime doneAt;
 
+    /** Why the task exists (NSU-RN-28); null = the blocked-months recovery (rows of before V90). */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "origin", length = 20)
+    private RecoveryTaskOrigin origin;
+
+    /** The provider of the {@code SIEG_*} sources; null = SIEG (FD-RN-46). */
+    @Column(name = "provider_key", length = 30)
+    private String providerKey;
+
+    /** Login of who asked for a manual period; null = the system. */
+    @Column(name = "requested_by", length = 50)
+    private String requestedBy;
+
     public RecoveryTask() {
+    }
+
+    /** A task of the period queue (NSU-RN-28): manual period, new company or NSU gap. */
+    public static RecoveryTask queued(UUID accountingFirmId, UUID companyId, RecoveryTaskSource source, LocalDate periodStart,
+                                      LocalDate periodEnd, RecoveryTaskOrigin origin, String providerKey, String requestedBy) {
+        RecoveryTask task = new RecoveryTask(accountingFirmId, companyId, source, periodStart, periodEnd);
+        task.origin = origin;
+        task.providerKey = providerKey;
+        task.requestedBy = requestedBy;
+        task.setDeleted(false);
+        return task;
+    }
+
+    public RecoveryTaskOrigin getOrigin() {
+        return origin == null ? RecoveryTaskOrigin.BLOCKED_RECOVERY : origin;
+    }
+
+    public String getProviderKey() {
+        return providerKey;
+    }
+
+    public String getRequestedBy() {
+        return requestedBy;
+    }
+
+    /** A finished task asked again by the queue: open from the first page, with the new origin. */
+    public void requeue(RecoveryTaskOrigin origin, String requestedBy, LocalDate periodEnd) {
+        reopen();
+        this.attempts = 0;
+        this.origin = origin;
+        this.requestedBy = requestedBy;
+        if (periodEnd.isAfter(this.periodEnd)) {
+            this.periodEnd = periodEnd;
+        }
     }
 
     public RecoveryTask(UUID accountingFirmId, UUID companyId, RecoveryTaskSource source, LocalDate periodStart,

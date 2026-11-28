@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocument;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
 import br.com.cshub.taxify.enumerated.InvariantScope;
@@ -105,10 +106,10 @@ public class FiscalXmlPurgeScheduler {
                 // documents before it may be gone (deleting again is no error) - the next run retries them; this run
                 // goes on after the page
                 if (lastRead[0] == null) {
-                    log.warn("fiscal.xml.purge.page.failed afterId={} read=0 error={}", from, e.getClass().getSimpleName());
+                    log.warn("fiscal.xml.purge.page.failed afterId={} read=0 error={}", from, SqlErrors.describe(e));
                     break;
                 }
-                log.warn("fiscal.xml.purge.page.failed afterId={} lastId={} error={}", from, lastRead[0], e.getClass().getSimpleName());
+                log.warn("fiscal.xml.purge.page.failed afterId={} lastId={} error={}", from, lastRead[0], SqlErrors.describe(e));
                 pages++;
                 failed++;
                 afterId = lastRead[0];
@@ -165,7 +166,7 @@ public class FiscalXmlPurgeScheduler {
                 marked = documentRepository.markXmlPurged(id, now) == 1;
             } catch (RuntimeException e) {
                 failed++;
-                log.warn("fiscal.xml.purge.document.failed documentId={} step=mark error={}", id, e.getClass().getSimpleName());
+                log.warn("fiscal.xml.purge.document.failed documentId={} step=mark error={}", id, SqlErrors.describe(e));
                 continue;
             }
             if (!marked) {
@@ -178,7 +179,7 @@ public class FiscalXmlPurgeScheduler {
                 // the files stay: the mark is taken back so the next run tries again
                 failed++;
                 unmark(id, now);
-                log.warn("fiscal.xml.purge.document.failed documentId={} step=files error={}", id, e.getClass().getSimpleName());
+                log.warn("fiscal.xml.purge.document.failed documentId={} step=files error={}", id, SqlErrors.describe(e));
             }
         }
         return new PageResult(documents.size(), purged, failed, lastId);
@@ -188,7 +189,7 @@ public class FiscalXmlPurgeScheduler {
         try {
             documentRepository.unmarkXmlPurged(id, at);
         } catch (RuntimeException e) {
-            log.warn("fiscal.xml.purge.document.unmark.failed documentId={} error={}", id, e.getClass().getSimpleName());
+            log.warn("fiscal.xml.purge.document.unmark.failed documentId={} error={}", id, SqlErrors.describe(e));
         }
     }
 

@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.config;
 
 import br.com.cshub.taxify.security.FirmAccessInterceptor;
+import br.com.cshub.taxify.security.TermsAcceptanceInterceptor;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.ObjectProvider;
@@ -23,9 +24,12 @@ import java.util.Locale;
 public class WebMvcConfig implements WebMvcConfigurer {
 
     private final ObjectProvider<FirmAccessInterceptor> firmAccessInterceptor;
+    private final ObjectProvider<TermsAcceptanceInterceptor> termsInterceptor;
 
-    public WebMvcConfig(ObjectProvider<FirmAccessInterceptor> firmAccessInterceptor) {
+    public WebMvcConfig(ObjectProvider<FirmAccessInterceptor> firmAccessInterceptor,
+                        ObjectProvider<TermsAcceptanceInterceptor> termsInterceptor) {
         this.firmAccessInterceptor = firmAccessInterceptor;
+        this.termsInterceptor = termsInterceptor;
     }
 
     // CORS é tratado exclusivamente pelo CorsFilter (HIGHEST_PRECEDENCE) para
@@ -52,6 +56,14 @@ public class WebMvcConfig implements WebMvcConfigurer {
             @Override
             public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
                 return firmAccessInterceptor.getObject().preHandle(request, response, handler);
+            }
+        });
+        // the new acceptance of the terms (NSU-RN-38) - off by default, resolved late as the one above
+        registry.addInterceptor(new HandlerInterceptor() {
+            @Override
+            public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+                TermsAcceptanceInterceptor interceptor = termsInterceptor.getIfAvailable();
+                return interceptor == null || interceptor.preHandle(request, response, handler);
             }
         });
     }

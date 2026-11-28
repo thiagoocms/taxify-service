@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.firmaccess;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.domain.firmaccess.FirmSubscriptionSnapshot;
 
 import br.com.cshub.taxify.common.MessageService;
@@ -106,7 +107,7 @@ public class EmailVerificationService {
             log.warn("signup.mail.failed - verification e-mail not sent: {}", e.getMessage());
         } catch (RuntimeException e) {
             // other failures: only the class - the text could carry the address
-            log.warn("signup.mail.failed - verification e-mail not sent: {}", e.getClass().getSimpleName());
+            log.warn("signup.mail.failed - verification e-mail not sent: {}", SqlErrors.describe(e));
         }
     }
 

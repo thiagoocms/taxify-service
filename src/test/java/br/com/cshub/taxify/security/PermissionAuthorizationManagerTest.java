@@ -52,6 +52,8 @@ class PermissionAuthorizationManagerTest {
             "FirmCertificateResource#status",
             // the logged-in user's own firm access situation (F1-RN-07) - every user sees the banners
             "FirmAccessResource#current",
+            // the new acceptance of the terms (NSU-RN-38): every user sees whether the firm is held; only the ADMIN accepts
+            "TermsAcceptanceResource#current",
             // public signup: anonymous on purpose, see SecurityConfig (F1-RN-01, F1-RN-03, F1-RN-11)
             "SignupResource#config", "SignupResource#signup", "SignupResource#verify", "SignupResource#resend",
             // "Esqueci a senha": anonymous on purpose, see SecurityConfig (SN-RN-01 a SN-RN-06, SN-RN-14)
@@ -82,6 +84,10 @@ class PermissionAuthorizationManagerTest {
             "PlatformCapturePanelResource#syncNow",
             // @AllowedWhenBlocked - /platform/** (F1-RN-09): the IBS/CBS rates per year (F1a-0)
             "PlatformIbsCbsRateResource#save",
+            // @AllowedWhenBlocked - /platform/** (F1-RN-09): the capture mode of a firm (SIEG NSU, FD-RN-43)
+            "PlatformNsuResource#configure",
+            // @AllowedWhenBlocked - accepting the new terms writes no fiscal data (NSU-RN-38)
+            "TermsAcceptanceResource#accept",
             // @AllowedWhenBlocked - password is a credential, the notice a personal preference (P-SN-05, AV-RN-08)
             "PasswordResetResource#forgot", "PasswordResetResource#check", "PasswordResetResource#reset",
             "MyAccountResource#changePassword", "MyAccountResource#updateNotificationSettings");

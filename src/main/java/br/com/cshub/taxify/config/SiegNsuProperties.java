@@ -1,0 +1,194 @@
+package br.com.cshub.taxify.config;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+/**
+ * The SIEG capture by NSU (spec 2026-11-27-captura-sieg-nsu, section 8). Off by default ({@code TAXIFY_SIEG_NSU_ENABLED});
+ * even on, it only runs for the firms with the NSU row in {@code firm_capture_providers}.
+ */
+@Component
+@ConfigurationProperties(prefix = "taxify.sieg-nsu")
+public class SiegNsuProperties {
+
+    /** TAXIFY_SIEG_NSU_ENABLED */
+    private boolean enabled = false;
+    /** TAXIFY_SIEG_NSU_CRON (America/Recife) */
+    private String cron = "0 */5 * * * *";
+    /** TAXIFY_SIEG_NSU_BATCH_SIZE - at most 50 (the provider's batch). */
+    private int batchSize = 50;
+    /** TAXIFY_SIEG_NSU_BATCH_PER_MINUTE (official 60) */
+    private int batchPerMinute = 50;
+    /** TAXIFY_SIEG_NSU_SINGLE_PER_MINUTE (official 3,000) */
+    private int singlePerMinute = 300;
+    /** TAXIFY_SIEG_NSU_RANGE_PER_MINUTE */
+    private int rangePerMinute = 10;
+    /** TAXIFY_SIEG_NSU_RANGE_CHECK_MINUTES */
+    private int rangeCheckMinutes = 15;
+    /** TAXIFY_SIEG_NSU_TICK_BUDGET_SECONDS */
+    private int tickBudgetSeconds = 60;
+    /** TAXIFY_SIEG_NSU_LEASE_SECONDS */
+    private int leaseSeconds = 300;
+    /** TAXIFY_SIEG_NSU_MAX_RETRIES */
+    private int maxRetries = 5;
+    /** TAXIFY_SIEG_NSU_START_MONTHS_BACK (1 = current + previous) */
+    private int startMonthsBack = 1;
+    /** TAXIFY_SIEG_NSU_SYNC_NOW_BUDGET_SECONDS */
+    private int syncNowBudgetSeconds = 15;
+    /** TAXIFY_SIEG_SYNC_NOW_COUNT_MAX_AGE_MINUTES */
+    private int syncNowCountMaxAgeMinutes = 60;
+    /** TAXIFY_SIEG_NSU_START_MARGIN_DAYS */
+    private int startMarginDays = 1;
+    /** TAXIFY_SIEG_NSU_START_MARGIN_MIN */
+    private long startMarginMin = 2000;
+    /** TAXIFY_SIEG_NSU_SEARCH_PROBE_LIMIT */
+    private int searchProbeLimit = 10;
+    /** TAXIFY_SIEG_NSU_PARALLEL_DAYS */
+    private int parallelDays = 30;
+    /** Retries of a 429 in a row before the tick stops (each with the 1, 2, 4... s backoff). */
+    private int rateLimitedRetries = 4;
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public String getCron() {
+        return cron;
+    }
+
+    public void setCron(String cron) {
+        this.cron = cron;
+    }
+
+    public int getBatchSize() {
+        return Math.max(1, Math.min(50, batchSize));
+    }
+
+    public void setBatchSize(int batchSize) {
+        this.batchSize = batchSize;
+    }
+
+    public int getBatchPerMinute() {
+        return batchPerMinute;
+    }
+
+    public void setBatchPerMinute(int batchPerMinute) {
+        this.batchPerMinute = batchPerMinute;
+    }
+
+    public int getSinglePerMinute() {
+        return singlePerMinute;
+    }
+
+    public void setSinglePerMinute(int singlePerMinute) {
+        this.singlePerMinute = singlePerMinute;
+    }
+
+    public int getRangePerMinute() {
+        return rangePerMinute;
+    }
+
+    public void setRangePerMinute(int rangePerMinute) {
+        this.rangePerMinute = rangePerMinute;
+    }
+
+    public int getRangeCheckMinutes() {
+        return rangeCheckMinutes;
+    }
+
+    public void setRangeCheckMinutes(int rangeCheckMinutes) {
+        this.rangeCheckMinutes = rangeCheckMinutes;
+    }
+
+    public int getTickBudgetSeconds() {
+        return tickBudgetSeconds;
+    }
+
+    public void setTickBudgetSeconds(int tickBudgetSeconds) {
+        this.tickBudgetSeconds = tickBudgetSeconds;
+    }
+
+    public int getLeaseSeconds() {
+        return leaseSeconds;
+    }
+
+    public void setLeaseSeconds(int leaseSeconds) {
+        this.leaseSeconds = leaseSeconds;
+    }
+
+    public int getMaxRetries() {
+        return maxRetries;
+    }
+
+    public void setMaxRetries(int maxRetries) {
+        this.maxRetries = maxRetries;
+    }
+
+    public int getStartMonthsBack() {
+        return startMonthsBack;
+    }
+
+    public void setStartMonthsBack(int startMonthsBack) {
+        this.startMonthsBack = startMonthsBack;
+    }
+
+    public int getSyncNowBudgetSeconds() {
+        return syncNowBudgetSeconds;
+    }
+
+    public void setSyncNowBudgetSeconds(int syncNowBudgetSeconds) {
+        this.syncNowBudgetSeconds = syncNowBudgetSeconds;
+    }
+
+    public int getSyncNowCountMaxAgeMinutes() {
+        return syncNowCountMaxAgeMinutes;
+    }
+
+    public void setSyncNowCountMaxAgeMinutes(int syncNowCountMaxAgeMinutes) {
+        this.syncNowCountMaxAgeMinutes = syncNowCountMaxAgeMinutes;
+    }
+
+    public int getStartMarginDays() {
+        return startMarginDays;
+    }
+
+    public void setStartMarginDays(int startMarginDays) {
+        this.startMarginDays = startMarginDays;
+    }
+
+    public long getStartMarginMin() {
+        return startMarginMin;
+    }
+
+    public void setStartMarginMin(long startMarginMin) {
+        this.startMarginMin = startMarginMin;
+    }
+
+    public int getSearchProbeLimit() {
+        return searchProbeLimit;
+    }
+
+    public void setSearchProbeLimit(int searchProbeLimit) {
+        this.searchProbeLimit = searchProbeLimit;
+    }
+
+    public int getParallelDays() {
+        return parallelDays;
+    }
+
+    public void setParallelDays(int parallelDays) {
+        this.parallelDays = parallelDays;
+    }
+
+    public int getRateLimitedRetries() {
+        return rateLimitedRetries;
+    }
+
+    public void setRateLimitedRetries(int rateLimitedRetries) {
+        this.rateLimitedRetries = rateLimitedRetries;
+    }
+}

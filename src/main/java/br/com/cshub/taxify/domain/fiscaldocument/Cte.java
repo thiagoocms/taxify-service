@@ -146,14 +146,17 @@ public class Cte extends FiscalDocument {
     /**
      * I-04-T: the direction of a CT-e is derived from its role (FD-RN-08) - ISSUER = OUTBOUND, TAKER = INBOUND, every
      * other role (RECIPIENT included) none. The only tolerance: on UPDATE, a CT-e copied from the old model
-     * ({@code metadataVersion = 0}) with role RECIPIENT keeps the INBOUND it had there (parity, spec 3.12 D-03).
+     * ({@code metadataVersion = 0}) with role RECIPIENT or THIRD_PARTY keeps the INBOUND it had there (parity, spec 3.12
+     * D-03; the re-read of the copies keeps it too, NSU-RN-34).
      */
     @Override
     protected void checkDirection(InvariantScope scope) {
         CompanyDocumentRole role = getCompanyRole();
         boolean derived = getDirection() == directionOf(role);
+        // D-03: a copy from the old model keeps the INBOUND it had there as RECIPIENT or THIRD_PARTY
         boolean copiedRecipient = !scope.isCreate() && isUnparsedCopy()
-                && role == CompanyDocumentRole.RECIPIENT && getDirection() == FiscalDirection.INBOUND;
+                && (role == CompanyDocumentRole.RECIPIENT || role == CompanyDocumentRole.THIRD_PARTY)
+                && getDirection() == FiscalDirection.INBOUND;
         require(FiscalDocumentInvariant.I04T_CTE_DIRECTION_FROM_ROLE, scope, derived || copiedRecipient);
     }
 

@@ -30,9 +30,15 @@ public record CaptureCompanyDTO(UUID companyId, String companyName, String estab
      * @param queuePosition       posição na fila (0 = a próxima); com pedido aberto, a posição na fila de prioridade
      * @param nextAttemptEstimate estimativa da próxima tentativa
      */
+    /**
+     * {@code mode} (captura SIEG por NSU, section 6, additive): {@code PERIOD}, {@code PARALLEL} or {@code NSU}; with the
+     * NSU, {@code nsu} carries the firm's lag ({@code lagNsu}, the same on every company of the firm), the last success,
+     * the last gap and, in the detail only, the parallel of the company in the current month (null otherwise).
+     */
     public record Sieg(String status, String reason, OffsetDateTime lastAttemptAt, OffsetDateTime verifiedAt,
                        Integer queuePosition, OffsetDateTime nextAttemptEstimate, Side received, Side issued,
-                       EventsCheckedOn eventsCheckedOn, LocalDate serviceInvoicesCheckedOn, Priority priorityRequest) {
+                       EventsCheckedOn eventsCheckedOn, LocalDate serviceInvoicesCheckedOn, Priority priorityRequest,
+                       String mode, NsuDTOs.PanelNsu nsu) {
     }
 
     /**

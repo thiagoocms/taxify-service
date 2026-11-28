@@ -204,12 +204,12 @@ class CaptureSituationRulesTest {
 
     // ------------------------------------------------------------------ SEFAZ / ADN
 
-    /** CT-CP-20 / CA-CP-09: SEFAZ in the plan, no A1 of the root. */
+    /** CT-CP-20, changed by the spec 2026-11-28 (CNC-RN-02): SEFAZ in the plan, no A1 of the root = not configured. */
     @Test
-    void sefazWithoutCertificateIsCertMissing() {
+    void sefazWithoutCertificateIsNotConfigured() {
         Verdict verdict = CaptureSituationRules.direct(sefaz(false, null, null, null), CLOCK);
-        assertThat(verdict.situation()).isEqualTo(CaptureSituation.COM_ERRO);
-        assertThat(verdict.failureCode()).isEqualTo(CaptureFailureCode.CERT_MISSING);
+        assertThat(verdict.situation()).isEqualTo(CaptureSituation.NOT_CONFIGURED);
+        assertThat(verdict.failureCode()).isNull();
     }
 
     /** CA-CP-09: expired on 20/11/2026 - the date from company_certificates. */
@@ -286,9 +286,10 @@ class CaptureSituationRulesTest {
     @Test
     void failureReasonCarriesItsParameterOrAVariantWithoutIt() {
         StageFacts expired = failure(CaptureStage.SEFAZ_DIST, CaptureFailureCode.CERT_EXPIRED, null, NOW, 1);
+        // valid until today: the open CERT_EXPIRED is not old yet (CNC-RN-05 wants a date after today), so it is shown
         Verdict fromStage = CaptureSituationRules.direct(new DirectFacts(CaptureChannel.SEFAZ, true, true, true, false, true,
-                false, true, LocalDate.of(2027, 1, 1), true, NOW.minusHours(1), "ERRO", expired), CLOCK);
-        assertThat(fromStage.reason().args()).containsExactly(LocalDate.of(2027, 1, 1));
+                false, true, TODAY, true, NOW.minusHours(1), "ERRO", expired), CLOCK);
+        assertThat(fromStage.reason().args()).containsExactly(TODAY);
         assertThat(CaptureSituationRules.failureReason(expired, LocalDate.of(2026, 11, 20)).args())
                 .containsExactly(LocalDate.of(2026, 11, 20));
         assertThat(CaptureSituationRules.failureReason(expired, null).key()).isEqualTo("capture.failure.CERT_EXPIRED.nodate");

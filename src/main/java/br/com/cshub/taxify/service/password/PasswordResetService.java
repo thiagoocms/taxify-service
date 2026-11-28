@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.password;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.NamedLocks;
 import br.com.cshub.taxify.config.PasswordAsyncConfig;
@@ -127,7 +128,7 @@ public class PasswordResetService {
                 try {
                     process(value, ip);
                 } catch (RuntimeException e) {
-                    log.warn("password.reset.failed error={}", e.getClass().getSimpleName());
+                    log.warn("password.reset.failed error={}", SqlErrors.describe(e));
                 }
             });
         } catch (RejectedExecutionException e) {
@@ -150,7 +151,7 @@ public class PasswordResetService {
             try {
                 outgoing = transaction.execute(status -> issueFor(userId, ip));
             } catch (RuntimeException e) {
-                log.warn("password.reset.failed user={} error={}", userId, e.getClass().getSimpleName());
+                log.warn("password.reset.failed user={} error={}", userId, SqlErrors.describe(e));
                 continue;
             }
             if (outgoing != null) {
@@ -234,7 +235,7 @@ public class PasswordResetService {
         try {
             tokenRepository.releaseLock(name);
         } catch (RuntimeException e) {
-            log.warn("password.reset.lock.release.failed error={}", e.getClass().getSimpleName());
+            log.warn("password.reset.lock.release.failed error={}", SqlErrors.describe(e));
         }
     }
 
@@ -264,7 +265,7 @@ public class PasswordResetService {
         } catch (MailSendException e) {
             log.warn("password.reset.mail.failed user={} {}", outgoing.userId(), e.getMessage());
         } catch (RuntimeException e) {
-            log.warn("password.reset.mail.failed user={} error={}", outgoing.userId(), e.getClass().getSimpleName());
+            log.warn("password.reset.mail.failed user={} error={}", outgoing.userId(), SqlErrors.describe(e));
         }
     }
 

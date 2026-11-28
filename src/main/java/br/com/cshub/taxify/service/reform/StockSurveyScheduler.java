@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.reform;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.config.StockSurveyProperties;
 import br.com.cshub.taxify.domain.reform.stock.StockSurveyCalendar;
 import br.com.cshub.taxify.repository.StockSurveySourceRepository;
@@ -79,7 +80,7 @@ public class StockSurveyScheduler {
         try {
             runOnce();
         } catch (RuntimeException e) {
-            log.warn("stock.survey.run.failed error={}", e.getClass().getSimpleName());
+            log.warn("stock.survey.run.failed error={}", SqlErrors.describe(e));
         } finally {
             running.set(false);
         }

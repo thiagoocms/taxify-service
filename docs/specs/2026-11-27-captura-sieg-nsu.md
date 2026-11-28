@@ -8,8 +8,13 @@
 >
 > **Atualização de 2026-11-28 (decisões do Tony):** P-NSU-03 fechada (o SIEG não cobra por volume); P-NSU-09 fechada
 > (descarte em memória, texto da política e dos termos na seção 5B); P-CX-02 fechada (NFC-e soma já, com regra contra
-> dupla contagem, NSU-RN-30); piloto numa empresa da própria CS Hub, indicada pelo Tony quando a implementação estiver
-> pronta (NSU-RN-35); telas de NFC-e e CT-e entram nesta entrega (seção 5A).
+> dupla contagem, NSU-RN-30); telas de NFC-e e CT-e entram nesta entrega (seção 5A).
+>
+> **Segunda rodada de 2026-11-28 (Tony):** P-NSU-15 fechada: o piloto liga o **escritório CS Hub inteiro** (sem
+> restrição por empresa; `TAXIFY_SIEG_NSU_PILOT_COMPANY_IDS` e o contador `outside_pilot` saem, NSU-RN-35). P-NSU-13
+> fechada com a opção (b): alerta na apuração de RBT12 possivelmente incompleto (NSU-RN-37). P-NSU-14 fechada com a
+> opção (c): novo aceite dos termos e da política exigido dos escritórios já cadastrados (NSU-RN-38). Tudo nasce
+> desligado por variável; o Tony liga depois no escritório CS Hub.
 >
 > Texto em português; identificadores em inglês.
 >
@@ -33,7 +38,10 @@
 | P-NSU-03 (cobrança) | **Fechada pelo Tony (2026-11-28): o SIEG não cobra por volume** |
 | P-NSU-09 (privacidade) | **Fechada pelo Tony (2026-11-28):** documento sem empresa cadastrada é descartado em memória (NSU-RN-03, NSU-RN-36); texto da política e dos termos na seção 5B, publicado pelo Tony (D-NSU-02) |
 | P-CX-02 (NFC-e soma?) | **Fechada pelo Tony (2026-11-28): soma já** na apuração, na auditoria e nos relatórios, com a regra contra dupla contagem (NSU-RN-30). A trava `TAXIFY_SIEG_NSU_NFCE_ALLOWED` e o code `error.capture.nsu.fiscal.pending` saem |
-| **Ligar** em produção | **Só depende da empresa do piloto**, que o Tony indica quando a implementação estiver pronta (NSU-RN-35, Q-NSU-2). A P-NSU-02 (emitidas e recebidas da mesma empresa) é verificada no paralelo do piloto e só decide **desligar o modo atual**, não ligar o NSU. Ligar para outros escritórios, depois do piloto, exige o texto da seção 5B publicado (D-NSU-02). A P-NSU-11 não bloqueia (há caminho alternativo) |
+| P-NSU-15 (piloto) | **Fechada pelo Tony (2026-11-28): o piloto liga o escritório CS Hub inteiro**, sem lista de empresas (NSU-RN-35) |
+| P-NSU-13 (RBT12) | **Fechada pelo Tony (2026-11-28): opção (b)**, alerta na apuração (NSU-RN-37) |
+| P-NSU-14 (termos) | **Fechada pelo Tony (2026-11-28): opção (c)**, novo aceite exigido dos escritórios já cadastrados (NSU-RN-38) |
+| **Ligar** em produção | **Depende só do Tony ligar o NSU no escritório CS Hub** (NSU-RN-35, Q-NSU-2). A P-NSU-02 (emitidas e recebidas da mesma empresa) é verificada no paralelo do piloto e só decide **desligar o modo atual**, não ligar o NSU. Ligar para outros escritórios, depois do piloto, exige o texto da seção 5B publicado (D-NSU-02). A P-NSU-11 não bloqueia (há caminho alternativo) |
 
 ### 0.1 Resultado do teste real (2026-11-27)
 
@@ -134,7 +142,7 @@ Frequência: um tick a cada `TAXIFY_SIEG_NSU_CRON` (padrão a cada 5 minutos), p
 | **NSU-RN-09 Lacuna e cursor para trás** | Dois casos levam ao reposicionamento pela busca do NSU-RN-22: (a) **lacuna**, quando `cursor_value + 1 < provider_first_cursor` (NSUs expirados no SIEG); (b) **cursor para trás**, quando o próximo lote começaria antes do ponto de partida do mês-limite (NSU-RN-22), por exemplo depois de um bloqueio longo. O NSU-RN-24 define quando o (b) é verificado. Nos dois casos o fluxo grava `warning_code = NSU_REPOSITIONED` e a faixa pulada (do cursor até o novo ponto, só números de sequência). O que o salto deixa de fora **dentro do limite** (do dia 1 do mês-limite em diante, só no caso de lacuna) vira tarefa de recuperação pelo modo atual (`recovery_tasks`, `provider_key = SIEG`), por empresa e mês. O que é anterior ao limite **não** é recuperado sozinho (NSU-RN-13) |
 | **NSU-RN-10 NSU que não vem** | NSU pedido e não devolvido (vazio, 404 ou o equivalente que o teste mostrar, P-NSU-05) é tentado de novo até `TAXIFY_SIEG_NSU_MAX_RETRIES` (padrão 5) ticks. Depois, é pulado com `warning_code = NSU_SKIPPED`, contado, e o cursor avança. A quantidade de NSUs pulados por dia aparece no painel da plataforma (agregado) |
 | **NSU-RN-11 Limite** (P-NSU-06, respondida) | Limites oficiais por endpoint e API key: `nsu/lote` 60 req/min; `nsu` 3.000 req/min; separados do `contar-xmls` e do `baixar-xmls`. No Taxify, `provider_rate_slots` com escopo `CREDENTIAL` (a API key do escritório) e **uma faixa por endpoint** (`lane` = `NSU_BATCH`, `NSU_SINGLE`, `NSU_RANGE`). Tetos prudentes: `TAXIFY_SIEG_NSU_BATCH_PER_MINUTE` = **50** (83% de 60); `TAXIFY_SIEG_NSU_SINGLE_PER_MINUTE` = **300**; `consultar-nsu` sem limite documentado, com teto próprio de 10/min. Contam as duas instâncias juntas. HTTP 429: backoff exponencial (1, 2, 4... até 64 s) com jitter, sem segurar transação, e `warning_code = RATE_LIMITED`. A resposta não traz cabeçalho de limite: o controle é só o nosso contador |
-| **NSU-RN-12 Contadores** | Por fluxo e dia de Recife, em `capture_stream_daily_stats`: `requests`, `fetched`, `stored_new`, `duplicated`, `events_stored`, `unmatched`, `outside_pilot` (NSU-RN-35), `unsupported_cfe`, `unsupported_other`, `parse_errors`, `skipped_nsu`, `discarded_too_old` (NSU-RN-23), `old_events_applied` (NSU-RN-23), `search_requests` (NSU-RN-22) e `repositioned_nsus` (NSU-RN-09). Upsert atômico (`INSERT ... ON DUPLICATE KEY UPDATE x = x + :n`), seguro com duas instâncias. Sem CNPJ, chave ou valor |
+| **NSU-RN-12 Contadores** | Por fluxo e dia de Recife, em `capture_stream_daily_stats`: `requests`, `fetched`, `stored_new`, `duplicated`, `events_stored`, `unmatched`, `unsupported_cfe`, `unsupported_other`, `parse_errors`, `skipped_nsu`, `discarded_too_old` (NSU-RN-23), `old_events_applied` (NSU-RN-23), `search_requests` (NSU-RN-22) e `repositioned_nsus` (NSU-RN-09). Upsert atômico (`INSERT ... ON DUPLICATE KEY UPDATE x = x + :n`), seguro com duas instâncias. Sem CNPJ, chave ou valor |
 | **NSU-RN-13 Alcance: mês corrente e mês anterior** (decisão do Tony, 2026-11-27; responde a P-NSU-12) | O NSU só traz documentos emitidos do **dia 1 do mês-limite** em diante. Mês-limite = mês corrente de Recife − `TAXIFY_SIEG_NSU_START_MONTHS_BACK` (padrão 1: corrente + anterior). Esse limite vale para tudo: primeira carga (NSU-RN-22), filtro na gravação (NSU-RN-23), reposicionamento (NSU-RN-09) e empresa nova. **O que fica de fora vai pelo modo atual:** recuperação por página (`baixar-xmls` com período) e "Sincronizar" da empresa, como hoje. Empresa cadastrada depois que o NSU já está ligado não reinicia o cursor da conta: os documentos dela a partir do cadastro chegam pelo NSU; os do mês-limite em diante, de antes do cadastro, vêm por uma tarefa de recuperação pelo modo atual criada no cadastro; os anteriores ao limite, só por "Sincronizar". A primeira carga corre em segundo plano, nos ticks normais, e o painel mostra o progresso (`nsuLag`) |
 | **NSU-RN-22 Ponto de partida por busca binária** | Na primeira carga e no reposicionamento (NSU-RN-09), o cursor não começa no `PrimeiroNsu`. O Taxify procura o primeiro NSU cuja **data de referência** (NSU-RN-25) é ≥ 00:00 do dia 1 do mês-limite (Recife). (1) Faixa `[PrimeiroNsu, UltimoNsu]` do `consultar-nsu`. (2) Busca binária com o endpoint **unitário** (`POST baixar-xml/nsu`), lendo só a data do XML e sem gravar nada: NSU do meio com data anterior ao limite leva a busca para a metade de cima, e com data igual ou posterior, para a de baixo. Na faixa de hoje (~651 mil), são ~20 chamadas. (3) NSU sem data utilizável (CF-e, XML ilegível, NSU que não vem) não decide: a busca testa o vizinho seguinte, até `TAXIFY_SIEG_NSU_SEARCH_PROBE_LIMIT` (padrão 10) vizinhos, e falha com `NSU_SEARCH_FAILED` se não achar. (4) **Tolerância à desordem:** a ordem do NSU é a de chegada ao SIEG, não a de emissão. Como a emissão sempre vem antes da chegada, documento emitido depois do limite nunca chega antes dele; a desordem real é de notas antigas chegando tarde e de pequenos atrasos perto do ponto. Por isso o cursor nasce `TAXIFY_SIEG_NSU_START_MARGIN_DAYS` (padrão 1) antes do ponto achado. A margem é convertida em NSUs pela densidade da faixa, `(UltimoNsu − PrimeiroNsu) ÷ 90`, com mínimo de `TAXIFY_SIEG_NSU_START_MARGIN_MIN` (padrão 2.000); na conta testada, ~7,2 mil NSUs. Documentos da margem anteriores ao limite caem no filtro do NSU-RN-23. (5) O resultado (ponto achado, margem e cursor inicial) é gravado em `capture_stream.start_search_*` para auditoria. As chamadas da busca contam na faixa `NSU_SINGLE` |
 | **NSU-RN-23 Filtro de idade na gravação (sempre)** | Todo documento do NSU, em qualquer momento e não só na primeira carga, com data de referência **anterior** ao dia 1 do mês-limite é **descartado sem gravar** (nem arquivo) e contado em `discarded_too_old`. **Exceção:** evento (cancelamento, carta de correção, manifestação) de documento **que já está no Taxify** (mesma empresa e chave) é aplicado normalmente (FD-RN-07) e contado em `old_events_applied`, qualquer que seja a data. Evento antigo de documento que não está no Taxify é descartado e contado em `discarded_too_old`, e **não** fica guardado à espera (isso abriria uma fila de eventos de notas que nunca vão chegar pelo NSU). O limite é o mesmo do NSU-RN-13 e é recalculado a cada tick: na virada do mês, o mês-limite anda sozinho |
@@ -153,8 +161,10 @@ Frequência: um tick a cada `TAXIFY_SIEG_NSU_CRON` (padrão a cada 5 minutos), p
 | **NSU-RN-20 Credenciais e privacidade** | JWT do integrador (o mesmo `SiegTokenService` de hoje, com `client-id`/`client-secret` da plataforma; se o NSU exigir outro, é a P-NSU-07) + API key do escritório. Nada disso vai para log. Texto de erro do SIEG não é gravado nem mostrado: só os códigos da lista fechada (NSU-RN-21) |
 | **NSU-RN-21 Códigos de falha** (`CaptureFailureCode`, lista fechada) | `NSU_GAP`, `NSU_REPOSITIONED`, `NSU_SEARCH_FAILED`, `NSU_SKIPPED`, `RATE_LIMITED`, `PROVIDER_AUTH_FAILED` (401/403), `PROVIDER_UNAVAILABLE` (5xx/timeout), `PROVIDER_BAD_RESPONSE` (ZIP inválido), `CREDENTIAL_MISSING` |
 | **NSU-RN-30 Dupla contagem de NFC-e (e de qualquer documento)** (decisão do Tony, 2026-11-28) | **(a) Uma chave, uma linha por empresa.** A mesma chave de acesso nunca gera duas linhas da mesma empresa em `fiscal_documents`: a garantia é a chave única `uk_fiscal_documents_company_key (company_id, access_key)` (V86, já existente no modelo novo) mais a ingestão idempotente (FD-RN-12, NSU-RN-05). A NFC-e que chega pelo NSU, pelo modo por período e por upload vira **uma** linha e até três linhas em `fiscal_document_sources` (uma por origem e modo). **(b) Soma nunca passa pelas origens.** Toda consulta que soma valor (apuração `FiscalDocumentItemRepository.sumByCompanyMonthAndCfop`, relatórios `ReportService`, totais da lista `GoodsInvoiceRepository.totalsByDirection`, auditoria) lê `fiscal_documents`/`fiscal_document_items` e **nunca faz `join` com `fiscal_document_sources`**; filtro por origem é sempre `exists`/`not exists`, como já é em `FiscalDocumentRepository.search`. O reviewer barra `join` com as origens em consulta de soma. **(c) Linhas de empresas diferentes não são duplicidade:** NFC-e de E1 com destinatário CNPJ de E2 (mesmo escritório) vira uma linha `OUTBOUND` em E1 (receita) e uma `INBOUND` em E2 (compra), como a NF-e hoje (V16). **(d) Cancelada não soma** (`status <> CANCELED`, já é assim nas consultas). **(e) NFC-e sem chave:** a invariante I-11 aceita chave nula, e o índice único não protege linha sem chave. A captura (NSU e período) nunca grava NFC-e sem chave; o upload recusa NFC-e sem chave de 44 dígitos (motivo `MISSING_ACCESS_KEY`, NSU-RN-33). **(f) Outra fonte de faturamento:** **não existe hoje no Taxify.** A receita da apuração e dos relatórios vem **só** dos itens das notas de mercadoria (`TaxAssessmentService.revenueByCompany` → `sumByCompanyMonthAndCfop`; o próprio `TaxAssessmentDTO` diz "estimate from the notes in Taxify - not the PGDAS/DCTF"). Não há importação de PGDAS, extrato bancário, Redução Z, SPED ou lançamento manual de receita (procurado no master e na `feature/fiscal-documents` em 2026-11-28); o extrato do e-Fisco é de entradas da Fronteira, não de receita; a Conta Azul é a cobrança do próprio escritório; a NFS-e não entra na soma de itens (I-16); o CT-e não tem itens e não entra (CX-RN-40). **Por isso, nenhum aviso de dupla fonte é criado nesta spec.** Se uma fonte de receita fora das notas for criada no futuro, a spec dela define o aviso. Registro de código: o `RevenueCfops` não classifica CFOP x929 como receita; se o Fiscal apontar outro caso de NF-e que repete uma venda já documentada por NFC-e, vira pergunta (nada é inventado aqui) |
-| **NSU-RN-35 Piloto** (decisão do Tony, 2026-11-28) | O piloto é numa **empresa da própria CS Hub com notas emitidas e recebidas**, que o Tony indica quando a implementação estiver pronta. Como o fluxo é por API key (NSU-RN-02), ligar o NSU liga o fluxo do escritório inteiro; para o piloto valer só para a empresa indicada, a distribuição (NSU-RN-03) é restrita pela variável `TAXIFY_SIEG_NSU_PILOT_COMPANY_IDS` (lista de ids; **vazia = todas as empresas do escritório**). Com a lista preenchida, documento que só casa com empresas fora dela é descartado como no NSU-RN-36 e contado em `outside_pilot` (não em `unmatched`); essas empresas seguem 100% pelo modo atual, sem perda. A comparação do paralelo (NSU-RN-14) só considera as empresas da lista. Ao esvaziar a lista (fim do piloto), as demais empresas entram com uma tarefa `NEW_COMPANY` (NSU-RN-13) para os meses do alcance, e o paralelo delas começa nesse dia. Os 30 dias do paralelo e o relatório do NSU-RN-14 respondem a P-NSU-02 |
-| **NSU-RN-36 Descarte sem rastro** (P-NSU-09, decisão do Tony, 2026-11-28) | Documento (ou evento) cujo participante não casa com nenhuma empresa ativa do escritório (NSU-RN-03), que fica fora do piloto (NSU-RN-35) ou fora do alcance (NSU-RN-23) é descartado **em memória**: o ZIP do lote é lido como `byte[]`/stream, sem arquivo temporário em disco, sem gravar arquivo no storage, sem linha em nenhuma tabela (nem em `fiscal_documents`, nem em eventos, nem em fila) e sem guardar chave, CNPJ, CPF, nome ou valor em memória além do lote corrente. Só os contadores agregados do NSU-RN-12 (`unmatched`, `outside_pilot`, `discarded_too_old`) registram que ele passou. Exceção de parser (`parse_error`) loga só a classe da exceção e o `streamId`, nunca a mensagem (que pode citar trecho do XML). O mesmo vale para o modo por período: documento que o SIEG devolva sem empresa cadastrada é descartado do mesmo jeito |
+| **NSU-RN-35 Piloto** (decisão do Tony, 2026-11-28; P-NSU-15 fechada) | O piloto liga o NSU no **escritório CS Hub inteiro** (`firm_capture_providers`, modo `NSU`, com o paralelo do NSU-RN-14). Não há restrição por empresa: a distribuição (NSU-RN-03) vale para todas as empresas ativas do escritório, e a NFC-e de todos os varejistas da CS Hub passa a somar já no piloto (P-CX-02). A variável `TAXIFY_SIEG_NSU_PILOT_COMPANY_IDS` e o contador `outside_pilot` **não existem**. Os 30 dias do paralelo e o relatório do NSU-RN-14 respondem a P-NSU-02 |
+| **NSU-RN-36 Descarte sem rastro** (P-NSU-09, decisão do Tony, 2026-11-28) | Documento (ou evento) cujo participante não casa com nenhuma empresa ativa do escritório (NSU-RN-03) ou fica fora do alcance (NSU-RN-23) é descartado **em memória**: o ZIP do lote é lido como `byte[]`/stream, sem arquivo temporário em disco, sem gravar arquivo no storage, sem linha em nenhuma tabela (nem em `fiscal_documents`, nem em eventos, nem em fila) e sem guardar chave, CNPJ, CPF, nome ou valor em memória além do lote corrente. Só os contadores agregados do NSU-RN-12 (`unmatched`, `discarded_too_old`) registram que ele passou. Exceção de parser (`parse_error`) loga só a classe da exceção e o `streamId`, nunca a mensagem (que pode citar trecho do XML). O mesmo vale para o modo por período: documento que o SIEG devolva sem empresa cadastrada é descartado do mesmo jeito |
+| **NSU-RN-37 Alerta de RBT12 possivelmente incompleto** (P-NSU-13, opção (b), decisão do Tony, 2026-11-28) | Na apuração, quando a empresa tem NFC-e (não cancelada) emitida no mês apurado e **algum** dos 12 meses anteriores não tem nenhuma NFC-e emitida no Taxify, a apuração ganha o alerta `RBT12_MISSING_NFCE` no padrão dos alertas atuais (`AssessmentAlertDTO`, como o `RBT12_PROPORTIONAL`): "RBT12 pode estar subavaliado: faltam NFC-e de meses anteriores; importe os XMLs". Não muda nenhum número. Uma consulta só (meses distintos com NFC-e na janela) |
+| **NSU-RN-38 Novo aceite dos termos** (P-NSU-14, opção (c), decisão do Tony, 2026-11-28) | Com `TAXIFY_TERMS_REACCEPT_ENABLED=true` e uma versão real em `TAXIFY_TERMS_VERSION` (F1-RN-11), o escritório sem aceite **dessa versão** em `terms_acceptances` fica com o aceite pendente. Enquanto pendente, toda rota responde 403 `error.terms.acceptance.required` (no topo: `termsVersion`, `canAccept`), menos as sempre liberadas (`@AllowedWhenBlocked`: login, situação de acesso, cadastro, plataforma) e as do aceite (`GET`/`POST /api/v1/terms-acceptance`). Só o ADMIN do escritório aceita; o FISCAL vê o aviso. O aceite vale para o escritório inteiro e grava uma linha nova em `terms_acceptances` (nunca edita a antiga) |
 
 ## 5A. Telas de NFC-e e CT-e no modelo novo (decisão do Tony, 2026-11-28)
 
@@ -233,7 +243,7 @@ As rotas são as da fase P mais estes acréscimos. Todas respeitam a regra de es
 | `GET /api/v1/capture-panel` e `/companies/{id}` (existentes) | como hoje | **Aditivo.** O canal `SIEG` ganha `mode` (`PERIOD`, `NSU` ou `PARALLEL`) e, com NSU, `nsu: {lagNsu, lastSuccessAt, gap: {from, to} \| null, parallel: {onlyPeriod, onlyNsu, providerCount, nsuDelivered} \| null}`. `lagNsu` = `provider_last_cursor − cursor_value`; com escopo `ACCOUNT`, ele é do escritório e se repete em todas as empresas. Os campos atuais não mudam. Ordenação e paginação, como hoje |
 | `GET /api/v1/capture-panel/nsu-comparison` | ADMIN do escritório (escritório inteiro) e FISCAL (carteira) | `period` (`yyyy-MM`, obrigatório), `companyId` (opcional), `documentType`, `side`, `page` (0), `size` (50, máx. 200), `sort` (`onlyPeriod,desc` padrão; desempate `companyId`). 200: página de `{companyId, companyName, documentType, side, period, onlyPeriod, onlyNsu, providerCount, nsuDelivered, status}` com `status` ∈ `MATCHING`, `NSU_MISSING`, `NSU_EXTRA`, `NOT_IN_PARALLEL`. 400 `error.capture.filter.invalid` (`invalidField`) |
 | `GET /api/v1/capture-panel/nsu-comparison/keys` | ADMIN e FISCAL (carteira) | `companyId` (obrigatório), `period`, `documentType`, `side`, `kind` (`ONLY_PERIOD` ou `ONLY_NSU`), `page`, `size` (50, máx. 200), ordenado por `issueDate,asc`. 200: página de `{documentId, accessKey, number, issueDate, firstSeenAt}`. A chave aparece porque é da carteira do próprio usuário. 404 fora da carteira |
-| `GET /api/v1/platform/capture-panel/nsu` | `@PlatformAdminOnly` | `date` (padrão hoje). 200: **só agregados**, sem escritório nem empresa: `{date, firmsOnNsu, firmsInParallel, requests, fetched, storedNew, unmatched, outsidePilot, unsupportedCfe, skippedNsu, gaps}` (`outsidePilot`, NSU-RN-35) |
+| `GET /api/v1/platform/capture-panel/nsu` | `@PlatformAdminOnly` | `date` (padrão hoje). 200: **só agregados**, sem escritório nem empresa: `{date, firmsOnNsu, firmsInParallel, requests, fetched, storedNew, unmatched, unsupportedCfe, skippedNsu, gaps}` |
 | `POST /api/v1/capture-panel/companies/{companyId}/sync-now` (existente, CP-RN-15 a 17) e o equivalente da plataforma | como hoje (ADMIN do escritório; plataforma) | Corpo vazio, como hoje. **Resposta nova** (NSU-RN-27). `200` quando resolveu pelo NSU: `{outcome: "RESOLVED_BY_NSU", nsu: {status: "DONE", fetched, storedNew, eventsStored, cursorFrom, cursorTo, upToDate, durationMs}, month: "yyyy-MM", sides: [{side, providerTotal, knownGap, delivered, missing: 0, countedAt}]}`. `202` quando entrou na fila: `{outcome: "QUEUED", reason: "MISSING" \| "COUNT_STALE" \| "NSU_UNAVAILABLE" \| "NSU_NOT_ENABLED", nsu: {status: "DONE" \| "BUSY" \| "FAILED", ...} \| null, month, sides: [...] \| null, requestId, status: "PENDING", position, estimatedAt}`. Os campos `requestId`, `status`, `position` e `estimatedAt` continuam com o nome e o significado de hoje, então quem só lê o 202 antigo segue funcionando. As recusas e os codes da CP-RN-17 não mudam |
 | `POST /api/v1/integrations/xmls/sincronizar` (existente) | `INVOICES_SYNC` + carteira, como hoje | **Passa a enfileirar** (NSU-RN-28): corpo como hoje (`companyId`, datas de emissão e lado opcional). As datas são convertidas em meses inteiros, de no máximo `TAXIFY_CAPTURE_PERIOD_MAX_MONTHS_PER_REQUEST`. Resposta **202** `{requestId, tasks: [{month, side, documentType: "NFE", status}], position, estimatedAt}`. **Quebra o contrato:** a resposta síncrona antiga (`XmlDownloadResultDTO`) sai, e a tela de período passa a mostrar o andamento (F-NSU-03). Erros: 409 `error.capture.period.limit` (`limit`, `inUse`); 400 `error.capture.period.range.invalid` (`maxMonths`); 404 fora da carteira; 403 escritório bloqueado |
 | `POST /api/v1/notas-servico/sincronizar` (existente) | como hoje | Mesma fila (`documentType: "NFSE"`). Resposta 202 com o formato acima **e** o campo antigo `iniciado: true`, por compatibilidade, por uma release |
@@ -266,6 +276,19 @@ name, uf}`, CPF mascarado), `route {originCityCode, originUf, destinationCityCod
 `cargoValue`, `icms {group, cst, base, rate, amount}`, `canceledAt`, `nfeRefs[]` (`referencedAccessKey`,
 `referencedDocumentId` ou `null`, `nfeNumber`, `nfeIssuerName`, `fiscalDocumentType`), `events[]` (`type`, `date`),
 `xmlAvailable`. Valores em `BigDecimal` com 2 casas como vieram do XML (sem arredondar); alíquota com 4.
+
+**Formato real dos códigos (implementação de 2026-11-28):**
+- `cteType`, `serviceType` e `modal` são os **códigos do layout como vêm no XML** (texto): `tpCTe` `0`, `1`, `3` (e `2`
+  em leiautes antigos), `tpServ` `0` a `4`, `modal` `01` a `06`. O detalhe traz a descrição pronta (pt/en, `messages_*`)
+  em `cteTypeLabel`, `serviceTypeLabel` e `modalLabel`; código sem descrição = label nulo.
+- `takerRole` é o **papel do tomador** (`SENDER`, `SHIPPER`, `RECEIVER`, `RECIPIENT` pelo `toma3`; `OTHER` pelo `toma4`),
+  nunca `ISSUER`. Resumo e detalhe trazem `takerRoleLabel` (Remetente, Expedidor, Recebedor, Destinatário, Outro).
+  Os papéis da empresa (`roles`, `primaryRole`) usam `ISSUER`, `SENDER`, `SHIPPER`, `RECEIVER`, `RECIPIENT`, `TAKER`.
+- `GET /transport-documents`: paginação do Spring com `page` a partir de 0, `size` até 200, `sort=campo,direção`
+  (`issueDate`, `serviceTotal`, `number`); `roles` repetido (`roles=TAKER&roles=SENDER`) ou separado por vírgula.
+- `GET /capture-panel/period-requests`: cada linha traz `companyName` (aditivo).
+- "Sincronizar agora": `position` começa em 0 (0 = a próxima). O 403 `error.terms.acceptance.required` traz
+  `termsVersion` e `canAccept` no topo do corpo.
 
 | Code | Status | Texto (pt) |
 |---|---|---|
@@ -328,7 +351,7 @@ e das migrations da fase P)
 | `id` | varchar(36) PK |
 | `stream_id` | varchar(36) not null, FK `capture_stream` |
 | `stat_date` | date not null (Recife) |
-| `requests`, `fetched`, `stored_new`, `duplicated`, `events_stored`, `unmatched`, `outside_pilot`, `unsupported_cfe`, `unsupported_other`, `parse_errors`, `skipped_nsu`, `discarded_too_old`, `old_events_applied`, `search_requests`, `repositioned_nsus` | int not null, padrão 0 |
+| `requests`, `fetched`, `stored_new`, `duplicated`, `events_stored`, `unmatched`, `unsupported_cfe`, `unsupported_other`, `parse_errors`, `skipped_nsu`, `discarded_too_old`, `old_events_applied`, `search_requests`, `repositioned_nsus` | int not null, padrão 0 |
 | `created_date`, `last_modified_date` | datetime(6) |
 
 Único `uk_capture_stream_daily_stats (stream_id, stat_date)`. Retenção: 400 dias, apagados pela rotina de limpeza
@@ -404,12 +427,12 @@ Com os números do teste real (conta testada, 2026-11-27):
 | `TAXIFY_SIEG_NSU_START_MARGIN_MIN` | `2000` NSUs | dev |
 | `TAXIFY_SIEG_NSU_SEARCH_PROBE_LIMIT` | `10` | dev |
 | `TAXIFY_SIEG_NSU_PARALLEL_DAYS` | `30` | Tony |
-| `TAXIFY_SIEG_NSU_PILOT_COMPANY_IDS` | vazio (= todas as empresas do escritório). No piloto, o id da empresa indicada pelo Tony | Tony |
+| `TAXIFY_TERMS_REACCEPT_ENABLED` | `false` (NSU-RN-38) | Tony, depois de publicar a versão nova (D-NSU-02) |
 | `TAXIFY_CTE_LINK_ENABLED` | `true` (só liga documentos que já são do Taxify) | dev |
 | `TAXIFY_CTE_LINK_CRON` | `0 40 5 * * *` (Recife) | dev |
 | `TAXIFY_CTE_REPARSE_ENABLED` | `true` (só relê XML que já é do Taxify) | dev |
 
-A variável `TAXIFY_SIEG_NSU_NFCE_ALLOWED` **sai** (P-CX-02 fechada).
+As variáveis `TAXIFY_SIEG_NSU_NFCE_ALLOWED` (P-CX-02 fechada) e `TAXIFY_SIEG_NSU_PILOT_COMPANY_IDS` (P-NSU-15 fechada) **saem**.
 
 ## 9. Logs
 - `capture.nsu.tick`: `streamId`, escopo, NSU inicial e final, quantidades (as do NSU-RN-12) e ms.
@@ -453,7 +476,7 @@ A variável `TAXIFY_SIEG_NSU_NFCE_ALLOWED` **sai** (P-CX-02 fechada).
 | CA-NSU-14 | Dado F1 com NFC-e emitida, quando a plataforma liga o NSU, então liga (200), sem trava, e as NFC-e gravadas pelo NSU entram na apuração do mês | 16 |
 | CA-NSU-32 | Dada a NFC-e K de E1 gravada por upload, quando a mesma chave chega pelo NSU e depois pelo modo por período, então E1 tem **uma** linha de K, três linhas de origem, e a receita do mês na apuração e no relatório conta K uma vez | 30 |
 | CA-NSU-33 | Dado o NSU e o upload gravando a mesma chave ao mesmo tempo em duas instâncias, então existe uma linha só, nenhuma falha registrada, e a soma conta uma vez | 30 |
-| CA-NSU-34 | Dado `TAXIFY_SIEG_NSU_PILOT_COMPANY_IDS` = E1, quando chega um documento só de E2 (cadastrada em F1), então nada é gravado, `outside_pilot` soma 1, e a comparação do paralelo não lista E2 | 35 |
+| CA-NSU-34 | Dado o NSU ligado no escritório CS Hub, quando chega um documento de qualquer empresa ativa dele, então é gravado (sem restrição por empresa) | 35 |
 | CA-NSU-35 | Dado um lote com documentos de CNPJs não cadastrados, então nenhum arquivo é criado (storage nem temporário), nenhuma linha em tabela, nenhum log com CNPJ, chave ou trecho de XML, e só `unmatched` muda | 36 |
 | CA-NSU-36 | Dada a lista de notas de E1 sem `documentTypes`, então vêm NF-e, NFC-e e CT-e como hoje; com `["NFE"]`, só NF-e; com `["NFCE"]`, só NFC-e; com `["XPTO"]`, 400 `error.document.filter.invalid` | 33 |
 | CA-NSU-37 | Dado um CT-e de E2 enviado por upload, então ele aparece em `GET /transport-documents` com papéis, tomador, valores e NF-e transportadas; um CT-e em que E1 não participa, enviado em E1, é recusado com `COMPANY_NOT_IN_DOCUMENT` e o resto do pacote segue | 32, 33 |
@@ -504,8 +527,7 @@ CNPJ fictício 11.444.777/0001-61. Nos casos de CT-e (CT-NSU-37 a 44), E2 é a t
 | CT-NSU-30 | NFC-e K4 de E1 com destinatário CNPJ de E2 (mesmo escritório), R$ 80,00, CFOP 5102 | E1: linha `OUTBOUND`, receita +80,00; E2: linha `INBOUND`, compra +80,00 (não é dupla contagem) | 32 |
 | CT-NSU-31 | Upload de NFC-e com `infNFe/@Id` sem 44 dígitos | Recusada com `MISSING_ACCESS_KEY`; `totalParseErrors` 1; o pacote segue | — (NSU-RN-30 e, 33) |
 | CT-NSU-32 | Duas instâncias gravando K5 de E1 (NSU e upload) no mesmo segundo | 1 linha; a perdedora trata a violação de chave única como "já existia"; nenhuma falha no log | 33 |
-| CT-NSU-33 | Piloto com E1; documento de E1 com destinatário E2; documento só de E2 | O primeiro grava só em E1 (E2 fora do piloto); o segundo é descartado, `outside_pilot` 1 | 34 |
-| CT-NSU-34 | Fim do piloto em 15/12/2026 (lista esvaziada) | E2 ganha tarefas `NEW_COMPANY` de 2026-11 e 2026-12 nos dois lados; o paralelo de E2 começa em 15/12 | 34 |
+| CT-NSU-33 | NSU ligado em F1; documento de E1 com destinatário E2 | Duas linhas, E1 e E2 (sem restrição de piloto) | 34 |
 | CT-NSU-35 | Lote de 50 com 47 documentos de CNPJs não cadastrados e um XML que quebra o parser | Nenhum arquivo em storage nem em pasta temporária; `unmatched` 47; `parse_errors` 1; o log do erro tem só `streamId` e a classe da exceção | 35 |
 | CT-NSU-36 | Lista de E1 (10 NF-e, 3.000 NFC-e, 2 CT-e no mês) sem `documentTypes`, com `["NFE"]`, com `["NFE","NFCE"]` e com `["CTE"]` | 3.012; 10; 3.010; 2. `/totais` com `["CTE"]` = zeros | 36 |
 | CT-NSU-37 | CT-e de E2 (emitente), `toma3/toma = 3`, destinatário E3, `vTPrest` R$ 1.250,00, `ICMS00` base 1.250,00, alíquota 12,0000, ICMS 150,00 (fictícios), duas chaves de NF-e | Em E2: `roles = [ISSUER]`, `takerRole = RECIPIENT`, `serviceTotal = 1250.00`, `icms.group = ICMS00`, `icms.amount = 150.00`, `nfeRefCount = 2` | 37 |
@@ -533,7 +555,7 @@ CNPJ fictício 11.444.777/0001-61. Nos casos de CT-e (CT-NSU-37 a 44), E2 é a t
 | B-NSU-08 | backend | "Sincronizar agora" com ciclo do NSU na requisição e decisão pela falta (NSU-RN-27), com a resposta nova; fila do modo por período em `recovery_tasks` (colunas novas, origens, prioridade, tetos, NSU-RN-28); `POST /integrations/xmls/sincronizar` e `/notas-servico/sincronizar` enfileirando; `GET /capture-panel/period-requests`; faixas `PERIOD_DOWNLOAD`/`PERIOD_COUNT` por API key (NSU-RN-29); codes novos em `errors_pt`/`errors_en` | B-NSU-04, fase P |
 | F-NSU-03 | frontend | "Sincronizar agora": mostrar "Resolvido pelo NSU" (com quantas notas chegaram) ou "Na fila" (motivo e posição). Tela de período: pedido vira acompanhamento em lista (`period-requests`), em vez de esperar a resposta síncrona | B-NSU-08 |
 | F-NSU-01 | frontend | Painel: modo, `nsuLag`, lacuna e o resumo do paralelo; tela de comparação com a lista de chaves | B-NSU-05 |
-| F-NSU-02 | frontend | Console da plataforma: modo `NSU`, `parallelUntil` e o painel agregado (com `outsidePilot`) | B-NSU-05 |
+| F-NSU-02 | frontend | Console da plataforma: modo `NSU`, `parallelUntil` e o painel agregado | B-NSU-05 |
 | Q-NSU-1 | QA | CT-NSU-01 a 28 com um SIEG falso (WireMock) que reproduz a forma confirmada no D-NSU-01 (JSON do `consultar-nsu`, ZIP unitário e ZIP de lote com 50 XMLs), com duas instâncias reais no local | B-NSU-05 |
 | Q-NSU-2 | QA | Paralelo real na empresa piloto da CS Hub (NSU-RN-35) por 30 dias, com o relatório do critério do NSU-RN-14 para o Tony; responde a P-NSU-02 | go-live |
 
@@ -541,13 +563,13 @@ CNPJ fictício 11.444.777/0001-61. Nos casos de CT-e (CT-NSU-37 a 44), E2 é a t
 
 | Tarefa | Agente | Entrega | Depende de |
 |---|---|---|---|
-| B-NSU-09 | backend | Dupla contagem e descarte: teste de regressão das somas (apuração, relatório, totais) com a mesma chave em três origens e sem `join` com `fiscal_document_sources` (NSU-RN-30); recusa de NFC-e sem chave no upload; descarte sem rastro e log só com a classe da exceção (NSU-RN-36); restrição do piloto `TAXIFY_SIEG_NSU_PILOT_COMPANY_IDS` com o contador `outside_pilot` e as tarefas `NEW_COMPANY` ao esvaziar (NSU-RN-35); remoção da trava de NFC-e | B-NSU-03, B-NSU-04 |
+| B-NSU-09 | backend | Dupla contagem e descarte: teste de regressão das somas (apuração, relatório, totais) com a mesma chave em três origens e sem `join` com `fiscal_document_sources` (NSU-RN-30); recusa de NFC-e sem chave no upload; descarte sem rastro e log só com a classe da exceção (NSU-RN-36); remoção da trava de NFC-e; alerta `RBT12_MISSING_NFCE` (NSU-RN-37); novo aceite dos termos (NSU-RN-38) | B-NSU-03, B-NSU-04 |
 | B-NSU-10 | backend | Telas de NFC-e e CT-e (seção 5A e 6.1): `documentTypes` em `XmlSearchFilterDTO` (lista e totais) e `fiscalDocumentType` no resumo; `GET /transport-documents` e `/{id}` lendo `CteRepository`; `GET /integrations/xmls/{id}/transport-documents`; `rejections` no upload; releitura dos `Cte` copiados (NSU-RN-34); rotina de ligação (NSU-RN-31); codes em `errors_pt`/`errors_en` | B-NSU-06 |
 | F-NSU-04 | frontend | Lista de notas (`/notas-fiscais`): filtro "NF-e / NFC-e / NF-e e NFC-e" com NF-e por padrão, mandando `documentTypes` na lista e nos totais; CT-e sai da lista; modal de importação passa a dizer "NF-e, NFC-e ou CT-e" e mostra as `rejections` com o motivo em pt | B-NSU-10 (contrato fechado na 6.1; pode começar em paralelo) |
 | F-NSU-05 | frontend | Tela "CT-e" da empresa (aba ou rota `/notas-fiscais/ct-e`, a critério do front): filtros por período, papel, situação, chave de NF-e e busca; detalhe com participantes, tomador, rota, valores, ICMS, NF-e transportadas (link para a nota quando ligada), eventos e download do XML (rota existente); aviso "dados resumidos" quando `parsed = false`; botão de importar (mesmo modal). Na NF-e, bloco "CT-e desta nota" | B-NSU-10 (contrato fechado; pode começar em paralelo) |
 | Q-NSU-3 | QA | CT-NSU-29 a 45 por HTTP real no MySQL local, com duas instâncias nos casos de concorrência; isolamento por carteira e escritório; telas F-NSU-04/05 com Chrome headless | B-NSU-09, B-NSU-10, F-NSU-04, F-NSU-05 |
 | D-NSU-02 | Tony (PO apoia) | Publicar nas URLs de `TAXIFY_PRIVACY_URL` e `TAXIFY_TERMS_URL` (e, se decidir, `TAXIFY_DPA_URL`) os parágrafos da seção 5B e subir `TAXIFY_TERMS_VERSION`. Sem código | antes de ligar fora do piloto |
-| F-NSU-06 | frontend | **Só se o Tony escolher a opção (b) da P-NSU-14:** aviso aos escritórios já cadastrados de que os termos mudaram, com link para a versão nova | P-NSU-14 |
+| F-NSU-06 | frontend | **P-NSU-14 fechada com a opção (c):** tela de novo aceite (ADMIN aceita; FISCAL vê o aviso) ao receber 403 `error.terms.acceptance.required`, com os links de `GET /api/v1/terms-acceptance` | B-NSU-09 |
 
 **Ordem de execução** (depois do deploy da remodelagem):
 1. B-NSU-01 (já previsto na remodelagem) e, em paralelo, B-NSU-06 (parser do CT-e e `fiscal_document_references`).
@@ -557,7 +579,7 @@ CNPJ fictício 11.444.777/0001-61. Nos casos de CT-e (CT-NSU-37 a 44), E2 é a t
 4. B-NSU-09, B-NSU-05 e B-NSU-08.
 5. F-NSU-01, F-NSU-02 e F-NSU-03.
 6. Q-NSU-1 e Q-NSU-3.
-7. Deploy (aprovação do Tony) → o Tony indica a empresa do piloto → Q-NSU-2 (30 dias). D-NSU-02 antes de ligar em
+7. Deploy (aprovação do Tony) → o Tony liga o NSU no escritório CS Hub → Q-NSU-2 (30 dias). D-NSU-02 antes de ligar em
    qualquer escritório além do piloto.
 
 ## 13. Riscos
@@ -568,8 +590,8 @@ CNPJ fictício 11.444.777/0001-61. Nos casos de CT-e (CT-NSU-37 a 44), E2 é a t
 - **RBT12 com meses sem NFC-e.** A NFC-e soma já (P-CX-02), mas o NSU só traz do mês-limite em diante, e o modo por
   período só busca NF-e e NFS-e. Num varejista que nunca teve NFC-e no Taxify, os 12 meses anteriores ficam sem a
   receita de NFC-e, e o RBT12 (e a faixa do Simples) sai subavaliado até completar 12 meses. Ver P-NSU-13.
-- **Piloto restrito por variável.** Esquecer a lista preenchida deixa as outras empresas fora do NSU (sem perda, porque
-  o modo atual continua). Mitigação: o painel da plataforma mostra `outsidePilot`.
+- **Piloto no escritório inteiro** (P-NSU-15). A apuração de todos os varejistas da CS Hub muda já no piloto, porque
+  as NFC-e passam a chegar sozinhas. Mitigação: NSU-RN-30, o alerta do NSU-RN-37 e o paralelo do NSU-RN-14.
 - **Lote sem identificação do NSU por arquivo** (P-NSU-11). O caminho do NSU-RN-07a custa até 50 chamadas unitárias
   por lote incompleto, dentro do limite de 3.000/min.
 - **NSU sem emitidas ou sem recebidas** (P-NSU-02). Nesse caso, o modo atual continua para o lado que faltar. O
@@ -612,12 +634,13 @@ CNPJ fictício 11.444.777/0001-61. Nos casos de CT-e (CT-NSU-37 a 44), E2 é a t
 | P-NSU-03 | O SIEG não cobra por volume | Sai dos bloqueios e dos riscos |
 | P-NSU-09 | Documento sem empresa cadastrada é descartado em memória, sem arquivo, sem linha e sem log de conteúdo (só contadores); política e termos ganham um parágrafo | NSU-RN-36; texto na seção 5B; D-NSU-02 |
 | P-CX-02 | NFC-e capturada soma já na apuração, na auditoria e nos relatórios, sem dupla contagem | NSU-RN-16 e NSU-RN-30; a trava de NFC-e sai |
-| Piloto (P-NSU-02, Q-NSU-2) | Numa empresa da própria CS Hub com emitidas e recebidas, indicada pelo Tony quando a implementação estiver pronta | NSU-RN-35; único item que trava ligar |
+| Piloto (P-NSU-02, Q-NSU-2, P-NSU-15) | No escritório CS Hub inteiro, sem restrição por empresa | NSU-RN-35 |
+| P-NSU-13 | Opção (b): alerta na apuração | NSU-RN-37 |
+| P-NSU-14 | Opção (c): novo aceite exigido dos escritórios já cadastrados | NSU-RN-38 |
 
 ### Ainda trava ligar
 | P | Pergunta | Recomendação | Impacto |
 |---|---|---|---|
-| **Empresa do piloto** | Qual empresa da CS Hub? | O Tony indica quando a implementação estiver pronta | Sem ela, o NSU não é ligado |
 | P-NSU-02 (verificada no piloto) | A sequência traz as emitidas **e** as recebidas de uma mesma empresa? E o CT-e como tomador? | Confirmar no paralelo do piloto: a comparação por lado (NSU-RN-14) mostra se falta um lado | Não trava ligar; trava só desligar o modo atual. Lado ausente continua no modo atual |
 
 ### Têm recomendação aceitável (não bloqueiam)
@@ -631,6 +654,80 @@ CNPJ fictício 11.444.777/0001-61. Nos casos de CT-e (CT-NSU-37 a 44), E2 é a t
 |---|---|---|---|
 | P-NSU-08 | NSU no teste grátis? | Liberado: o custo por chamada é baixo, e a captura é a vitrine do teste | Bloqueado: o teste mostra menos |
 | P-NSU-10 | Prazo do paralelo | 30 dias (um fechamento) | Menos tempo, menos evidência |
-| P-NSU-13 (nova, 2026-11-28) | RBT12 de varejista sem NFC-e antiga no Taxify: o que fazer? Opções: (a) nada, só a memória de cálculo; (b) alerta na apuração quando o mês tem NFC-e e algum dos 12 meses anteriores não tem nenhuma ("RBT12 pode estar subavaliado: faltam NFC-e de meses anteriores; importe os XMLs"), no padrão dos alertas atuais (`AssessmentAlertDTO`, como o `RBT12_PROPORTIONAL`); (c) buscar NFC-e antigas pelo modo por período | **(b)**: custo baixo, não muda número nenhum, e avisa o Fiscal exatamente onde a conta pode estar errada. (c) custa 2 req/min por API key e exige saber o `TipoXml` da NFC-e (a antiga P-CX-01) | (a): o Fiscal pode aceitar um DAS na faixa errada sem perceber. (c): spec própria |
-| P-NSU-14 (nova, 2026-11-28) | Mudança nos termos (seção 5B) para escritórios já cadastrados: (a) só nova versão (vale para cadastros novos); (b) nova versão + aviso no sistema aos já cadastrados (F-NSU-06); (c) exigir novo aceite no próximo login. E o acordo de operador (DPA) também ganha a frase? | **(b)**, e sim no DPA: a mudança informa um tratamento que já acontece, sem nova finalidade; o aviso dá transparência sem travar o uso. Decisão jurídica do Tony | (c) exige tela e regra de bloqueio novas (spec própria). (a) deixa os escritórios atuais sem saber |
-| P-NSU-15 (nova, 2026-11-28) | O piloto restrito a uma empresa (NSU-RN-35) está certo, ou o Tony prefere ligar o escritório CS Hub inteiro em paralelo e só **analisar** a empresa indicada? | **Restringir** (NSU-RN-35): é a leitura literal da decisão, e a NFC-e de outros varejistas da CS Hub só passa a somar depois do piloto aprovado | Escritório inteiro: tira a variável e o `outside_pilot`, mas a apuração de todos os varejistas da CS Hub muda já no piloto |
+| ~~P-NSU-13 (nova, 2026-11-28)~~ | **Fechada pelo Tony em 2026-11-28** (tabela "Fechadas pelo Tony em 2026-11-28") | — | — |
+| ~~P-NSU-14 (nova, 2026-11-28)~~ | **Fechada pelo Tony em 2026-11-28** (tabela "Fechadas pelo Tony em 2026-11-28") | — | — |
+| ~~P-NSU-15 (nova, 2026-11-28)~~ | **Fechada pelo Tony em 2026-11-28** (tabela "Fechadas pelo Tony em 2026-11-28") | — | — |
+
+## 16. Implementação do backend (2026-11-28, branch `feature/sieg-nsu`)
+
+Tudo nasce desligado: `TAXIFY_SIEG_NSU_ENABLED=false`, `TAXIFY_CAPTURE_PERIOD_QUEUE_ENABLED=false`,
+`TAXIFY_SIEG_PERIOD_CREDENTIAL_LIMITER_ENABLED=false`, `TAXIFY_TERMS_REACCEPT_ENABLED=false`. Migrations V90 a V90_5
+(tabelas novas e colunas nulas em `recovery_tasks`).
+
+**Fase P:** não existia no código. Entrou só o mínimo que o NSU exige: `capture_stream` (escopo `FIRM`),
+`provider_rate_slots` (faixas `NSU_BATCH`, `NSU_SINGLE`, `NSU_RANGE` e, com a variável, `PERIOD_DOWNLOAD`/`PERIOD_COUNT`),
+`firm_capture_providers` (uma linha SIEG por escritório, modo `NSU`/`PERIOD`, `parallel_until`) e a interface
+`CursorCaptureProvider` no núcleo, implementada por `integration/sieg/SiegNsuProvider`. O modo por período, o
+`SiegRateLimiter` e os agendadores atuais não foram reescritos.
+
+**Desvios em relação ao texto acima:**
+- `parallel_until` fica só em `firm_capture_providers` (não em `capture_stream`).
+- `recovery_tasks`: o lado e o tipo continuam codificados na `source` (`SIEG_NFE_RECEIVED`, `SIEG_NFE_ISSUED`,
+  `SIEG_NFSE`), que já está na chave única; entraram `origin`, `provider_key` e `requested_by`. As consultas da
+  recuperação dos meses bloqueados só olham as linhas de origem nula ou `BLOCKED_RECOVERY`.
+- `POST /integrations/xmls/sincronizar` e `/notas-servico/sincronizar` só enfileiram com
+  `TAXIFY_CAPTURE_PERIOD_QUEUE_ENABLED=true` (o front atual continua com a resposta síncrona até o F-NSU-03).
+  `requestId` = id da primeira tarefa; em `period-requests`, `persistedNew` é sempre nulo, `RUNNING` nunca aparece e
+  `FAILED` = tarefa desistida (`failureCode = GAVE_UP`).
+- "Sincronizar agora" resolvido pelo NSU (200) não abre pedido e por isso não passa pelo cooldown nem pelos tetos;
+  `position` passou a aceitar nulo.
+- Lote incompleto (NSU-RN-07a): os NSUs do lote são pedidos um a um e o que vem das chamadas unitárias é gravado.
+- Distribuição: só empresas ativas do escritório com `SIEG_INTEGRATION` no plano vigente; o resto conta `unmatched`.
+  NFS-e por prestador e tomador (o intermediário não é lido pelo parser atual). Evento: autor, emitente da chave e
+  empresas que já têm a chave.
+- Empresa nova (NSU-RN-13): detectada no tick do NSU pelas empresas criadas a partir do dia em que o NSU foi ligado
+  (cobre tela, Acessórias e cadastro).
+- Comparação do paralelo: `documentType` `NFE` ou `NFCE`; `providerCount` só para NF-e (as contagens do SIEG são de
+  NF-e). O painel ganhou `mode` e `nsu` no canal SIEG; `nsu.parallel` só no detalhe.
+- Painel da plataforma: além dos campos da seção 6, `discardedTooOld` e `parseErrors`.
+- NSU-RN-37: o alerta `RBT12_MISSING_NFCE` só no Simples Nacional (como o `RBT12_PROPORTIONAL`) e conta os meses a
+  partir do início da atividade; nível `WARNING`.
+- Upload: CT-e em que a empresa não participa passa a ser recusado (`COMPANY_NOT_IN_DOCUMENT`) em vez de gravado como
+  `THIRD_PARTY`; a mesma recusa vale para as capturas.
+- Correção encontrada: o parser lia o `infDoc/infNFe` de um CT-e como se fosse uma NF-e (CT-e com NF-e transportada
+  era recusado pela I-07). Agora o CT-e é reconhecido primeiro.
+- `documentTypes` na lista e nos totais e `fiscalDocumentType` no resumo: entraram depois do merge do filtro de CFOP,
+  como componente do `FiscalDocumentSearchFilter` (cláusula `type(d) in`, e `narrowsTheScope` quando não são os três
+  tipos). Valor fora de `NFE`/`NFCE`/`CTE`: 400 `error.document.filter.invalid` (`invalidField = documentTypes`).
+
+**Ajustes da revisão (2026-11-28):**
+- Lease por ciclo: cada `runCycle` tem o próprio dono, e a reserva não aceita o mesmo dono de novo. Dois ciclos da
+  mesma instância ao mesmo tempo (cron e "Sincronizar agora") dão `BUSY` no segundo. O lease é renovado a cada lote, e o
+  backoff do 429 nunca passa do prazo do ciclo.
+- Lote que não grava (não é conflito de cursor): `failure_code = STORE_FAILED` (código novo na lista do NSU-RN-21) e o
+  lote é refeito no próximo tick. Depois de `TAXIFY_SIEG_NSU_MAX_RETRIES` falhas seguidas do mesmo lote, os documentos
+  dele são gravados um a um, cada um na sua transação; o que falhar é pulado (`parse_errors`, `skipped_nsu`,
+  `NSU_SKIPPED`, log só com a classe) e o cursor avança. Se nenhum documento gravar, o fluxo espera (falha geral, não
+  documento). Colunas `failed_batch_from`/`failed_batch_attempts` em `capture_stream`.
+- Releitura dos CT-e copiados (NSU-RN-34): o arquivo é lido antes da transação; cada CT-e ganha um resultado em
+  `cte_reparse_status` (V90_6: `REPARSED`, `WITHOUT_FILE`, `UNREADABLE`, `FAILED`) e sai da varredura; a rodada da
+  subida também é reservada em `routine_runs` (`cte-reparse-boot`). **A direção visível não muda:** um CT-e copiado
+  cujo papel continua `RECIPIENT` e que tinha direção no modelo antigo (D-03) mantém essa direção e, por isso, a
+  `metadata_version = 0` (a tolerância da I-04-T); a tela mostra `parsed = true` pelo resultado `REPARSED`.
+- **Pendente do D-CX-04:** CT-e simplificado (`tpCTe` 5 e 6) não tem tratamento próprio; continua lido como CT-e
+  comum até a conferência no MOC do CT-e vigente.
+
+**Ajustes do QA (2026-11-28):**
+- "Sincronizar agora": `imported_any_mode` conta só NF-e (modelo 55), porque o `provider_total` da linha NFE é de NF-e;
+  as NFC-e que o NSU traz nunca cobrem uma NF-e que falta. O `Skip` do modo por período não mudou (já conta só
+  `SIEG`/`PERIOD`, e o modo por período só pede NF-e).
+- Upload simultâneo da mesma chave: a violação de `uk_fiscal_documents_company_key` relê o pacote uma vez e a nota
+  conta como `duplicated` (sem 500). As linhas de erro de SQL do Hibernate (que citam a chave) ficam desligadas no log.
+- NSU-RN-37: só a data de abertura do cadastro encurta a janela; sem ela, valem os 12 meses (a primeira nota no Taxify
+  não é início de atividade).
+- NSU-RN-05: o arquivo de um documento novo ganha um nome só dele (`<chave>-<8 hex>.xml`) e é apagado quando a
+  transação não confirma; nunca sobra arquivo de cliente sem linha, nem se apaga o arquivo de outra linha.
+- O aviso do fluxo (`warning_code`) é limpo pelo ciclo seguinte que termina sem aviso novo; o `capture.nsu.tick` sem
+  trabalho vai para DEBUG.
+- Releitura: o CT-e copiado `THIRD_PARTY` com direção `INBOUND` também mantém a direção (a tolerância da I-04-T passou a
+  valer para `RECIPIENT` e `THIRD_PARTY` copiados).
