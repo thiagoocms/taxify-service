@@ -22,8 +22,8 @@
 |---|---|
 | O que a Calculadora faz | **Decidido pelo Tony em 2026-11-28:** simular IBS/CBS de uma operação. O usuário informa valor, ano, cClassTrib e/ou NCM; o **backend** calcula e devolve a memória de cálculo. Nada é gravado |
 | Status | **Pronta para implementação** (decisões do Tony de 2026-11-28, abaixo) |
-| Regra fiscal | **Decidido pelo Tony em 2026-11-28.** **P-CA-01 = (a):** o usuário informa a base pronta (valor da operação, sem IBS e CBS), cálculo por fora. **P-CA-02 = (a):** alíquota × (1 − pRed/100), com `pRedIBS` para o IBS UF e o municipal e `pRedCBS` para a CBS, lidos da tabela oficial de cClassTrib (V94). **P-CA-03 a P-CA-12:** seguem a recomendação desta spec |
-| Pronta para implementar | Sim. O caminho **sem cClassTrib** (tributação integral do ano) funciona assim que sair; o caminho **com cClassTrib** depende da Parte A do F1a, da V94 desta spec e da primeira tabela real (D-01). Até lá, com `classCode` a resposta é `NOT_CALCULATED`/`CLASS_TABLE_MISSING` |
+| Regra fiscal | **Decidido pelo Tony em 2026-11-28.** **P-CA-01 = (a):** o usuário informa a base pronta (valor da operação, sem IBS e CBS), cálculo por fora. **P-CA-02 = (a):** alíquota × (1 − pRed/100), com `pRedIBS` para o IBS UF e o municipal e `pRedCBS` para a CBS, lidos da tabela oficial de cClassTrib. **P-CA-12 = (b)** (decisão de 2026-11-28): sem V94 própria; a migration do F1a que criar `ibs_cbs_class_codes` já declara `ibs_reduction_percent` e `cbs_reduction_percent`. **P-CA-03 a P-CA-11:** seguem a recomendação desta spec |
+| Pronta para implementar | Sim. O caminho **sem cClassTrib** (tributação integral do ano) funciona assim que sair; o caminho **com cClassTrib** depende da Parte A do F1a (com as colunas de redução, P-CA-12 = b) e da primeira tabela real (D-01). Até lá, com `classCode` a resposta é `NOT_CALCULATED`/`CLASS_TABLE_MISSING` |
 | Nasce desligada | `TAXIFY_IBSCBS_SIMULATION_ENABLED=false`. Ligar na EC2 exige o paralelo (V-CA-1) e a aprovação do Tony |
 | Serviço do plano | Nenhum novo (recomendação P-CA-10), como as alíquotas (P-03) |
 
@@ -39,7 +39,7 @@
 | Tela de consulta das alíquotas | `taxify-front/src/app/features/reform/ibs-cbs-reference/` | Sim: mesmo padrão visual e mesmo serviço |
 | Erro único | `dto/ErrorDetailsDTO` | Sim |
 | Tabela oficial de cClassTrib | **Não existe no código** (nenhuma classe `OfficialTable*`, nenhuma migration V90+). Spec F1a pronta, sem implementação | Dependência |
-| Percentual de redução por cClassTrib | **Não existe em lugar nenhum.** O layout A.4 do F1a não tem coluna de redução (e recusa colunas desconhecidas) | Esta spec acrescenta (V94, CA-RN-05) |
+| Percentual de redução por cClassTrib | **Não existe em lugar nenhum.** O layout A.4 do F1a não tem coluna de redução (e recusa colunas desconhecidas) | Esta spec acrescenta (colunas na migration do F1a, P-CA-12 = b; CA-RN-05) |
 | Alíquota de IBS própria de cada UF ou município | **Não existe.** `ibs_cbs_rates` tem uma referência nacional por ano (fora do escopo do F1a-0) | Fora do escopo (seção 13) |
 | Tabela NCM | Spec F2, sem implementação | Opcional |
 
@@ -106,7 +106,7 @@ nem `accounting_firm` no cálculo, e não existe "404 de outro escritório" (nã
 | **CA-RN-02 Entrada** | `year` obrigatório, inteiro de 2026 a 2040 (mesma faixa da AL-RN-03), senão 400 `error.reform.simulation.year.invalid`. `amount` obrigatório, decimal > 0 e ≤ 9.999.999.999,99, **no máximo 2 casas** (mais casas: 400, nunca arredondado), senão 400 `error.reform.simulation.amount.invalid`. `classCode` opcional, aparado, exatamente 6 dígitos, senão 400 `error.reform.simulation.class.code.invalid`. `ncm` opcional, aparado, sem pontos, exatamente 8 dígitos, senão 400 `error.reform.simulation.ncm.invalid`. `operationDate` opcional, `AAAA-MM-DD`, dentro do `year`, senão 400 `error.reform.simulation.date.invalid`. Pelo menos um de `classCode` e `ncm` é obrigatório (decisão do Tony: "NCM e/ou cClassTrib"), senão 400 `error.reform.simulation.code.required`. Cada 400 de campo traz `invalidField` no topo do corpo |
 | **CA-RN-03 Alíquota do ano** | Lê a linha de `ibs_cbs_rates` do `year` (uma consulta). Sem linha: `outcome = NOT_CALCULATED`, motivo `NO_RATE_FOR_YEAR`. Linha com alguma das três alíquotas nula (só `PENDING` permite): `NOT_CALCULATED`, motivo `RATE_INCOMPLETE`. Com `LAW` e as três: `resultType = OFFICIAL`. Com `PENDING` ou `ESTIMATE` e as três: calcula com `resultType = REFERENCE` e aviso `RATE_NOT_LAW` (P-CA-05, coerente com a AL-RN-02 e a P-MENU-01). A resposta sempre traz a linha usada (status, fundamento, link) |
 | **CA-RN-04 Classificação (cClassTrib)** | Com `classCode` informado: sem nenhuma versão de `IBS_CBS_CLASS_CODE` já ativada (F1a TO-RN-07), `NOT_CALCULATED`, motivo `CLASS_TABLE_MISSING` (**hoje é este o resultado**: a tabela não existe no código). Senão, aplica a TO-RN-07 do F1a: código desconhecido, `NOT_CALCULATED` com `CLASS_CODE_UNKNOWN`. Data de vigência: `operationDate` quando informada. Sem `operationDate`: o código precisa estar vigente em **todos** os dias do `year` com as mesmas reduções; se estiver vigente só em parte do ano ou com reduções diferentes ao longo dele, 400 `error.reform.simulation.date.required` (com `validFrom` e `validTo` das linhas no topo, campo `periods`); se não estiver vigente em nenhum dia, `NOT_CALCULATED` com `CLASS_CODE_NOT_IN_FORCE` (P-CA-11). Tabela `STALE` (TO-RN-08): calcula, com aviso `CLASS_TABLE_STALE` |
-| **CA-RN-05 Redução do cClassTrib** (depende de P-CA-02) | O CST é o da linha oficial vigente (coluna `cst`). **CST `000`:** reduções = 0, mesmo que a linha traga outro valor (aviso `REDUCTION_IGNORED` nesse caso). **CST `200`:** `ibsReduction` e `cbsReduction` vêm da linha (V94); qualquer uma nula: `NOT_CALCULATED`, motivo `REDUCTION_MISSING`. A redução do IBS vale para o IBS UF e o IBS municipal. **Outro CST:** `NOT_CALCULATED`, motivo `CST_NOT_SIMULATED` ("CST {cst} ({descrição oficial}): a Calculadora não simula este regime nesta fase."), P-CA-03. A lista de CSTs calculados é a mesma constante do motor (`IbsCbsItemCheck.TAXED_CSTS`), extraída para um lugar comum, não copiada |
+| **CA-RN-05 Redução do cClassTrib** (depende de P-CA-02) | O CST é o da linha oficial vigente (coluna `cst`). **CST `000`:** reduções = 0, mesmo que a linha traga outro valor (aviso `REDUCTION_IGNORED` nesse caso). **CST `200`:** `ibsReduction` e `cbsReduction` vêm da linha (colunas de redução, seção 6); qualquer uma nula: `NOT_CALCULATED`, motivo `REDUCTION_MISSING`. A redução do IBS vale para o IBS UF e o IBS municipal. **Outro CST:** `NOT_CALCULATED`, motivo `CST_NOT_SIMULATED` ("CST {cst} ({descrição oficial}): a Calculadora não simula este regime nesta fase."), P-CA-03. A lista de CSTs calculados é a mesma constante do motor (`IbsCbsItemCheck.TAXED_CSTS`), extraída para um lugar comum, não copiada |
 | **CA-RN-06 Só NCM** | Sem `classCode`, simula **tributação integral** (CST `000`, reduções 0) e devolve o aviso `NO_CLASS_CODE` ("Sem cClassTrib: simulado com tributação integral. O NCM não define redução nesta Calculadora; informe o cClassTrib para aplicar a redução."). O NCM **nunca** muda o cálculo nesta fase (P-CA-09). Com a tabela do F2 ativa (`ncm_codes`), mostra a situação do NCM (`IN_FORCE`, `NOT_IN_FORCE`, `UNKNOWN`) na data do CA-RN-04 (ou em 01/01 do `year` sem data); sem a tabela, `NOT_CHECKED`. NCM desconhecido ou fora de vigência é só aviso (`NCM_UNKNOWN`, `NCM_NOT_IN_FORCE`), não impede o cálculo |
 | **CA-RN-07 Fórmula** (depende de P-CA-01 e P-CA-06) | `base = amount` (o usuário informa a base de cálculo, sem IBS/CBS; P-CA-01). Para cada tributo `t` ∈ {CBS, IBS_STATE, IBS_MUNICIPAL}, com alíquota nominal `a_t` (%, da CA-RN-03) e redução `r_t` (%, da CA-RN-05; IBS_STATE e IBS_MUNICIPAL usam `ibsReduction`): `amount_t = Money.tax(base, a_t, r_t)`, ou seja, `a_ef = a_t × (100 − r_t) / 100` com 10 casas `HALF_UP` (só quando `r_t ≠ 0`) e `amount_t = base × a_ef / 100` com **2 casas `HALF_UP`**. `ibsAmount = amount_IBS_STATE + amount_IBS_MUNICIPAL` (soma dos já arredondados, como a regra `vIBS = vIBSUF + vIBSMun` do motor). `totalAmount = ibsAmount + cbsAmount`. A `effectiveRate` exibida é `a_ef` com **4 casas `HALF_UP`** (só exibição; o valor usa as 10 casas). Tudo `BigDecimal`; nenhum `double` |
 | **CA-RN-08 Memória de cálculo** | `calculationSteps` em ordem, cada passo com `label`, `formula` (texto pt com números no formato brasileiro) e `value`: (1) base informada; (2) alíquotas do ano com status e fundamento; (3) classificação (cClassTrib, CST, descrição, versão da tabela) ou "sem cClassTrib"; (4) uma linha por tributo com a conta completa (ex.: "CBS: 1.000,00 × 0,9000% × (1 − 60,0000%) = 1.000,00 × 0,3600% = 3,60"); (5) IBS = UF + Mun; (6) total. Com `NOT_CALCULATED`, os passos até onde deu e o motivo. Os textos são montados no backend (mensagens pt em `messages`), o front só exibe |
@@ -203,7 +203,11 @@ POST /api/v1/reform/ibs-cbs-simulations
 
 Nenhuma tabela de simulação (CA-RN-10).
 
-### V94__IbsCbsClassCodeReductions (altera `ibs_cbs_class_codes`, criada pela V92 do F1a)
+### Colunas de redução em `ibs_cbs_class_codes` (dentro da migration do F1a que cria a tabela, P-CA-12 = b)
+
+**Decisão de 2026-11-28:** não há V94 própria. A tabela ainda não existe e as V91 a V93 não foram feitas; uma migration
+de número maior aplicada antes delas travaria o Flyway (sem out-of-order). A migration do F1a que criar
+`ibs_cbs_class_codes` já declara as duas colunas abaixo.
 
 Número: o próximo livre **depois da V93 do F2**; conferir na hora de implementar (a numeração da remodelagem e do F1a
 muda com a ordem de merge).
@@ -213,7 +217,7 @@ muda com a ordem de merge).
 | `ibs_reduction_percent` | decimal(7,4) null | % de redução da alíquota do IBS da linha oficial |
 | `cbs_reduction_percent` | decimal(7,4) null | idem, CBS |
 
-Tabela pequena (centenas de linhas por versão): `ALTER TABLE` sem impacto. Versões importadas antes da V94 ficam com nulo.
+Tabela nova e pequena (centenas de linhas por versão). Como as colunas nascem com a tabela, nenhuma versão fica sem elas.
 
 **Ajuste no layout A.4 do F1a (aditivo).** Duas chaves novas no mapeamento (TO-RN-14), **opcionais**: `ibs-reduction`
 (padrão `PREDIBS`, alternativo `pRedIBS`) e `cbs-reduction` (padrão `PREDCBS`, alternativo `pRedCBS`). Valor vazio = nulo;
@@ -306,7 +310,7 @@ paralelo com B-CA-02.
 
 | Id | Agente | Tarefa | Depende de |
 |---|---|---|---|
-| B-CA-01 | backend | V94; chaves `ibs-reduction` e `cbs-reduction` no parser do cClassTrib (TO-RN-14) e na entidade das linhas; `withReduction` no `rowSummary`; testes do parser | F1a B-TO-1 a B-TO-3; P-CA-02 |
+| B-CA-01 | backend | Colunas de redução na migration do F1a que cria `ibs_cbs_class_codes` (P-CA-12 = b); chaves `ibs-reduction` e `cbs-reduction` no parser do cClassTrib (TO-RN-14) e na entidade das linhas; `withReduction` no `rowSummary`; testes do parser | F1a B-TO-1 a B-TO-3; P-CA-02 |
 | B-CA-02 | backend | `IbsCbsSimulationService` e validação (CA-RN-02 a 09) sobre `IbsCbsRateRepository`, `OfficialCatalog` e (se existir) o catálogo NCM; extrair `TAXED_CSTS` e `Money.tax` para um lugar comum (`domain/reform/IbsCbsMath` ou similar), usado pelo motor e pela Calculadora, sem mudar o comportamento do motor; mensagens pt; rota no `ReformResource` com `@ReadOnlyOperation`; flag e campo em `ReformFeaturesDTO`; logs | B-CA-01 para o caminho com cClassTrib; P-CA-01 |
 | B-CA-03 | backend | Testes unitários CT-CA-01 a 22 e integração (flag, 403, bloqueado, contagem de consultas, duas instâncias simuladas pelo cache) | B-CA-02 |
 | F-CA-01 | frontend | Tela `/reforma/calculadora` em `features/reform/ibs-cbs-calculator/`: formulário (ano em lista vinda do `GET /reform/ibs-cbs-rates`, valor com máscara de moeda, cClassTrib com busca no `GET /reform/class-codes` quando existir, NCM, data opcional que aparece obrigatória após o 400 `date.required` com os `periods`); resultado com selo `Oficial`/`Referência`, tabela por tributo, totais, memória passo a passo, avisos, link do ato e da tabela; botão "Copiar memória" (texto puro dos passos); estado `NOT_CALCULATED` com o motivo em destaque; nenhuma conta no front | contrato |
@@ -321,8 +325,8 @@ paralelo com B-CA-02.
   (`SIMULATION_ONLY`, `TEST_YEAR`) e memória com a fonte.
 - **Redução errada no D-01** (coluna mapeada trocada IBS × CBS). Mitigação: `withReduction` no `rowSummary`, CT-CA-03 com
   reduções diferentes para IBS e CBS, e o V-CA-1.
-- **Tabela importada antes da V94** fica sem redução, e reimportar o mesmo arquivo é recusado (TO-RN-04, hash repetido).
-  Mitigação: **a V94 entra antes da primeira importação real (D-01)**; se não der, o admin importa uma versão convertida
+- **Tabela importada sem as colunas de redução** fica sem redução, e reimportar o mesmo arquivo é recusado (TO-RN-04, hash
+  repetido). Mitigação: **as colunas nascem com a tabela (P-CA-12 = b), antes da primeira importação real (D-01)**; se não der, o admin importa uma versão convertida
   com outro `versionLabel`.
 - **Divergência de centavos com notas reais** se a NT fixar o arredondamento da alíquota efetiva (P-CA-06). Mitigação:
   mesma fórmula do motor; se mudar, muda nos dois juntos.
@@ -331,7 +335,7 @@ paralelo com B-CA-02.
 
 **Pré-requisitos de go-live.**
 1. P-CA-01 e P-CA-02 respondidas pelo Tony/Fiscal.
-2. Para o caminho com cClassTrib: Parte A do F1a em produção, V94 aplicada, D-01 feito com as colunas de redução e a
+2. Para o caminho com cClassTrib: Parte A do F1a em produção com as colunas de redução, D-01 feito com as colunas de redução e a
    primeira tabela real ativada.
 3. Q-CA-01 aprovado e V-CA-1 com 20 de 20.
 4. `TAXIFY_IBSCBS_SIMULATION_ENABLED=true` na EC2 com aprovação do Tony. Sem jurídico nem SES (não há e-mail nem dado
@@ -351,14 +355,14 @@ paralelo com B-CA-02.
 
 ## 14. Perguntas em aberto
 
-**Respondidas pelo Tony em 2026-11-28:** P-CA-01 = (a) e P-CA-02 = (a); P-CA-03 a P-CA-12 seguem a recomendação.
+**Respondidas pelo Tony em 2026-11-28:** P-CA-01 = (a), P-CA-02 = (a) e P-CA-12 = (b); P-CA-03 a P-CA-11 seguem a recomendação.
 
 **Bloqueavam o início do dev (respondidas):**
 
 | P | Pergunta | Opções | Recomendação | Impacto se for diferente |
 |---|---|---|---|---|
 | **P-CA-01** | Base de cálculo: o que o usuário informa e o que entra nela? | (a) o usuário informa a base pronta ("valor da operação, sem IBS e CBS"), cálculo por fora; (b) informa o preço com IBS/CBS dentro e a Calculadora extrai (por dentro); (c) informa os componentes (preço, frete, seguro, outras despesas, descontos) e a Calculadora monta a base | **(a)**: o material cita a LC 214/2025, art. 12, caput (valor da operação) e § 2º, I (IBS e CBS fora da própria base); **a validar pelo Fiscal no texto compilado do Planalto**, incluindo o que a LC 227/2026 mudou e se ICMS/ISS/PIS/COFINS saem da base no período de transição. Não monta base, então não inventa o que entra nela | (b) acrescenta `amountType` no contrato e uma fórmula de divisão (`base = preço / (1 + soma das alíquotas efetivas)`) com regra de arredondamento própria; (c) exige a lista do art. 12 com fonte e é uma fase 2 |
-| **P-CA-02** | A redução do cClassTrib entra como `alíquota × (1 − pRed/100)`, com `pRedIBS` para IBS UF e municipal e `pRedCBS` para CBS, lidos da tabela oficial? | (a) sim, das colunas da tabela oficial (V94); (b) cadastro manual de reduções pelo admin da plataforma; (c) não aplicar redução nesta fase | **(a)**: é a mesma conta que o motor já faz sobre o `gRed` do XML (`Money.tax`) e a fonte fica rastreável pela versão da tabela. Depende do D-01 confirmar que a planilha oficial traz as duas colunas | (b) cria um cadastro fiscal paralelo, sem fonte única; (c) a Calculadora só serve para CST 000 e o pedido do Tony fica pela metade |
+| **P-CA-02** | A redução do cClassTrib entra como `alíquota × (1 − pRed/100)`, com `pRedIBS` para IBS UF e municipal e `pRedCBS` para CBS, lidos da tabela oficial? | (a) sim, das colunas da tabela oficial (seção 6); (b) cadastro manual de reduções pelo admin da plataforma; (c) não aplicar redução nesta fase | **(a)**: é a mesma conta que o motor já faz sobre o `gRed` do XML (`Money.tax`) e a fonte fica rastreável pela versão da tabela. Depende do D-01 confirmar que a planilha oficial traz as duas colunas | (b) cria um cadastro fiscal paralelo, sem fonte única; (c) a Calculadora só serve para CST 000 e o pedido do Tony fica pela metade |
 
 **Têm recomendação aceitável (seguem a recomendação, decisão de 2026-11-28):**
 
@@ -373,4 +377,4 @@ paralelo com B-CA-02.
 | P-CA-09 | NCM sugere o cClassTrib? | (a) não nesta fase; (b) sim, por tabela de correlação | **(a)**: não foi confirmada tabela oficial NCM × cClassTrib; os anexos da LC 214 listam NCMs por regime, mas transformar isso em regra é decisão fiscal | (b) exige fonte oficial versionada e spec própria |
 | P-CA-10 | Serviço do plano | (a) nenhum, liberado a todos; (b) futuro módulo "Reforma" | **(a)** agora (como P-03); entra no módulo quando ele existir (P3-07) | (b) exige `PlanServiceEnum` novo |
 | P-CA-11 | Sem data, cClassTrib que muda no ano | (a) pedir a data (400 com `periods`); (b) usar 01/01 | **(a)**: não escolhe a regra pelo usuário | (b) pode devolver redução que não vale na data real |
-| P-CA-12 | O ajuste no layout A.4 do F1a (colunas de redução) entra na V92 do F1a, se ela ainda não foi feita? | (a) V94 própria; (b) dentro da V92 | **(a)** se a Parte A já estiver em desenvolvimento; **(b)** se não começou (menos uma migration). O dev confere | Só numeração |
+| P-CA-12 | O ajuste no layout A.4 do F1a (colunas de redução) entra na V92 do F1a, se ela ainda não foi feita? **Decidido em 2026-11-28: (b)** | (a) V94 própria; (b) dentro da V92 | **(a)** se a Parte A já estiver em desenvolvimento; **(b)** se não começou (menos uma migration). O dev confere | Só numeração |

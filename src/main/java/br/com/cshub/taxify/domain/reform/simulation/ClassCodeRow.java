@@ -4,8 +4,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /**
- * One line of the official cClassTrib table (F1a, {@code ibs_cbs_class_codes}) with the reductions of the V94
- * ({@code pRedIBS} and {@code pRedCBS}, in percent; null when the version did not bring them). {@code validTo} null =
+ * One line of the official cClassTrib table (F1a, {@code ibs_cbs_class_codes}) with its reductions ({@code pRedIBS} and
+ * {@code pRedCBS}, in percent; null when the version did not bring them), columns declared by the F1a migration that
+ * creates the table (P-CA-12 = b). {@code validTo} null =
  * no end (or the implicit end of TO-RN-07 already applied by the catalog).
  */
 public record ClassCodeRow(String cst, String cstDescription, String classCode, String description, LocalDate validFrom,
