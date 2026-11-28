@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.reform;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.domain.company.CompanyTaxRegime;
 import br.com.cshub.taxify.domain.reform.stock.PurchaseCfops;
 import br.com.cshub.taxify.domain.reform.stock.ReferenceRegime;
@@ -81,7 +82,7 @@ public class StockSurveyCalculator {
                 rows.add(row(id, regime, figures, now));
             } catch (RuntimeException e) {
                 failed++;
-                log.warn("stock.survey.company.failed companyId={} error={}", id, e.getClass().getSimpleName());
+                log.warn("stock.survey.company.failed companyId={} error={}", id, SqlErrors.describe(e));
             }
         }
         sourceRepository.upsert(rows);

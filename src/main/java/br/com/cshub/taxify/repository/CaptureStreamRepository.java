@@ -170,10 +170,15 @@ public class CaptureStreamRepository {
                 params().addValue("id", id).addValue("code", code.name()).addValue("at", utc(at)));
     }
 
-    /** {@code code} null clears the warning (a cycle that ended well without a new one). */
     public void recordWarning(String id, CaptureStreamCode code) {
         jdbc.update("UPDATE capture_stream SET warning_code = :code WHERE id = :id",
-                params().addValue("id", id).addValue("code", code == null ? null : code.name()));
+                params().addValue("id", id).addValue("code", code.name()));
+    }
+
+    /** A cycle that ended well without a new warning clears the old one - only while this owner holds the stream. */
+    public int clearWarning(String id, String owner) {
+        return jdbc.update("UPDATE capture_stream SET warning_code = NULL WHERE id = :id AND lease_owner = :owner",
+                params().addValue("id", id).addValue("owner", owner));
     }
 
     private static MapSqlParameterSource params() {

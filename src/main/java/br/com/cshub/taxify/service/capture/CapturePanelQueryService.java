@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.capture;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.dto.capture.NsuDTOs;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
@@ -508,7 +509,7 @@ public class CapturePanelQueryService {
                 }
             } catch (RuntimeException e) {
                 // the NSU block is additive: the panel never fails because of it
-                log.warn("capture.panel.nsu.unavailable error={}", e.getClass().getSimpleName());
+                log.warn("capture.panel.nsu.unavailable error={}", SqlErrors.describe(e));
             }
         }
         return new PageExtras(invoices, serviceInvoices, recoveries, names, nsuModes, nsuStreams, detail);
@@ -583,7 +584,7 @@ public class CapturePanelQueryService {
             try {
                 parallel = nsuPanelService.parallelOf(row.firmId(), row.companyId());
             } catch (RuntimeException e) {
-                log.warn("capture.panel.nsu.parallel.unavailable company={} error={}", row.companyId(), e.getClass().getSimpleName());
+                log.warn("capture.panel.nsu.parallel.unavailable company={} error={}", row.companyId(), SqlErrors.describe(e));
             }
         }
         return new NsuDTOs.PanelNsu(lag, lastSuccess, gap, parallel);

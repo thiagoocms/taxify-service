@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.capture.nsu;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.config.SiegNsuProperties;
 import br.com.cshub.taxify.repository.CaptureStreamStatsRepository;
 import br.com.cshub.taxify.repository.FirmCaptureProviderRepository.Row;
@@ -63,7 +64,7 @@ public class NsuCaptureScheduler {
             try {
                 runAll();
             } catch (RuntimeException e) {
-                log.warn("capture.nsu.run.failed error={}", e.getClass().getSimpleName());
+                log.warn("capture.nsu.run.failed error={}", SqlErrors.describe(e));
             } finally {
                 running.set(false);
             }
@@ -80,7 +81,7 @@ public class NsuCaptureScheduler {
             try {
                 captureService.runCycle(firm.firmId(), NsuCaptureService.Trigger.SCHEDULED);
             } catch (RuntimeException e) {
-                log.warn("capture.nsu.firm.failed firm={} error={}", firm.firmId(), e.getClass().getSimpleName());
+                log.warn("capture.nsu.firm.failed firm={} error={}", firm.firmId(), SqlErrors.describe(e));
             }
         }
         gate.logSkipped();
@@ -92,7 +93,7 @@ public class NsuCaptureScheduler {
             rateLimiter.purgeOld();
             statsRepository.purgeBefore(LocalDate.now(clock).minusDays(STATS_RETENTION_DAYS));
         } catch (RuntimeException e) {
-            log.warn("capture.nsu.housekeeping.failed error={}", e.getClass().getSimpleName());
+            log.warn("capture.nsu.housekeeping.failed error={}", SqlErrors.describe(e));
         }
     }
 }

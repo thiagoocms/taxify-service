@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.capture;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.service.capture.nsu.NsuSyncNowService;
 import br.com.cshub.taxify.common.CurrentUserService;
 import br.com.cshub.taxify.common.DuplicateKeys;
@@ -244,7 +245,7 @@ public class CapturePriorityService {
                 log.info("capture.priority.purged count={}", removed);
             }
         } catch (RuntimeException e) {
-            log.warn("Capture priority purge failed - tried again on the next run: {}", e.getClass().getSimpleName());
+            log.warn("Capture priority purge failed - tried again on the next run: {}", SqlErrors.describe(e));
         } finally {
             purging.set(false);
         }

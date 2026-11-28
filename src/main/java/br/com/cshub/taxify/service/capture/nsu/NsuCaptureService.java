@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.capture.nsu;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.common.DocumentNumbers;
 import br.com.cshub.taxify.common.DuplicateKeys;
 import br.com.cshub.taxify.config.ClockConfig;
@@ -170,7 +171,7 @@ public class NsuCaptureService {
         } catch (RuntimeException e) {
             cycle.flushPending();
             streamRepository.recordFailure(stream.id(), CaptureStreamCode.STORE_FAILED, clock.instant());
-            log.warn("capture.nsu.cycle.failed streamId={} error={}", stream.id(), e.getClass().getSimpleName());
+            log.warn("capture.nsu.cycle.failed streamId={} error={}", stream.id(), SqlErrors.describe(e));
             return cycle.result(Status.FAILED, started, CaptureStreamCode.STORE_FAILED);
         } finally {
             streamRepository.release(stream.id(), owner);
@@ -251,7 +252,7 @@ public class NsuCaptureService {
             }
             flushPending();
             if (!warned && hadWarning) {
-                streamRepository.recordWarning(streamId, null);
+                streamRepository.clearWarning(streamId, owner);
             }
             if (total.fetched == 0 && total.searchRequests == 0) {
                 // nothing to do (up to date): the line every 5 min only in DEBUG
@@ -440,7 +441,7 @@ public class NsuCaptureService {
             pending.requests += batchCounters.requests;
             int attempts = streamRepository.recordBatchFailure(streamId, from, CaptureStreamCode.STORE_FAILED, clock.instant());
             log.warn("capture.nsu.batch.failed streamId={} from={} attempts={} error={}", streamId, from, attempts,
-                    failure.getClass().getSimpleName());
+                    SqlErrors.describe(failure));
             if (attempts < Math.max(1, properties.getMaxRetries())) {
                 return false;
             }
@@ -452,7 +453,7 @@ public class NsuCaptureService {
                     lotWriter.storeOne(item, DocumentSourceKey.SIEG, isolated);
                 } catch (RuntimeException e) {
                     failed++;
-                    log.warn("capture.nsu.document.skipped streamId={} error={}", streamId, e.getClass().getSimpleName());
+                    log.warn("capture.nsu.document.skipped streamId={} error={}", streamId, SqlErrors.describe(e));
                 }
             }
             if (!routed.isEmpty() && failed == routed.size()) {
@@ -560,7 +561,7 @@ public class NsuCaptureService {
                     log.info("capture.nsu.new.companies streamId={} tasks={}", streamId, tasks);
                 }
             } catch (RuntimeException e) {
-                log.warn("capture.nsu.new.companies.failed streamId={} error={}", streamId, e.getClass().getSimpleName());
+                log.warn("capture.nsu.new.companies.failed streamId={} error={}", streamId, SqlErrors.describe(e));
             }
         }
 
@@ -590,7 +591,7 @@ public class NsuCaptureService {
             try {
                 statsRepository.add(streamId, LocalDate.now(clock), pending, LocalDateTime.now(clock));
             } catch (RuntimeException e) {
-                log.warn("capture.nsu.stats.failed streamId={} error={}", streamId, e.getClass().getSimpleName());
+                log.warn("capture.nsu.stats.failed streamId={} error={}", streamId, SqlErrors.describe(e));
             }
             total.add(pending);
             pending.requests = 0;

@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.common.DuplicateKeys;
 import br.com.cshub.taxify.domain.capture.CapturePriorityRequest;
 import br.com.cshub.taxify.enumerated.CaptureFailureCode;
@@ -260,7 +261,7 @@ public class FiscalXmlSyncScheduler {
             return nsuModeService.firmsReplacingPeriod();
         } catch (RuntimeException e) {
             // never a reason to skip the period capture: without the answer, every firm is captured as before
-            log.warn("capture.nsu.mode.unavailable - the period mode captures every firm this tick: {}", e.getClass().getSimpleName());
+            log.warn("capture.nsu.mode.unavailable - the period mode captures every firm this tick: {}", SqlErrors.describe(e));
             return Set.of();
         }
     }
@@ -277,7 +278,7 @@ public class FiscalXmlSyncScheduler {
             return priorityService.prepareTick(controls.stream().map(control -> control.getCompany().getId())
                     .collect(Collectors.toSet()));
         } catch (RuntimeException e) {
-            log.warn("capture.priority.tick.failed - this tick runs without priority: {}", e.getClass().getSimpleName());
+            log.warn("capture.priority.tick.failed - this tick runs without priority: {}", SqlErrors.describe(e));
             return List.of();
         }
     }
