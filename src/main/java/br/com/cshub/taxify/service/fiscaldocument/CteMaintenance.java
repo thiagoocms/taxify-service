@@ -235,10 +235,12 @@ public class CteMaintenance {
         }
         FiscalDirection copiedDirection = cte.getDirection();
         FiscalDocumentFactory.refreshCte(cte, metadata, cte.getCompany(), FiscalXmlMetadataParser.CURRENT_VERSION);
-        boolean keepDirection = cte.getCompanyRole() == CompanyDocumentRole.RECIPIENT && copiedDirection != null;
+        CompanyDocumentRole role = cte.getCompanyRole();
+        boolean keepDirection = (role == CompanyDocumentRole.RECIPIENT || role == CompanyDocumentRole.THIRD_PARTY)
+                && copiedDirection != null;
         if (keepDirection) {
-            // D-03: the visible direction of a copied RECIPIENT CT-e does not change; I-04-T tolerates it on a copy
-            cte.assignRole(CompanyDocumentRole.RECIPIENT, copiedDirection);
+            // D-03: the visible direction of a copied RECIPIENT/THIRD_PARTY CT-e does not change; I-04-T tolerates it on a copy
+            cte.assignRole(role, copiedDirection);
             cte.setMetadataVersion(Cte.NOT_PARSED_VERSION);
         }
         try {

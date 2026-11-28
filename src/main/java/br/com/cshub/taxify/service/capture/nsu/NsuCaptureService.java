@@ -184,6 +184,9 @@ public class NsuCaptureService {
     /** The state of one cycle - one per call, never shared. */
     private final class Cycle {
         private final String owner;
+        /** The stream started the cycle with a warning; {@code warned}: this cycle raised one (else it is cleared at the end). */
+        private final boolean hadWarning;
+        private boolean warned;
         private final UUID firmId;
         private final String streamId;
         private final String credential;
@@ -208,6 +211,7 @@ public class NsuCaptureService {
 
         Cycle(UUID firmId, Stream stream, String credential, Instant deadline, Trigger trigger, String owner) {
             this.owner = owner;
+            this.hadWarning = stream.warningCode() != null;
             this.firmId = firmId;
             this.streamId = stream.id();
             this.credential = credential;
@@ -246,8 +250,17 @@ public class NsuCaptureService {
                 upToDate = true;
             }
             flushPending();
-            log.info("capture.nsu.tick streamId={} scope=FIRM trigger={} cursorFrom={} cursorTo={} counters={} ms={}", streamId,
-                    trigger, cursorFrom, cursor, total, elapsed(started));
+            if (!warned && hadWarning) {
+                streamRepository.recordWarning(streamId, null);
+            }
+            if (total.fetched == 0 && total.searchRequests == 0) {
+                // nothing to do (up to date): the line every 5 min only in DEBUG
+                log.debug("capture.nsu.tick streamId={} scope=FIRM trigger={} cursor={} ms={}", streamId, trigger, cursor,
+                        elapsed(started));
+            } else {
+                log.info("capture.nsu.tick streamId={} scope=FIRM trigger={} cursorFrom={} cursorTo={} counters={} ms={}",
+                        streamId, trigger, cursorFrom, cursor, total, elapsed(started));
+            }
             return result(Status.DONE, started, null);
         }
 
@@ -303,6 +316,7 @@ public class NsuCaptureService {
             Long gapFrom = firstLoad ? null : cursor + 1;
             Long gapTo = firstLoad ? null : start;
             CaptureStreamCode warning = firstLoad ? null : gap ? CaptureStreamCode.NSU_GAP : CaptureStreamCode.NSU_REPOSITIONED;
+            warned |= warning != null;
             if (!firstLoad) {
                 pending.repositionedNsus += (int) Math.min(Integer.MAX_VALUE, Math.max(0, start - cursor));
             }
@@ -378,6 +392,7 @@ public class NsuCaptureService {
             NsuAdvance advance = NsuAdvance.after(from, to, delivered, missingCursor, missingAttempts, properties.getMaxRetries());
             batchCounters.skippedNsu += advance.skipped().size();
             CaptureStreamCode warning = advance.skipped().isEmpty() ? null : CaptureStreamCode.NSU_SKIPPED;
+            warned |= warning != null;
             try {
                 // a copy: the counters of a batch that rolls back are not the ones of its retry
                 batchCounters = lotWriter.store(streamId, owner, cursor, advance, routed, DocumentSourceKey.SIEG, warning,
@@ -446,6 +461,7 @@ public class NsuCaptureService {
             isolated.parseErrors += failed;
             isolated.skippedNsu += failed;
             CaptureStreamCode warning = failed > 0 || !advance.skipped().isEmpty() ? CaptureStreamCode.NSU_SKIPPED : null;
+            warned |= warning != null;
             try {
                 lotWriter.advanceOnly(streamId, owner, cursor, advance, warning, isolated, LocalDate.now(clock), clock.instant(),
                         LocalDateTime.now(clock));
@@ -559,6 +575,7 @@ public class NsuCaptureService {
                         throw e;
                     }
                     streamRepository.recordWarning(streamId, CaptureStreamCode.RATE_LIMITED);
+                    warned = true;
                     long wait = ProviderRateLimiter.backoffMillis(attempt);
                     // never past the cycle's budget, and the lease is renewed before going on
                     if (clock.instant().plusMillis(wait).isAfter(deadline) || !rateLimiter.pause(wait) || !renewLease()) {

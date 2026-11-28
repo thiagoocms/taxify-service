@@ -152,8 +152,10 @@ public class Cte extends FiscalDocument {
     protected void checkDirection(InvariantScope scope) {
         CompanyDocumentRole role = getCompanyRole();
         boolean derived = getDirection() == directionOf(role);
+        // D-03: a copy from the old model keeps the INBOUND it had there as RECIPIENT or THIRD_PARTY
         boolean copiedRecipient = !scope.isCreate() && isUnparsedCopy()
-                && role == CompanyDocumentRole.RECIPIENT && getDirection() == FiscalDirection.INBOUND;
+                && (role == CompanyDocumentRole.RECIPIENT || role == CompanyDocumentRole.THIRD_PARTY)
+                && getDirection() == FiscalDirection.INBOUND;
         require(FiscalDocumentInvariant.I04T_CTE_DIRECTION_FROM_ROLE, scope, derived || copiedRecipient);
     }
 

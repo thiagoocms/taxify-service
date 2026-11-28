@@ -98,8 +98,10 @@ public final class TaxAssessmentCalculator {
     }
 
     /**
-     * NSU-RN-37 (P-NSU-13 b): the month has an NFC-e and one of the 12 months before it (from the start of activity on)
-     * has none in the Taxify - the RBT12 may lack the retail revenue of before the capture. Changes no number.
+     * NSU-RN-37 (P-NSU-13 b): the month has an NFC-e and one of the 12 months before it has none in the Taxify - the RBT12
+     * may lack the retail revenue of before the capture. Changes no number. Only the opening date of the company
+     * (registry) shortens the window; without it, the 12 months count (the first note in the Taxify is no start of
+     * activity: it may be exactly the NFC-e that came late).
      */
     static boolean missingEarlierNfce(Input input) {
         Set<YearMonth> months = input.nfceMonths();
@@ -107,8 +109,10 @@ public final class TaxAssessmentCalculator {
             return false;
         }
         YearMonth first = input.month().minusMonths(12);
-        if (input.activityStart() != null && input.activityStart().isAfter(first)) {
-            first = input.activityStart();
+        YearMonth opened = input.company() == null || input.company().getOpeningDate() == null ? null
+                : YearMonth.from(input.company().getOpeningDate());
+        if (opened != null && opened.isAfter(first)) {
+            first = opened;
         }
         for (YearMonth m = first; m.isBefore(input.month()); m = m.plusMonths(1)) {
             if (!months.contains(m)) {

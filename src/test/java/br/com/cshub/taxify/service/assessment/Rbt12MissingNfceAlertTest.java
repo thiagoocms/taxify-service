@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -60,8 +61,21 @@ class Rbt12MissingNfceAlertTest {
     }
 
     @Test
-    void theMonthsBeforeTheActivityStartedDoNotCount() {
-        assertThat(alerted(assess(TaxRegime.SIMPLES_NACIONAL, Set.of(YearMonth.of(2026, 10), NOV), YearMonth.of(2026, 10)))).isFalse();
+    void withoutAnOpeningDateTheTwelveMonthsCountEvenWithARecentFirstNote() {
+        // the first note in the Taxify (October) is no start of activity: without opening_date the window is 12 months
+        assertThat(alerted(assess(TaxRegime.SIMPLES_NACIONAL, Set.of(YearMonth.of(2026, 10), NOV), YearMonth.of(2026, 10)))).isTrue();
+    }
+
+    @Test
+    void theMonthsBeforeTheOpeningDateDoNotCount() {
+        Company company = new Company(UUID.randomUUID());
+        company.setName("Varejo Novo Ficticio");
+        company.setTaxRegimeType(TaxRegime.SIMPLES_NACIONAL);
+        company.setOpeningDate(LocalDate.of(2026, 10, 5));
+        TaxAssessmentDTO assessment = TaxAssessmentCalculator.assess(new TaxAssessmentCalculator.Input(company, NOV,
+                new CompanyTaxRegimeService.RegimeAt(TaxRegime.SIMPLES_NACIONAL, null, null, null), new HashMap<>(), 10,
+                YearMonth.of(2026, 10), false, Set.of(YearMonth.of(2026, 10), NOV)));
+        assertThat(alerted(assessment)).isFalse();
     }
 
     @Test

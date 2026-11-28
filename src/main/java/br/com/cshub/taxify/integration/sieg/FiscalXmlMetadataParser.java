@@ -81,7 +81,8 @@ public class FiscalXmlMetadataParser {
 
             return empty();
         } catch (Exception e) {
-            log.warn("Failed to parse metadata from a fiscal XML returned by SIEG", e);
+            // the class only: the message of a parser error can quote the XML (NSU-RN-36)
+            log.warn("fiscal.xml.metadata.unreadable error={}", e.getClass().getSimpleName());
             return empty();
         }
     }
