@@ -76,6 +76,8 @@ class PermissionAuthorizationManagerTest {
             "FiscalXmlResource#exportarXmls", "FiscalXmlResource#exportarXmlsZip",
             "FronteiraResource#fetchEfiscoMemory", "FronteiraResource#check",
             "ServiceInvoiceResource#search", "ServiceInvoiceResource#totals",
+            // the IBS/CBS calculator only computes and writes nothing (spec 2026-11-28, CA-RN-10 and CA-RN-12)
+            "ReformResource#simulateIbsCbs",
             // @AllowedWhenBlocked
             "AuthResource#auth",
             "SignupResource#signup", "SignupResource#verify", "SignupResource#resend",
@@ -189,6 +191,9 @@ class PermissionAuthorizationManagerTest {
             assertThat(rule(br.com.cshub.taxify.rest.PlatformIbsCbsRateResource.class, endpoint))
                     .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
         }
+        // IBS/CBS calculator (spec 2026-11-28, CA-RN-12, P-CA-07): INVOICES_VIEW or TAX_ASSESSMENT_VIEW
+        assertThat(rule(br.com.cshub.taxify.rest.ReformResource.class, "simulateIbsCbs"))
+                .contains(Requirement.anyOf(Permission.INVOICES_VIEW, Permission.TAX_ASSESSMENT_VIEW));
         // stock credit survey (F5a, P-03): reads TAX_ASSESSMENT_VIEW, writes TAX_ASSESSMENT_CLOSE
         for (String endpoint : java.util.List.of("list", "export", "detail", "history")) {
             assertThat(rule(br.com.cshub.taxify.rest.StockCreditSurveyResource.class, endpoint))

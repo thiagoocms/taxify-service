@@ -3491,6 +3491,9 @@
   "GET /api/v1/reform/features" : {
     "params" : { },
     "response" : {
+      "ibsCbsSimulation" : {
+        "enabled" : "boolean"
+      },
       "stockCredit" : {
         "closed" : "boolean",
         "closesOn" : "LocalDate",
@@ -7152,6 +7155,108 @@
       "ncmCorreto" : "String",
       "observacoes" : "String",
       "origemMercadoria" : "String"
+    }
+  },
+  "POST /api/v1/reform/ibs-cbs-simulations" : {
+    "params" : {
+      "body" : {
+        "amount" : "BigDecimal",
+        "classCode" : "String",
+        "ncm" : "String",
+        "operationDate" : "String",
+        "year" : "Integer"
+      }
+    },
+    "response" : {
+      "amount" : "BigDecimal",
+      "calculatedAt" : "OffsetDateTime",
+      "calculationSteps" : {
+        "array" : {
+          "formula" : "String",
+          "label" : "String",
+          "order" : "int",
+          "value" : "String"
+        }
+      },
+      "classCode" : "String",
+      "classification" : {
+        "cbsReduction" : "BigDecimal",
+        "classCode" : "String",
+        "cst" : "String",
+        "cstDescription" : "String",
+        "description" : "String",
+        "ibsReduction" : "BigDecimal",
+        "situation" : {
+          "enum" : [ "\"NOT_INFORMED\"", "\"NO_TABLE\"", "\"UNKNOWN\"", "\"NOT_IN_FORCE\"", "\"IN_FORCE\"" ]
+        },
+        "tablePublishedOn" : "LocalDate",
+        "tableSituation" : {
+          "enum" : [ "\"OK\"", "\"STALE\"", "\"NO_TABLE\"" ]
+        },
+        "tableSourceUrl" : "String",
+        "tableVersionLabel" : "String",
+        "validFrom" : "LocalDate",
+        "validTo" : "LocalDate"
+      },
+      "ncm" : "String",
+      "ncmInfo" : {
+        "code" : "String",
+        "description" : "String",
+        "situation" : {
+          "enum" : [ "\"NOT_INFORMED\"", "\"NOT_CHECKED\"", "\"UNKNOWN\"", "\"NOT_IN_FORCE\"", "\"IN_FORCE\"" ]
+        },
+        "tableVersionLabel" : "String"
+      },
+      "operationDate" : "LocalDate",
+      "outcome" : {
+        "enum" : [ "\"CALCULATED\"", "\"NOT_CALCULATED\"" ]
+      },
+      "rate" : {
+        "cbsRate" : "BigDecimal",
+        "ibsMunicipalRate" : "BigDecimal",
+        "ibsStateRate" : "BigDecimal",
+        "legalBasis" : "String",
+        "sourceUrl" : "String",
+        "status" : {
+          "enum" : [ "\"LAW\"", "\"PENDING\"", "\"ESTIMATE\"" ]
+        },
+        "year" : "int"
+      },
+      "reasons" : {
+        "array" : {
+          "code" : "String",
+          "text" : "String"
+        }
+      },
+      "resultType" : {
+        "enum" : [ "\"OFFICIAL\"", "\"REFERENCE\"" ]
+      },
+      "taxes" : {
+        "array" : {
+          "amount" : "BigDecimal",
+          "base" : "BigDecimal",
+          "effectiveRate" : "BigDecimal",
+          "nominalRate" : "BigDecimal",
+          "reduction" : "BigDecimal",
+          "tax" : {
+            "enum" : [ "\"CBS\"", "\"IBS_STATE\"", "\"IBS_MUNICIPAL\"" ]
+          }
+        }
+      },
+      "totals" : {
+        "cbsAmount" : "BigDecimal",
+        "ibsAmount" : "BigDecimal",
+        "ibsMunicipalAmount" : "BigDecimal",
+        "ibsStateAmount" : "BigDecimal",
+        "totalAmount" : "BigDecimal"
+      },
+      "warnings" : {
+        "array" : {
+          "code" : "String",
+          "text" : "String"
+        }
+      },
+      "year" : "int"
     }
   },
   "POST /api/v1/reform/stock-credit/{companyId}/refresh" : {

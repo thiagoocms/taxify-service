@@ -185,6 +185,9 @@ services:
       TAXIFY_STOCK_SURVEY_REFRESH_COOLDOWN_MINUTES: ${TAXIFY_STOCK_SURVEY_REFRESH_COOLDOWN_MINUTES:-10}
       TAXIFY_STOCK_SURVEY_STALE_MINUTES: ${TAXIFY_STOCK_SURVEY_STALE_MINUTES:-120}
       TAXIFY_STOCK_SURVEY_BATCH_SIZE: ${TAXIFY_STOCK_SURVEY_BATCH_SIZE:-50}
+      # Reforma Tributária: Calculadora de IBS/CBS (simulação, não grava nada). Nasce desligada: ligar na EC2 só depois do
+      # paralelo V-CA-1, com aprovação do Tony.
+      TAXIFY_IBSCBS_SIMULATION_ENABLED: ${TAXIFY_IBSCBS_SIMULATION_ENABLED:-false}
       # Economia de chamadas ao SIEG (2 req/min para a conta inteira): recontagem do lado com total 0, NFS-e só com
       # diferença na contagem, eventos só no lado com nota recente e a linha diária de chamadas por finalidade.
       TAXIFY_SIEG_ZERO_TOTAL_RECOUNT_HOURS: ${TAXIFY_SIEG_ZERO_TOTAL_RECOUNT_HOURS:-6}

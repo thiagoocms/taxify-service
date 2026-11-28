@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.fiscalcheck;
 
+import br.com.cshub.taxify.domain.reform.IbsCbsMath;
 import br.com.cshub.taxify.domain.reform.IbsCbsRate;
 import br.com.cshub.taxify.domain.fiscaldocument.ItemIbsCbs;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
@@ -12,7 +13,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * The IBS/CBS group of one item (Reforma Tributária), when the item has one:
@@ -32,9 +32,6 @@ public class IbsCbsItemCheck implements FiscalCheck {
     public static final String RATE = "IBSCBS_RATE";
     public static final String CALCULATION = "IBSCBS_CALCULATION";
 
-    /** CSTs where the full (000) or reduced (200) rate applies - the others have no rate to compare. */
-    private static final Set<String> TAXED_CSTS = Set.of("000", "200");
-
     @Override
     public List<FiscalDivergence> check(FiscalDocumentItem item, FiscalCheckContext context) {
         ItemIbsCbs group = item.getIbsCbs();
@@ -43,7 +40,7 @@ public class IbsCbsItemCheck implements FiscalCheck {
         }
         List<FiscalDivergence> divergences = new ArrayList<>();
         checkClassification(group, divergences);
-        if (group.cst() != null && TAXED_CSTS.contains(group.cst().trim())) {
+        if (IbsCbsMath.isTaxedCst(group.cst())) {
             yearOf(item).flatMap(context::ibsCbsRateFor).ifPresent(rate -> checkRates(group, rate, divergences));
         }
         if (!Boolean.TRUE.equals(group.deferralOrRefund())) {
