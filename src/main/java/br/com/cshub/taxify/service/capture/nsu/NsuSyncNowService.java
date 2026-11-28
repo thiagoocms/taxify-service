@@ -92,7 +92,7 @@ public class NsuSyncNowService {
             boolean fresh = total != null && countedAt != null && !countedAt.isBefore(freshAfter);
             int knownGap = counts.knownGap(side, month);
             int delivered = (int) goodsInvoiceRepository.countSeenIn(company.getId(), side == CaptureSide.ISSUED,
-                    IssuePeriod.siegStart(first), IssuePeriod.siegEnd(last), DocumentSourceKey.SIEG);
+                    IssuePeriod.siegStart(first), IssuePeriod.siegEndExclusive(last), DocumentSourceKey.SIEG);
             Integer missing = fresh ? Math.max(0, total - knownGap - delivered) : null;
             sides.add(new CapturePriorityResponseDTO.Side(side.name(), total, knownGap, delivered, missing,
                     countedAt));

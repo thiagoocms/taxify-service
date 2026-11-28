@@ -32,9 +32,9 @@ public interface FiscalDocumentItemRepository extends JpaRepository<FiscalDocume
      */
     @EntityGraph(attributePaths = "document")
     @Query("select i from FiscalDocumentItem i join i.document d where d.company.id = :companyId"
-            + " and d.issueDate between :issueDateFrom and :issueDateTo"
+            + " and d.issueDate >= :issueDateFrom and d.issueDate < :issueDateTo"
             + " order by d.issueDate, d.id, i.product.cfop, i.totalAmount, i.id")
-    List<FiscalDocumentItem> findByDocument_Company_IdAndDocument_IssueDateBetween(
+    List<FiscalDocumentItem> findIssuedInPeriodOrdered(
             @Param("companyId") UUID companyId, @Param("issueDateFrom") LocalDateTime issueDateFrom,
             @Param("issueDateTo") LocalDateTime issueDateTo);
 
@@ -112,6 +112,24 @@ public interface FiscalDocumentItemRepository extends JpaRepository<FiscalDocume
     List<Object[]> findReceivedClassificationsByProduct(@Param("companyId") UUID companyId);
 
     /**
+     * The commercial unit prices ({@code vUnCom}) of the company's products on the notes it received - the same items as
+     * {@link #findReceivedClassificationsByProduct} (spec PU, PU-RN-01), only those with a price {@code >= 0} and a
+     * quantity {@code > 0} (PU-RN-03). One row per product code, supplier document and unit as stored; the caller joins
+     * them by the supplier's digits and the normalized unit (PU-RN-07). Row: code, supplier document, unit, count,
+     * Σ quantity, Σ (quantity × unit price), min unit price, max unit price.
+     */
+    @Query("select i.product.code, d.issuer.document, i.commercial.unit, count(i), sum(i.commercial.quantity),"
+            + " sum(i.commercial.quantity * i.commercial.unitPrice), min(i.commercial.unitPrice), max(i.commercial.unitPrice)"
+            + " from FiscalDocumentItem i join i.document d"
+            + " where d.company.id = :companyId and d.deleted = false and d.status <> " + CANCELED
+            + " and d.companyRole <> " + ISSUER
+            + " and i.product.code is not null and i.product.code <> ''"
+            + " and i.commercial.quantity is not null and i.commercial.quantity > 0"
+            + " and i.commercial.unitPrice is not null and i.commercial.unitPrice >= 0"
+            + " group by i.product.code, d.issuer.document, i.commercial.unit")
+    List<Object[]> findReceivedUnitPricesByProduct(@Param("companyId") UUID companyId);
+
+    /**
      * IBS and CBS of the items of the period per company and direction - the informative IBS/CBS block of the
      * assessment. Only items with an IBS/CBS group; canceled and deleted notes are out. vIBS falls back to
      * vIBSUF + vIBSMun when the note leaves it out. Row: company id, direction, sum of IBS, sum of CBS, number of notes.
@@ -151,4 +169,27 @@ public interface FiscalDocumentItemRepository extends JpaRepository<FiscalDocume
             + " group by i.product.code order by coalesce(sum(i.totalAmount), 0) desc")
     List<Object[]> sumPurchasesByProduct(@Param("companyId") UUID companyId, @Param("from") LocalDateTime from,
                                          @Param("to") LocalDateTime to);
+
+    /**
+     * CF-RN-13 (P-CF-01 = c): the items in the filtered CFOPs - only them, their vProd and taxes, no apportionment of
+     * freight, insurance, other expenses or discount - per direction. Row: direction, item count, vProd, ICMS, ICMS-ST,
+     * IPI, PIS, COFINS. Canceled notes stay out (CF-RN-14).
+     */
+    String CFOP_ITEM_TOTALS = "select d.direction, count(i), coalesce(sum(i.totalAmount), 0), coalesce(sum(i.icms.amount), 0),"
+            + " coalesce(sum(i.icmsSt.amount), 0), coalesce(sum(i.ipi.amount), 0), coalesce(sum(i.pis.amount), 0),"
+            + " coalesce(sum(i.cofins.amount), 0)"
+            + " from FiscalDocumentItem i join i.document d where type(d) in (Nfe, Nfce) and d.status <> " + CANCELED;
+
+    /**
+     * {@link #CFOP_ITEM_TOTALS} of the notes matching the list's predicate ({@link FiscalDocumentSearchFilter#WHERE}); the
+     * caller passes a filter with CFOPs and without the tab.
+     */
+    @Query(CFOP_ITEM_TOTALS + " and i.effectiveCfop in :#{#filter.cfopValues()} and" + FiscalDocumentSearchFilter.WHERE
+            + " group by d.direction")
+    List<Object[]> cfopItemTotalsByDirection(@Param(FiscalDocumentSearchFilter.PARAM) FiscalDocumentSearchFilter filter);
+
+    /** {@link #CFOP_ITEM_TOTALS} of these notes - the "só divergentes" path, in batches (CF-RN-15). */
+    @Query(CFOP_ITEM_TOTALS + " and i.effectiveCfop in :cfops and d.id in :documentIds group by d.direction")
+    List<Object[]> cfopItemTotalsOfDocuments(@Param("documentIds") Collection<UUID> documentIds,
+                                             @Param("cfops") Collection<String> cfops);
 }
