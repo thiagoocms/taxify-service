@@ -23,6 +23,7 @@ import br.com.cshub.taxify.repository.FiscalDocumentReferenceRepository;
 import br.com.cshub.taxify.repository.FiscalDocumentRepository;
 import br.com.cshub.taxify.service.FiscalXmlEventService;
 import br.com.cshub.taxify.validation.CompanyValidation;
+import org.springframework.context.NoSuchMessageException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -159,7 +160,24 @@ public class TransportDocumentQueryService {
                         cte.getRoute().originUf(), cte.getRoute().destinationCityCode(), cte.getRoute().destinationUf()),
                 cte.getAmountReceivable(), cte.getCargoValue(),
                 icms == null ? null : new TransportDocumentDTOs.Icms(icms.group(), icms.cst(), icms.base(), icms.rate(), icms.amount()),
-                cte.getCanceledAt(), refs, events, cte.getXmlFilePath() != null && cte.getXmlPurgedAt() == null);
+                cte.getCanceledAt(), refs, events, cte.getXmlFilePath() != null && cte.getXmlPurgedAt() == null,
+                label("cte.type.", cte.getCteType()), label("cte.service.", cte.getServiceType()), label("cte.modal.", cte.getModal()),
+                summary.takerRoleLabel());
+    }
+
+    /**
+     * The description (pt/en, {@code messages_*}) of a code of the CT-e layout as it is in the XML ({@code tpCTe},
+     * {@code tpServ}, {@code modal}) or of the taker's role; null for a code without a description.
+     */
+    private String label(String prefix, String code) {
+        if (code == null || code.isBlank()) {
+            return null;
+        }
+        try {
+            return messageService.getMessage(prefix + code.strip());
+        } catch (NoSuchMessageException e) {
+            return null;
+        }
     }
 
     /** The company's CT-e that carry the note (CT-NSU-44: only the same company), latest first. */
@@ -203,7 +221,8 @@ public class TransportDocumentQueryService {
                 cte.getTakerRole() == null ? null : cte.getTakerRole().name(), cte.getTaker() == null ? null : cte.getTaker().name(),
                 cte.getRoute() == null ? null : cte.getRoute().originUf(), cte.getRoute() == null ? null : cte.getRoute().destinationUf(),
                 cte.getTotalAmount(), icms == null ? null : icms.amount(), counts == null ? 0 : counts[0], counts == null ? 0 : counts[1],
-                !cte.isUnparsedCopy() || reparsed.contains(cte.getId()));
+                !cte.isUnparsedCopy() || reparsed.contains(cte.getId()),
+                cte.getTakerRole() == null ? null : label("cte.taker.", cte.getTakerRole().name()));
     }
 
     private static void addIf(List<String> roles, Boolean flag, CompanyDocumentRole role) {

@@ -231,6 +231,14 @@ class NsuQaHttpTest {
             assertThat(call("GET", path, carla, null).status()).as("the firm's ADMIN: " + path).isEqualTo(200);
         }
         assertThat(call("GET", "/capture-panel/nsu-comparison?period=2026-11&companyId=" + a1, ana, null).status()).isEqualTo(200);
+        // the period queue names the company of each row (from the companies of the scope, no query per row)
+        jdbc.update("INSERT INTO recovery_tasks (id, accounting_firm_id, scope_id, company_id, source, period_start, period_end,"
+                + " page_cursor, status, attempts, created_date, deleted, created_by, origin, provider_key)"
+                + " VALUES (?, ?, ?, ?, 'SIEG_NFE_RECEIVED', '2026-10-01', '2026-10-31', 0, 'PENDING', 0, ?, 0, 'qa', 'MANUAL_PERIOD', 'SIEG')",
+                UUID.randomUUID().toString(), firmA, a1, a1, Timestamp.valueOf(NOW));
+        JsonNode queue = call("GET", "/capture-panel/period-requests?companyId=" + a1, ana, null).body();
+        assertThat(queue.at("/content/0/companyName").asText()).isEqualTo("Varejo Ficticio Um");
+        assertThat(queue.at("/content/0/origin").asText()).isEqualTo("MANUAL_PERIOD");
         // CA-NSU-36's validation and the comparison's own code
         Resp invalid = call("GET", "/capture-panel/nsu-comparison?period=novembro", carla, null);
         assertThat(invalid.status()).isEqualTo(400);

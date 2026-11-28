@@ -168,6 +168,14 @@ class CteTransportIntegrationTest {
         assertThat(inE2.icms().rate()).isEqualByComparingTo("12.0000");
         assertThat(inE2.icms().amount()).isEqualByComparingTo("150.00");
         assertThat(inE2.cfop()).isEqualTo("5353");
+        // the layout codes as in the XML, with their description ready for the screen
+        assertThat(inE2.cteType()).isEqualTo("0");
+        assertThat(inE2.serviceType()).isEqualTo("0");
+        assertThat(inE2.modal()).isEqualTo("01");
+        assertThat(inE2.cteTypeLabel()).isIn("CT-e normal", "Regular CT-e");
+        assertThat(inE2.serviceTypeLabel()).isIn("Normal", "Regular");
+        assertThat(inE2.modalLabel()).isIn("Rodoviário", "Road");
+        assertThat(inE2.takerRoleLabel()).isIn("Destinatário", "Recipient");
         assertThat(inE2.route().originUf()).isEqualTo("PE");
         assertThat(inE2.route().destinationUf()).isEqualTo("PB");
         assertThat(inE2.nfeRefs()).extracting(TransportDocumentDTOs.NfeRef::referencedDocumentId).containsOnlyNulls();

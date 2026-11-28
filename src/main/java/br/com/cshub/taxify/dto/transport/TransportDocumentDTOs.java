@@ -18,7 +18,7 @@ public final class TransportDocumentDTOs {
     public record Summary(UUID id, String accessKey, String number, String series, LocalDateTime issueDate, String status,
                           List<String> roles, String primaryRole, String issuerName, String takerRole, String takerName,
                           String originUf, String destinationUf, BigDecimal serviceTotal, BigDecimal icmsAmount,
-                          long nfeRefCount, long linkedNfeCount, boolean parsed) {
+                          long nfeRefCount, long linkedNfeCount, boolean parsed, String takerRoleLabel) {
     }
 
     public record Participant(String document, String documentType, String name, String uf) {
@@ -45,6 +45,7 @@ public final class TransportDocumentDTOs {
                          Participant issuer, Participant sender, Participant shipper, Participant receiver,
                          Participant recipient, Participant taker, Route route, BigDecimal amountReceivable,
                          BigDecimal cargoValue, Icms icms, LocalDateTime canceledAt, List<NfeRef> nfeRefs, List<Event> events,
-                         boolean xmlAvailable) {
+                         boolean xmlAvailable, String cteTypeLabel, String serviceTypeLabel, String modalLabel,
+                         String takerRoleLabel) {
     }
 }

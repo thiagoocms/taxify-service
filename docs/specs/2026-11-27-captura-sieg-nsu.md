@@ -277,6 +277,19 @@ name, uf}`, CPF mascarado), `route {originCityCode, originUf, destinationCityCod
 `referencedDocumentId` ou `null`, `nfeNumber`, `nfeIssuerName`, `fiscalDocumentType`), `events[]` (`type`, `date`),
 `xmlAvailable`. Valores em `BigDecimal` com 2 casas como vieram do XML (sem arredondar); alíquota com 4.
 
+**Formato real dos códigos (implementação de 2026-11-28):**
+- `cteType`, `serviceType` e `modal` são os **códigos do layout como vêm no XML** (texto): `tpCTe` `0`, `1`, `3` (e `2`
+  em leiautes antigos), `tpServ` `0` a `4`, `modal` `01` a `06`. O detalhe traz a descrição pronta (pt/en, `messages_*`)
+  em `cteTypeLabel`, `serviceTypeLabel` e `modalLabel`; código sem descrição = label nulo.
+- `takerRole` é o **papel do tomador** (`SENDER`, `SHIPPER`, `RECEIVER`, `RECIPIENT` pelo `toma3`; `OTHER` pelo `toma4`),
+  nunca `ISSUER`. Resumo e detalhe trazem `takerRoleLabel` (Remetente, Expedidor, Recebedor, Destinatário, Outro).
+  Os papéis da empresa (`roles`, `primaryRole`) usam `ISSUER`, `SENDER`, `SHIPPER`, `RECEIVER`, `RECIPIENT`, `TAKER`.
+- `GET /transport-documents`: paginação do Spring com `page` a partir de 0, `size` até 200, `sort=campo,direção`
+  (`issueDate`, `serviceTotal`, `number`); `roles` repetido (`roles=TAKER&roles=SENDER`) ou separado por vírgula.
+- `GET /capture-panel/period-requests`: cada linha traz `companyName` (aditivo).
+- "Sincronizar agora": `position` começa em 0 (0 = a próxima). O 403 `error.terms.acceptance.required` traz
+  `termsVersion` e `canAccept` no topo do corpo.
+
 | Code | Status | Texto (pt) |
 |---|---|---|
 | `error.transport.document.not.found` | 404 | "CT-e não encontrado." |

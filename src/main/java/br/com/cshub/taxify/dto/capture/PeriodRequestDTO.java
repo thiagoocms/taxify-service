@@ -9,5 +9,5 @@ import java.util.UUID;
  */
 public record PeriodRequestDTO(UUID requestId, UUID companyId, String month, String side, String documentType, String origin,
                                String status, String requestedBy, LocalDateTime createdAt, LocalDateTime finishedAt,
-                               Integer persistedNew, String failureCode) {
+                               Integer persistedNew, String failureCode, String companyName) {
 }

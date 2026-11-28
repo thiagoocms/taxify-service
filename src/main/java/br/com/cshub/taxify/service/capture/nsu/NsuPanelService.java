@@ -224,14 +224,16 @@ public class NsuPanelService {
         if (nothing || companies.isEmpty()) {
             return new PageImpl<>(List.of(), pageable, 0);
         }
-        return taskRepository.findQueue(companies.keySet(), statusFilter, originFilter, pageable).map(this::toDto);
+        // the names come from the companies already read for the scope: no query per row
+        return taskRepository.findQueue(companies.keySet(), statusFilter, originFilter, pageable)
+                .map(task -> toDto(task, companies.get(task.getCompanyId())));
     }
 
-    private PeriodRequestDTO toDto(RecoveryTask task) {
+    private PeriodRequestDTO toDto(RecoveryTask task, String companyName) {
         return new PeriodRequestDTO(task.getId(), task.getCompanyId(), YearMonth.from(task.getPeriodStart()).toString(),
                 PeriodRequestService.sideOf(task.getSource()), PeriodRequestService.documentTypeOf(task.getSource()),
                 task.getOrigin().name(), PeriodRequestService.statusOf(task), task.getRequestedBy(), task.getCreatedDate(),
-                task.getDoneAt(), null, task.getStatus() == RecoveryTaskStatus.SKIPPED ? "GAVE_UP" : null);
+                task.getDoneAt(), null, task.getStatus() == RecoveryTaskStatus.SKIPPED ? "GAVE_UP" : null, companyName);
     }
 
     // ------------------------------------------------------------------ platform
