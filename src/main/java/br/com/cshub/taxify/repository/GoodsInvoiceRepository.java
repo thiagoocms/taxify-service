@@ -43,6 +43,17 @@ public interface GoodsInvoiceRepository extends AbstractJpaRepository<GoodsInvoi
                           @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                           @Param("source") DocumentSourceKey source, @Param("mode") RetrievalMode mode);
 
+    /**
+     * NSU-RN-27 (b): the side's notes of a window that {@code source} delivered in any mode ({@code imported_any_mode}:
+     * the period mode and the NSU of the SIEG together).
+     */
+    @Query("select count(d) from GoodsInvoice d where d.company.id = :companyId"
+            + " and d.issueDate between :from and :to" + SIDE
+            + " and exists (select s.id from FiscalDocumentSource s where s.document = d and s.source = :source)")
+    long countSeenIn(@Param("companyId") UUID companyId, @Param("issued") boolean issued,
+                     @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                     @Param("source") DocumentSourceKey source);
+
     /** What a sync side holds in a window from any source - shown on the capture panel next to the provider's numbers. */
     @Query("select count(d) from GoodsInvoice d where d.company.id = :companyId and d.issueDate between :from and :to" + SIDE)
     long countStored(@Param("companyId") UUID companyId, @Param("issued") boolean issued,

@@ -593,6 +593,22 @@ public class FiscalXmlIntegrationService {
 
     /** @param withItems whether the answer lists each note with its XML (the SIEG search screen) or only counts and keys */
     private XmlDownloadResultDTO persistAll(Company company, List<byte[]> xmlContents, DocumentSourceKey source, boolean withItems) {
+        return persistAll(company, xmlContents, source, source.currentRetrievalMode(), withItems);
+    }
+
+    /**
+     * What a cursor capture (the SIEG NSU, NSU-RN-05) brought for one company of the firm, stored by the same path as
+     * every other source, in the caller's transaction (the one that also advances the cursor, NSU-RN-08): the origin is
+     * {@code source} with {@code mode} in {@code fiscal_document_sources}. Counts and keys only.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public XmlDownloadResultDTO ingestCaptured(Company company, List<byte[]> xmlContents, DocumentSourceKey source,
+                                               RetrievalMode mode) {
+        return persistAll(company, xmlContents, source, mode, false);
+    }
+
+    private XmlDownloadResultDTO persistAll(Company company, List<byte[]> xmlContents, DocumentSourceKey source,
+                                            RetrievalMode mode, boolean withItems) {
         int persistedNew = 0;
         int duplicated = 0;
         int parseErrors = 0;
@@ -615,7 +631,7 @@ public class FiscalXmlIntegrationService {
 
             // a service invoice (NFS-e) is an Nfse - it has no NF-e fields to fill
             if (NfseXml.looksLikeNfse(xmlBytes)) {
-                switch (serviceInvoiceService.store(company, xmlBytes, LegacySourceNames.toLegacyName(source), position)) {
+                switch (serviceInvoiceService.store(company, xmlBytes, LegacySourceNames.toLegacyName(source), position, mode)) {
                     case NEW -> persistedNew++;
                     case DUPLICATE -> duplicated++;
                     case INVALID -> parseErrors++;
@@ -639,14 +655,14 @@ public class FiscalXmlIntegrationService {
                 duplicated++;
                 // FD-RN-31: seen again - an atomic upsert, so a duplicate never fails the page (I-3)
                 documentRepository.recordSeen(UUID.randomUUID().toString(), known.get().getId().toString(),
-                        company.getId().toString(), source.value(), source.currentRetrievalMode().name(), LocalDateTime.now(clock));
+                        company.getId().toString(), source.value(), mode.name(), LocalDateTime.now(clock));
                 if (withItems) {
                     xmls.add(toItemDTO(metadata, xmlContent));
                 }
                 continue;
             }
 
-            Optional<FiscalDocument> fresh = newDocument(metadata, company, source, xmlBytes, position);
+            Optional<FiscalDocument> fresh = newDocument(metadata, company, source, mode, xmlBytes, position);
             if (fresh.isEmpty()) {
                 parseErrors++;
                 continue;
@@ -683,7 +699,7 @@ public class FiscalXmlIntegrationService {
      * the key.
      */
     private Optional<FiscalDocument> newDocument(FiscalXmlMetadata metadata, Company company, DocumentSourceKey source,
-                                                 byte[] xmlBytes, int position) {
+                                                 RetrievalMode mode, byte[] xmlBytes, int position) {
         try {
             ImportAdjustments.Collected<Optional<FiscalDocument>> built = ImportAdjustments.collect(() ->
                     FiscalDocumentFactory.fromParsed(metadata, company, source, PENDING_FILE,
@@ -694,7 +710,7 @@ public class FiscalXmlIntegrationService {
             }
             ImportLog.adjustments(company, metadata.documentType(), source, position, built.adjustments());
             LocalDateTime now = LocalDateTime.now(clock);
-            document.markSeenIn(source, source.currentRetrievalMode(), now);
+            document.markSeenIn(source, mode, now);
             document.verifyInvariants(InvariantScope.CREATE);
             completeSummary(company, document);
             document.setXmlFilePath(fileStorage.store(company.getId(), metadata.accessKey(), xmlBytes));

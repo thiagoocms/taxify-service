@@ -172,6 +172,9 @@ taxify:
     terms-url: ${TAXIFY_TERMS_URL:}
     privacy-url: ${TAXIFY_PRIVACY_URL:}
     dpa-url: ${TAXIFY_DPA_URL:}
+    # NSU-RN-38 (P-NSU-14 c): com true e uma versão real em TAXIFY_TERMS_VERSION, o escritório sem aceite dessa versão
+    # fica bloqueado (403 error.terms.acceptance.required) até o ADMIN aceitar. Ligar só depois de publicar a versão nova.
+    terms-reaccept-enabled: ${TAXIFY_TERMS_REACCEPT_ENABLED:false}
     trial-days: ${TAXIFY_TRIAL_DAYS:14}
     trial-max-companies: ${TAXIFY_TRIAL_MAX_COMPANIES:5}
     trial-max-users: ${TAXIFY_TRIAL_MAX_USERS:2}
@@ -272,6 +275,44 @@ taxify:
       # Rodada do dia sem fim registrado há mais que isso: outra instância pode assumir.
       stale-minutes: ${TAXIFY_STOCK_SURVEY_STALE_MINUTES:120}
       batch-size: ${TAXIFY_STOCK_SURVEY_BATCH_SIZE:50}
+  # Captura SIEG por NSU (spec 2026-11-27-captura-sieg-nsu, seção 8). Nasce desligada: com false nenhum NSU é pedido.
+  # Ligada, só roda nos escritórios com a linha (SIEG, NSU) em firm_capture_providers (PUT da plataforma).
+  sieg-nsu:
+    enabled: ${TAXIFY_SIEG_NSU_ENABLED:false}
+    cron: ${TAXIFY_SIEG_NSU_CRON:0 */5 * * * *}
+    batch-size: ${TAXIFY_SIEG_NSU_BATCH_SIZE:50}
+    # Tetos por API key e endpoint, contando as duas instâncias (oficial: lote 60/min, unitário 3.000/min).
+    batch-per-minute: ${TAXIFY_SIEG_NSU_BATCH_PER_MINUTE:50}
+    single-per-minute: ${TAXIFY_SIEG_NSU_SINGLE_PER_MINUTE:300}
+    range-per-minute: ${TAXIFY_SIEG_NSU_RANGE_PER_MINUTE:10}
+    range-check-minutes: ${TAXIFY_SIEG_NSU_RANGE_CHECK_MINUTES:15}
+    tick-budget-seconds: ${TAXIFY_SIEG_NSU_TICK_BUDGET_SECONDS:60}
+    lease-seconds: ${TAXIFY_SIEG_NSU_LEASE_SECONDS:300}
+    max-retries: ${TAXIFY_SIEG_NSU_MAX_RETRIES:5}
+    # Alcance: mês corrente + N meses anteriores (1 = corrente e anterior).
+    start-months-back: ${TAXIFY_SIEG_NSU_START_MONTHS_BACK:1}
+    sync-now-budget-seconds: ${TAXIFY_SIEG_NSU_SYNC_NOW_BUDGET_SECONDS:15}
+    sync-now-count-max-age-minutes: ${TAXIFY_SIEG_SYNC_NOW_COUNT_MAX_AGE_MINUTES:60}
+    start-margin-days: ${TAXIFY_SIEG_NSU_START_MARGIN_DAYS:1}
+    start-margin-min: ${TAXIFY_SIEG_NSU_START_MARGIN_MIN:2000}
+    search-probe-limit: ${TAXIFY_SIEG_NSU_SEARCH_PROBE_LIMIT:10}
+    parallel-days: ${TAXIFY_SIEG_NSU_PARALLEL_DAYS:30}
+  # Fila do modo por período (NSU-RN-28, 29). queue-manual-requests=false mantém o "Sincronizar" síncrono de hoje
+  # (o front atual); true passa a enfileirar com a resposta 202 nova. credential-limiter=false mantém o limitador em
+  # memória de 2 req/min por instância; true conta no banco por API key e endpoint (baixar-xmls e contar-xmls).
+  capture-period:
+    queue-manual-requests: ${TAXIFY_CAPTURE_PERIOD_QUEUE_ENABLED:false}
+    max-open-per-firm: ${TAXIFY_CAPTURE_PERIOD_MAX_OPEN_PER_FIRM:24}
+    max-months-per-request: ${TAXIFY_CAPTURE_PERIOD_MAX_MONTHS_PER_REQUEST:12}
+    credential-limiter: ${TAXIFY_SIEG_PERIOD_CREDENTIAL_LIMITER_ENABLED:false}
+    download-per-minute: ${TAXIFY_SIEG_PERIOD_DOWNLOAD_PER_MINUTE:2}
+    count-per-minute: ${TAXIFY_SIEG_PERIOD_COUNT_PER_MINUTE:5}
+  # CT-e (NSU-RN-31, 34): ligação diária das NF-e transportadas e releitura dos CT-e copiados sem parser. Só mexem em
+  # documentos que já são do Taxify.
+  cte:
+    link-enabled: ${TAXIFY_CTE_LINK_ENABLED:true}
+    link-cron: ${TAXIFY_CTE_LINK_CRON:0 40 5 * * *}
+    reparse-enabled: ${TAXIFY_CTE_REPARSE_ENABLED:true}
 
 # Timeouts of the Feign clients. OpenFeign 4+ reads only "spring.cloud.openfeign.client.config" - under the old
 # "feign.client.config" prefix these were ignored and every client ran on the defaults (10s connect, 60s read),
@@ -282,6 +323,9 @@ spring.cloud.openfeign:
       siegClient:
         connect-timeout: 15000
         read-timeout: 180000
+      siegNsuClient:
+        connect-timeout: 15000
+        read-timeout: 60000
       siegTokenClient:
         connect-timeout: 15000
         read-timeout: 30000

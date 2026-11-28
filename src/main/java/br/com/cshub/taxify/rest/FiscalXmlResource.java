@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.rest;
 
+import br.com.cshub.taxify.service.capture.period.PeriodRequestService;
+
 import br.com.cshub.taxify.security.ReadOnlyOperation;
 import org.springframework.web.bind.annotation.PutMapping;
 import br.com.cshub.taxify.service.FiscalXmlReviewService;
@@ -158,8 +160,22 @@ public class FiscalXmlResource {
      */
     @RequiresPermission(Permission.INVOICES_SYNC)
     @PostMapping("/sincronizar")
-    public ResponseEntity<XmlDownloadResultDTO> sincronizarComSieg(@Valid @RequestBody XmlDownloadFilterDTO filter) {
+    public ResponseEntity<Object> sincronizarComSieg(@Valid @RequestBody XmlDownloadFilterDTO filter) {
+        if (periodRequests != null && periodRequests.queueEnabled()) {
+            // NSU-RN-28: whole months queued for the period mode - no SIEG call in the request (202)
+            return ResponseEntity.status(org.springframework.http.HttpStatus.ACCEPTED).body(periodRequests.requestManual(
+                    filter.companyId(), filter.dataEmissaoInicio(), filter.dataEmissaoFim(),
+                    filter.side() == null ? null : filter.side().captureSide(), PeriodRequestService.DocumentType.NFE));
+        }
         return ResponseEntity.ok(service.syncFromSieg(filter));
+    }
+
+    /** The period queue (NSU-RN-28); null = the synchronous sync of before (tests built without it). */
+    private PeriodRequestService periodRequests;
+
+    @Autowired(required = false)
+    public void setPeriodRequests(PeriodRequestService periodRequests) {
+        this.periodRequests = periodRequests;
     }
 
     /**

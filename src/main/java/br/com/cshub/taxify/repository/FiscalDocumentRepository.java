@@ -48,6 +48,15 @@ public interface FiscalDocumentRepository extends AbstractJpaRepository<FiscalDo
 
     Optional<FiscalDocument> findFirstByCompany_IdAndAccessKey(UUID companyId, String accessKey);
 
+    /**
+     * NSU-RN-06/23: which of these companies already hold a document with one of these keys - {@code [companyId,
+     * accessKey]} pairs, one query per batch (uses {@code uk_fiscal_documents_company_key}).
+     */
+    @Query("select d.company.id, d.accessKey from FiscalDocument d where d.company.id in :companyIds"
+            + " and d.accessKey in :keys and d.deleted = false")
+    List<Object[]> findHolders(@Param("companyIds") java.util.Collection<UUID> companyIds,
+                               @Param("keys") java.util.Collection<String> keys);
+
     /** An NF-e, NFC-e or CT-e by id, not deleted - an NFS-e id is "not found" here (FD-RN-17). */
     @Query("select d from FiscalDocument d where d.id = :id and d.deleted = false and type(d) in (Nfe, Nfce, Cte)")
     Optional<FiscalDocument> findXmlDocument(@Param("id") UUID id);

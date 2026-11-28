@@ -1,0 +1,504 @@
+package br.com.cshub.taxify.service.capture.nsu;
+
+import br.com.cshub.taxify.common.DocumentNumbers;
+import br.com.cshub.taxify.common.DuplicateKeys;
+import br.com.cshub.taxify.config.ClockConfig;
+import br.com.cshub.taxify.config.SiegNsuProperties;
+import br.com.cshub.taxify.domain.capture.nsu.NsuAdvance;
+import br.com.cshub.taxify.domain.capture.nsu.NsuCounters;
+import br.com.cshub.taxify.domain.capture.nsu.NsuRange;
+import br.com.cshub.taxify.domain.capture.nsu.NsuReach;
+import br.com.cshub.taxify.domain.capture.nsu.NsuStartSearch;
+import br.com.cshub.taxify.domain.company.Company;
+import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
+import br.com.cshub.taxify.enumerated.CaptureLane;
+import br.com.cshub.taxify.enumerated.CaptureStreamCode;
+import br.com.cshub.taxify.enumerated.FiscalXmlKind;
+import br.com.cshub.taxify.enumerated.IntegrationType;
+import br.com.cshub.taxify.enumerated.PlanServiceEnum;
+import br.com.cshub.taxify.enumerated.RetrievalMode;
+import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelope;
+import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelopeReader;
+import br.com.cshub.taxify.repository.CaptureStreamRepository;
+import br.com.cshub.taxify.repository.CaptureStreamRepository.Stream;
+import br.com.cshub.taxify.repository.CaptureStreamStatsRepository;
+import br.com.cshub.taxify.repository.CompanyRepository;
+import br.com.cshub.taxify.repository.FiscalDocumentRepository;
+import br.com.cshub.taxify.repository.FirmCaptureProviderRepository;
+import br.com.cshub.taxify.service.FirmIntegrationService;
+import br.com.cshub.taxify.service.capture.CaptureEntitlement;
+import br.com.cshub.taxify.service.capture.ProviderRateLimiter;
+import br.com.cshub.taxify.service.capture.period.PeriodRequestService;
+import br.com.cshub.taxify.service.routine.RoutineRunReservation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * One cycle of the NSU stream of a firm (NSU-RN-07 to 13, 22 to 25): the lease, the range (at most every
+ * {@code rangeCheckMinutes}), the start-point search on the first load, on a gap and when the cursor fell behind the
+ * month limit, then batches of 50 until the stream is up to date, the tick's budget ends, the lane has no slot or the
+ * lease is lost. Every provider call happens outside any transaction (C1); each batch is stored and the cursor advanced
+ * in one short transaction ({@link NsuLotWriter}). Logs carry only ids, NSU numbers and counts (NSU-RN-36).
+ */
+@Service
+public class NsuCaptureService {
+
+    private static final Logger log = LoggerFactory.getLogger(NsuCaptureService.class);
+
+    /** Why a cycle ran or not - the {@code nsu.status} of "Sincronizar agora" (NSU-RN-27). */
+    public enum Status { DONE, BUSY, FAILED }
+
+    /**
+     * What one cycle did. {@code cursorFrom}/{@code cursorTo}: the cursor before and after; {@code upToDate}: nothing
+     * left before the provider's last NSU; {@code failure}: the code of the failure that stopped it (null = none).
+     */
+    public record CycleResult(Status status, int fetched, int storedNew, int eventsStored, Long cursorFrom, Long cursorTo,
+                              boolean upToDate, long durationMs, CaptureStreamCode failure) {
+
+        static CycleResult busy() {
+            return new CycleResult(Status.BUSY, 0, 0, 0, null, null, false, 0, null);
+        }
+    }
+
+    /** How the cycle is run: the cron (with the search) or "Sincronizar agora" (no search, short budget). */
+    public enum Trigger { SCHEDULED, SYNC_NOW }
+
+    private final CursorCaptureProvider provider;
+    private final FiscalXmlEnvelopeReader envelopeReader;
+    private final CaptureStreamRepository streamRepository;
+    private final CaptureStreamStatsRepository statsRepository;
+    private final CompanyRepository companyRepository;
+    private final FiscalDocumentRepository documentRepository;
+    private final FirmIntegrationService firmIntegrationService;
+    private final CaptureEntitlement entitlement;
+    private final ProviderRateLimiter rateLimiter;
+    private final NsuLotWriter lotWriter;
+    private final PeriodRequestService periodRequests;
+    private final NsuModeService modeService;
+    private final SiegNsuProperties properties;
+    private final Clock clock;
+    private final String owner;
+
+    public NsuCaptureService(CursorCaptureProvider provider, FiscalXmlEnvelopeReader envelopeReader,
+                             CaptureStreamRepository streamRepository, CaptureStreamStatsRepository statsRepository,
+                             CompanyRepository companyRepository, FiscalDocumentRepository documentRepository,
+                             FirmIntegrationService firmIntegrationService, CaptureEntitlement entitlement,
+                             ProviderRateLimiter rateLimiter, NsuLotWriter lotWriter, PeriodRequestService periodRequests,
+                             NsuModeService modeService, SiegNsuProperties properties, Clock clock,
+                             RoutineRunReservation reservation) {
+        this.modeService = modeService;
+        this.provider = provider;
+        this.envelopeReader = envelopeReader;
+        this.streamRepository = streamRepository;
+        this.statsRepository = statsRepository;
+        this.companyRepository = companyRepository;
+        this.documentRepository = documentRepository;
+        this.firmIntegrationService = firmIntegrationService;
+        this.entitlement = entitlement;
+        this.rateLimiter = rateLimiter;
+        this.lotWriter = lotWriter;
+        this.periodRequests = periodRequests;
+        this.properties = properties;
+        this.clock = clock;
+        String suffix = Long.toHexString(ThreadLocalRandom.current().nextLong());
+        String base = reservation.instanceId() + "#" + suffix;
+        this.owner = base.length() > 60 ? base.substring(base.length() - 60) : base;
+    }
+
+    public String providerKey() {
+        return provider.providerKey();
+    }
+
+    /** One cycle of the firm's stream. Never throws: a failure is recorded on the stream and returned. */
+    public CycleResult runCycle(UUID firmId, Trigger trigger) {
+        long started = System.nanoTime();
+        Instant deadline = clock.instant().plusSeconds(trigger == Trigger.SYNC_NOW
+                ? properties.getSyncNowBudgetSeconds() : properties.getTickBudgetSeconds());
+        Stream stream = streamRepository.ensureFirmStream(firmId, provider.providerKey(), RetrievalMode.NSU.name(), clock.instant());
+        String credential = firmIntegrationService.getApiKey(firmId, IntegrationType.SIEG);
+        if (credential == null) {
+            streamRepository.recordFailure(stream.id(), CaptureStreamCode.CREDENTIAL_MISSING, clock.instant());
+            return new CycleResult(Status.FAILED, 0, 0, 0, stream.cursor(), stream.cursor(), false, elapsed(started),
+                    CaptureStreamCode.CREDENTIAL_MISSING);
+        }
+        Instant now = clock.instant();
+        if (streamRepository.reserve(stream.id(), owner, now, now.plusSeconds(properties.getLeaseSeconds())) != 1) {
+            return CycleResult.busy();
+        }
+        Cycle cycle = new Cycle(firmId, stream, credential, deadline, trigger);
+        try {
+            return cycle.run(started);
+        } catch (CursorProviderException e) {
+            cycle.flushPending();
+            streamRepository.recordFailure(stream.id(), e.code(), clock.instant());
+            log.info("capture.nsu.failed streamId={} code={}", stream.id(), e.code());
+            return cycle.result(Status.FAILED, started, e.code());
+        } catch (NsuStartSearch.SearchFailed e) {
+            cycle.pending.searchRequests += e.probes();
+            cycle.flushPending();
+            streamRepository.recordFailure(stream.id(), CaptureStreamCode.NSU_SEARCH_FAILED, clock.instant());
+            log.info("capture.nsu.search.failed streamId={} probes={}", stream.id(), e.probes());
+            return cycle.result(Status.FAILED, started, CaptureStreamCode.NSU_SEARCH_FAILED);
+        } catch (RuntimeException e) {
+            cycle.flushPending();
+            log.warn("capture.nsu.cycle.failed streamId={} error={}", stream.id(), e.getClass().getSimpleName());
+            return cycle.result(Status.FAILED, started, null);
+        } finally {
+            streamRepository.release(stream.id(), owner);
+        }
+    }
+
+    private long elapsed(long started) {
+        return Duration.ofNanos(System.nanoTime() - started).toMillis();
+    }
+
+    /** The state of one cycle - one per call, never shared. */
+    private final class Cycle {
+        private final UUID firmId;
+        private final String streamId;
+        private final String credential;
+        private final Instant deadline;
+        private final Trigger trigger;
+        private final NsuReach reach;
+        /** Everything the cycle counted (the tick's log line). */
+        private final NsuCounters total = new NsuCounters();
+        /** Counted and not written yet: the range and search calls (a batch writes its own with the advance). */
+        private final NsuCounters pending = new NsuCounters();
+        private final Long cursorFrom;
+        private Long cursor;
+        private Long missingCursor;
+        private int missingAttempts;
+        private NsuRange range;
+        private Instant rangeCheckedAt;
+        private boolean upToDate;
+        private int fetched;
+        private int storedNew;
+        private int eventsStored;
+        private NsuRouting.FirmCompanies companies;
+
+        Cycle(UUID firmId, Stream stream, String credential, Instant deadline, Trigger trigger) {
+            this.firmId = firmId;
+            this.streamId = stream.id();
+            this.credential = credential;
+            this.deadline = deadline;
+            this.trigger = trigger;
+            this.cursor = stream.cursor();
+            this.cursorFrom = stream.cursor();
+            this.missingCursor = stream.missingCursor();
+            this.missingAttempts = stream.missingAttempts();
+            this.range = stream.providerFirst() == null || stream.providerLast() == null ? null
+                    : new NsuRange(stream.providerFirst(), stream.providerLast());
+            this.rangeCheckedAt = stream.rangeCheckedAt();
+            this.reach = NsuReach.of(LocalDate.now(clock), properties.getStartMonthsBack(), ClockConfig.RECIFE);
+        }
+
+        CycleResult run(long started) {
+            refreshRange();
+            if (range == null) {
+                return result(Status.FAILED, started, CaptureStreamCode.PROVIDER_UNAVAILABLE);
+            }
+            if (!placeCursor()) {
+                return result(Status.FAILED, started, null);
+            }
+            companies = firmCompanies();
+            while (clock.instant().isBefore(deadline) && streamRepository.holds(streamId, owner, clock.instant())) {
+                long[] batch = NsuAdvance.nextBatch(cursor, range.last(), properties.getBatchSize());
+                if (batch == null) {
+                    upToDate = true;
+                    break;
+                }
+                if (!runBatch(batch[0], batch[1])) {
+                    break;
+                }
+            }
+            if (!upToDate && cursor != null && cursor >= range.last()) {
+                upToDate = true;
+            }
+            flushPending();
+            log.info("capture.nsu.tick streamId={} scope=FIRM trigger={} cursorFrom={} cursorTo={} counters={} ms={}", streamId,
+                    trigger, cursorFrom, cursor, total, elapsed(started));
+            return result(Status.DONE, started, null);
+        }
+
+        CycleResult result(Status status, long started, CaptureStreamCode failure) {
+            return new CycleResult(status, fetched, storedNew, eventsStored, cursorFrom, cursor, upToDate, elapsed(started), failure);
+        }
+
+        /** NSU-RN-07 (1): at most every {@code rangeCheckMinutes} (always on "Sincronizar agora", lane permitting). */
+        private void refreshRange() {
+            Instant now = clock.instant();
+            boolean stale = range == null || rangeCheckedAt == null
+                    || rangeCheckedAt.isBefore(now.minus(properties.getRangeCheckMinutes(), ChronoUnit.MINUTES));
+            if (!stale && trigger != Trigger.SYNC_NOW) {
+                return;
+            }
+            if (!rateLimiter.tryAcquire(provider.providerKey(), CaptureLane.NSU_RANGE, firmId.toString(),
+                    properties.getRangePerMinute())) {
+                return;
+            }
+            pending.requests++;
+            NsuRange fresh = withBackoff(() -> provider.range(credential));
+            streamRepository.recordRange(streamId, owner, fresh.first(), fresh.last(), clock.instant());
+            range = fresh;
+            rangeCheckedAt = clock.instant();
+        }
+
+        /**
+         * NSU-RN-09, 22, 24: the first load, a gap and a cursor behind the limit are placed by the search; on "Sincronizar
+         * agora" the search never runs (a stream that needs it is left to the cron).
+         *
+         * @return false when the cursor could not be placed now
+         */
+        private boolean placeCursor() {
+            boolean firstLoad = cursor == null;
+            boolean gap = !firstLoad && range.expiredAfter(cursor);
+            long daysSinceLimit = ChronoUnit.DAYS.between(reach.limitDay(), LocalDate.now(clock));
+            boolean behind = !firstLoad && !gap && range.behind(cursor, daysSinceLimit, properties.getStartMarginDays());
+            if (!firstLoad && !gap && !behind) {
+                return true;
+            }
+            if (trigger == Trigger.SYNC_NOW) {
+                return !firstLoad && !gap;
+            }
+            NsuStartSearch.Result found = NsuStartSearch.search(range, reach.limitInstant(), properties.getSearchProbeLimit(),
+                    this::probe);
+            pending.searchRequests += found.probes();
+            long margin = range.margin(properties.getStartMarginDays(), properties.getStartMarginMin());
+            long start = NsuStartSearch.startCursor(range, found.point(), margin);
+            if (!firstLoad && !gap && start <= cursor) {
+                flushPending();
+                return true; // behind, but the start point is not ahead of the cursor: goes on as it is
+            }
+            Long gapFrom = firstLoad ? null : cursor + 1;
+            Long gapTo = firstLoad ? null : start;
+            CaptureStreamCode warning = firstLoad ? null : gap ? CaptureStreamCode.NSU_GAP : CaptureStreamCode.NSU_REPOSITIONED;
+            if (!firstLoad) {
+                pending.repositionedNsus += (int) Math.min(Integer.MAX_VALUE, Math.max(0, start - cursor));
+            }
+            if (streamRepository.reposition(streamId, owner, cursor, start, gapFrom, gapTo, found.point(), reach.limitDay(),
+                    warning, clock.instant()) != 1) {
+                log.info("capture.nsu.lease.lost streamId={}", streamId);
+                return false;
+            }
+            if (gap) {
+                log.info("capture.nsu.gap streamId={} from={} to={}", streamId, gapFrom, gapTo);
+                int tasks = periodRequests.enqueueNsuGap(firmId, reach.months(YearMonth.now(clock)));
+                log.info("capture.nsu.gap.recovery streamId={} tasks={}", streamId, tasks);
+            } else if (!firstLoad) {
+                log.info("capture.nsu.repositioned streamId={} from={} to={}", streamId, gapFrom, gapTo);
+            }
+            cursor = start;
+            missingCursor = null;
+            missingAttempts = 0;
+            flushPending();
+            return true;
+        }
+
+        /** One NSU of the search: its reference instant, nothing stored (NSU-RN-22). */
+        private Optional<Instant> probe(long nsu) {
+            if (!rateLimiter.acquire(provider.providerKey(), CaptureLane.NSU_SINGLE, firmId.toString(),
+                    properties.getSinglePerMinute(), deadline.plusSeconds(properties.getLeaseSeconds() / 2))) {
+                throw new CursorProviderException(CaptureStreamCode.RATE_LIMITED, null);
+            }
+            Optional<byte[]> xml = withBackoff(() -> provider.single(credential, nsu));
+            if (xml.isEmpty()) {
+                return Optional.empty();
+            }
+            FiscalXmlEnvelope envelope = envelopeReader.read(xml.get());
+            boolean dated = envelope.kind().isDocument() || envelope.kind() == FiscalXmlKind.EVENT;
+            return dated ? Optional.ofNullable(envelope.reference()) : Optional.empty();
+        }
+
+        /** @return false when the tick must stop (no slot, lost lease, failure) */
+        private boolean runBatch(long from, long to) {
+            if (!rateLimiter.acquire(provider.providerKey(), CaptureLane.NSU_BATCH, firmId.toString(),
+                    properties.getBatchPerMinute(), deadline)) {
+                return false;
+            }
+            NsuCounters batchCounters = new NsuCounters();
+            List<Long> numbers = new ArrayList<>();
+            for (long nsu = from; nsu <= to; nsu++) {
+                numbers.add(nsu);
+            }
+            batchCounters.requests++;
+            List<byte[]> xmls = withBackoff(() -> provider.batch(credential, numbers));
+            Set<Long> delivered = new HashSet<>();
+            if (xmls.size() >= numbers.size()) {
+                delivered.addAll(numbers);
+            } else {
+                // NSU-RN-07a: the ZIP does not say which NSU each file is - ask them one by one
+                xmls = new ArrayList<>();
+                for (long nsu : numbers) {
+                    if (!rateLimiter.acquire(provider.providerKey(), CaptureLane.NSU_SINGLE, firmId.toString(),
+                            properties.getSinglePerMinute(), deadline)) {
+                        pending.requests += batchCounters.requests;
+                        return false;
+                    }
+                    batchCounters.requests++;
+                    Optional<byte[]> one = withBackoff(() -> provider.single(credential, nsu));
+                    if (one.isPresent()) {
+                        delivered.add(nsu);
+                        xmls.add(one.get());
+                    }
+                }
+            }
+            batchCounters.fetched += xmls.size();
+            List<NsuLotWriter.Routed> routed = route(xmls, batchCounters);
+            NsuAdvance advance = NsuAdvance.after(from, to, delivered, missingCursor, missingAttempts, properties.getMaxRetries());
+            batchCounters.skippedNsu += advance.skipped().size();
+            CaptureStreamCode warning = advance.skipped().isEmpty() ? null : CaptureStreamCode.NSU_SKIPPED;
+            try {
+                lotWriter.store(streamId, owner, cursor, advance, routed, DocumentSourceKey.SIEG, warning, batchCounters,
+                        LocalDate.now(clock), clock.instant(), LocalDateTime.now(clock));
+            } catch (NsuLotWriter.CursorConflict e) {
+                pending.requests += batchCounters.requests;
+                log.info("capture.nsu.cursor.conflict streamId={}", streamId);
+                return false;
+            } catch (DataIntegrityViolationException e) {
+                if (DuplicateKeys.isDuplicateKey(e)) {
+                    // CT-NSU-32: another instance or an upload stored the same key at the same time - done again next tick
+                    pending.requests += batchCounters.requests;
+                    log.info("capture.nsu.batch.retry streamId={} reason=duplicate", streamId);
+                    return false;
+                }
+                throw e;
+            }
+            if (!advance.skipped().isEmpty()) {
+                log.info("capture.nsu.skipped streamId={} nsus={}", streamId, advance.skipped());
+            }
+            total.add(batchCounters);
+            fetched += batchCounters.fetched;
+            storedNew += batchCounters.storedNew;
+            eventsStored += batchCounters.eventsStored;
+            cursor = advance.cursor();
+            missingCursor = advance.missingCursor();
+            missingAttempts = advance.missingAttempts();
+            return advance.missingCursor() == null;
+        }
+
+        private List<NsuLotWriter.Routed> route(List<byte[]> xmls, NsuCounters batchCounters) {
+            List<FiscalXmlEnvelope> envelopes = new ArrayList<>(xmls.size());
+            Set<String> keys = new HashSet<>();
+            for (byte[] xml : xmls) {
+                FiscalXmlEnvelope envelope = envelopeReader.read(xml);
+                envelopes.add(envelope);
+                if (envelope.kind() == FiscalXmlKind.EVENT && envelope.accessKey() != null) {
+                    keys.add(envelope.accessKey());
+                }
+            }
+            Map<String, Set<UUID>> holders = holders(keys);
+            List<NsuLotWriter.Routed> routed = new ArrayList<>();
+            for (int i = 0; i < xmls.size(); i++) {
+                FiscalXmlEnvelope envelope = envelopes.get(i);
+                NsuRouting.Decision decision = NsuRouting.route(envelope, reach, companies,
+                        envelope.accessKey() == null ? Set.of() : holders.getOrDefault(envelope.accessKey(), Set.of()));
+                switch (decision.outcome()) {
+                    case STORE, EVENT, OLD_EVENT -> routed.add(new NsuLotWriter.Routed(xmls.get(i), decision));
+                    case UNMATCHED -> batchCounters.unmatched++;
+                    case TOO_OLD -> batchCounters.discardedTooOld++;
+                    case CFE -> batchCounters.unsupportedCfe++;
+                    case UNSUPPORTED -> batchCounters.unsupportedOther++;
+                    case UNREADABLE -> {
+                        batchCounters.parseErrors++;
+                        log.info("capture.nsu.parse.error streamId={} error=UnreadableFiscalXml", streamId);
+                    }
+                }
+            }
+            return routed;
+        }
+
+        private Map<String, Set<UUID>> holders(Set<String> keys) {
+            Map<String, Set<UUID>> holders = new HashMap<>();
+            Set<UUID> ids = companies.all();
+            if (keys.isEmpty() || ids.isEmpty()) {
+                return holders;
+            }
+            for (Object[] row : documentRepository.findHolders(ids, keys)) {
+                holders.computeIfAbsent((String) row[1], key -> new HashSet<>()).add((UUID) row[0]);
+            }
+            return holders;
+        }
+
+        /** NSU-RN-03: the active companies of the firm entitled to the SIEG capture, by document digits (two queries). */
+        private NsuRouting.FirmCompanies firmCompanies() {
+            Map<UUID, Set<PlanServiceEnum>> services = entitlement.currentServices(entitlement.schedulerToday());
+            NsuRouting.FirmCompanies result = new NsuRouting.FirmCompanies();
+            Map<UUID, LocalDate> createdOn = new HashMap<>();
+            for (Company company : companyRepository.findByAccountingFirm_IdAndDeletedIsFalseOrderByNameAsc(firmId)) {
+                if (Boolean.FALSE.equals(company.getActive()) || company.getDocument() == null
+                        || !CaptureEntitlement.sieg(services.getOrDefault(company.getId(), Set.of()))) {
+                    continue;
+                }
+                result.add(DocumentNumbers.onlyDigits(company.getDocument().getNumber()), company.getId());
+                createdOn.put(company.getId(), company.getCreatedDate() == null ? null : company.getCreatedDate().toLocalDate());
+            }
+            if (trigger == Trigger.SCHEDULED) {
+                enqueueNewCompanies(createdOn);
+            }
+            return result;
+        }
+
+        /** NSU-RN-13: companies created after the NSU was turned on get their first load by the period mode. */
+        private void enqueueNewCompanies(Map<UUID, LocalDate> createdOn) {
+            try {
+                LocalDate nsuOnSince = modeService.row(firmId).map(FirmCaptureProviderRepository.Row::validFrom).orElse(null);
+                int tasks = periodRequests.enqueueNewCompanies(firmId, createdOn, nsuOnSince, reach.months(YearMonth.now(clock)));
+                if (tasks > 0) {
+                    log.info("capture.nsu.new.companies streamId={} tasks={}", streamId, tasks);
+                }
+            } catch (RuntimeException e) {
+                log.warn("capture.nsu.new.companies.failed streamId={} error={}", streamId, e.getClass().getSimpleName());
+            }
+        }
+
+        /** NSU-RN-11: an HTTP 429 waits 1, 2, 4... s (with jitter), outside any transaction, then tries again. */
+        private <T> T withBackoff(java.util.function.Supplier<T> call) {
+            int attempt = 0;
+            while (true) {
+                try {
+                    return call.get();
+                } catch (CursorProviderException e) {
+                    if (!e.rateLimited() || ++attempt > properties.getRateLimitedRetries()) {
+                        throw e;
+                    }
+                    streamRepository.recordWarning(streamId, CaptureStreamCode.RATE_LIMITED);
+                    if (!rateLimiter.pause(ProviderRateLimiter.backoffMillis(attempt))) {
+                        throw e;
+                    }
+                }
+            }
+        }
+
+        /** Writes what is pending (auto-commit, never with a batch) and moves it to the total. */
+        void flushPending() {
+            try {
+                statsRepository.add(streamId, LocalDate.now(clock), pending, LocalDateTime.now(clock));
+            } catch (RuntimeException e) {
+                log.warn("capture.nsu.stats.failed streamId={} error={}", streamId, e.getClass().getSimpleName());
+            }
+            total.add(pending);
+            pending.requests = 0;
+            pending.searchRequests = 0;
+            pending.repositionedNsus = 0;
+        }
+    }
+}

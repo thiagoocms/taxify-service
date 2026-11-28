@@ -74,6 +74,8 @@ public class CapturePanelResource {
     @AdminOnly
     @PostMapping("/companies/{companyId}/sync-now")
     public ResponseEntity<CapturePriorityResponseDTO> syncNow(@PathVariable UUID companyId) {
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(priorityService.request(companyId, false));
+        CapturePriorityResponseDTO answer = priorityService.request(companyId, false);
+        // NSU-RN-27: 200 when the NSU brought what was missing (nothing queued); 202 queued, as before
+        return ResponseEntity.status(answer.resolvedByNsu() ? HttpStatus.OK : HttpStatus.ACCEPTED).body(answer);
     }
 }

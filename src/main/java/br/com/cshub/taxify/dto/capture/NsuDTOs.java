@@ -1,0 +1,51 @@
+package br.com.cshub.taxify.dto.capture;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+/** The NSU screens of the capture panel and of the platform (spec captura SIEG por NSU, section 6). */
+public final class NsuDTOs {
+
+    private NsuDTOs() {
+    }
+
+    /**
+     * One company x type x side of a month in the parallel (NSU-RN-14). {@code status}: {@code MATCHING},
+     * {@code NSU_MISSING} (the period mode found keys the NSU did not bring in 24 h), {@code NSU_EXTRA} or
+     * {@code NOT_IN_PARALLEL} (the firm has no NSU).
+     */
+    public record ComparisonRow(UUID companyId, String companyName, String documentType, String side, String period,
+                                long onlyPeriod, long onlyNsu, Integer providerCount, long nsuDelivered, String status) {
+    }
+
+    /** A key only one mode delivered (the key is of the user's own portfolio). */
+    public record ComparisonKey(UUID documentId, String accessKey, String number, LocalDateTime issueDate,
+                                LocalDateTime firstSeenAt) {
+    }
+
+    /** The platform's aggregate of a day - no firm, no company (NSU-RN-12). */
+    public record PlatformSummary(LocalDate date, int firmsOnNsu, int firmsInParallel, long requests, long fetched,
+                                  long storedNew, long unmatched, long unsupportedCfe, long skippedNsu, long discardedTooOld,
+                                  long parseErrors, int gaps) {
+    }
+
+    /** {@code PUT /platform/firms/{firmId}/capture-providers}: {@code mode} PERIOD or NSU; {@code parallelUntil} optional. */
+    public record CaptureProviderRequest(String providerKey, String mode, LocalDate parallelUntil) {
+    }
+
+    /** The firm's choice and the mode in effect today ({@code PERIOD}, {@code PARALLEL} or {@code NSU}). */
+    public record CaptureProvider(UUID firmId, String providerKey, String mode, boolean enabled, LocalDate validFrom,
+                                  LocalDate parallelUntil, String effectiveMode) {
+    }
+
+    /** The SIEG channel's NSU on the panel: {@code lagNsu} = provider's last NSU - cursor (of the firm). */
+    public record PanelNsu(Long lagNsu, java.time.OffsetDateTime lastSuccessAt, Gap gap, Parallel parallel) {
+    }
+
+    public record Gap(Long from, Long to) {
+    }
+
+    public record Parallel(long onlyPeriod, long onlyNsu, Integer providerCount, long nsuDelivered) {
+    }
+}
