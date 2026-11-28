@@ -151,6 +151,17 @@ public interface GoodsInvoiceRepository extends AbstractJpaRepository<GoodsInvoi
                                      @Param("issueDateFrom") LocalDateTime issueDateFrom,
                                      @Param("issueDateTo") LocalDateTime issueDateTo);
 
+    /**
+     * NSU-RN-37: the months with an outbound, non-canceled NFC-e of each company in [from, to). Row: company id, year,
+     * month. One query for the assessment screen (uses {@code idx_fd_company_type_direction_issue}).
+     */
+    @Query("select d.company.id, year(d.issueDate), month(d.issueDate) from Nfce d where d.company.id in :companyIds"
+            + " and d.deleted = false and d.direction = " + OUTBOUND + " and d.status <> " + CANCELED
+            + " and d.issueDate >= :from and d.issueDate < :to"
+            + " group by d.company.id, year(d.issueDate), month(d.issueDate)")
+    List<Object[]> nfceMonthsByCompany(@Param("companyIds") Collection<UUID> companyIds,
+                                       @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     /** Outbound (non-canceled) notes per company in [from, to). Row: company id, count. */
     @Query("select d.company.id, count(d) from GoodsInvoice d where d.company.id in :companyIds and d.deleted = false"
             + " and d.direction = " + OUTBOUND + " and d.status <> " + CANCELED
