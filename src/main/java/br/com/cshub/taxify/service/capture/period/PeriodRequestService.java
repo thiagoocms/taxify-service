@@ -29,7 +29,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -41,6 +40,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.util.HashSet;
 
 /**
  * The period-mode queue (NSU-RN-26, 28): manual periods ("puxar outubro da E1"), the first load of a company created
@@ -72,7 +73,7 @@ public class PeriodRequestService {
     private CompanyValidation companyValidation;
     private CurrentUserService currentUserService;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     void setRequestContext(CompanyValidation companyValidation, CurrentUserService currentUserService) {
         this.companyValidation = companyValidation;
         this.currentUserService = currentUserService;
@@ -122,7 +123,7 @@ public class PeriodRequestService {
         if (nsuOnSince == null || created.isEmpty()) {
             return 0;
         }
-        Set<UUID> done = new java.util.HashSet<>(taskRepository.findCompanyIdsWithOrigin(firmId, RecoveryTaskOrigin.NEW_COMPANY));
+        Set<UUID> done = new HashSet<>(taskRepository.findCompanyIdsWithOrigin(firmId, RecoveryTaskOrigin.NEW_COMPANY));
         int added = 0;
         for (Map.Entry<UUID, LocalDate> company : created.entrySet()) {
             LocalDate createdOn = company.getValue();

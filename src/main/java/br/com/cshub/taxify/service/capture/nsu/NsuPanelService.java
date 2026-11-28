@@ -137,8 +137,9 @@ public class NsuPanelService {
         }
         result.sort(order.thenComparing(row -> row.companyId().toString()).thenComparing(NsuDTOs.ComparisonRow::documentType)
                 .thenComparing(NsuDTOs.ComparisonRow::side));
-        int from = Math.min(result.size(), page * size);
-        int to = Math.min(result.size(), from + size);
+        // long: page * size of a large page number never overflows into a negative index
+        int from = (int) Math.min(result.size(), (long) page * size);
+        int to = (int) Math.min(result.size(), (long) from + size);
         return new PageImpl<>(result.subList(from, to), PageRequest.of(page, size), result.size());
     }
 

@@ -2,7 +2,6 @@ package br.com.cshub.taxify.rest;
 
 import br.com.cshub.taxify.dto.capture.PeriodRequestQueuedDTO;
 import br.com.cshub.taxify.service.capture.period.PeriodRequestService;
-
 import br.com.cshub.taxify.security.ReadOnlyOperation;
 import br.com.cshub.taxify.constants.AppConstants;
 import br.com.cshub.taxify.dto.fiscalxml.ServiceInvoiceDTOs;
@@ -20,12 +19,14 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.util.LinkedHashMap;
+import org.springframework.http.HttpStatus;
 
 /** Service invoices (NFS-e) of a company: list, totals, one note, its XML and a SIEG fetch for a period. */
 @RequiresPermission(Permission.INVOICES_VIEW)
@@ -44,7 +45,7 @@ public class ServiceInvoiceResource {
     /** The period queue (NSU-RN-28); null = the background fetch of before. */
     private PeriodRequestService periodRequests;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     public void setPeriodRequests(PeriodRequestService periodRequests) {
         this.periodRequests = periodRequests;
     }
@@ -94,13 +95,13 @@ public class ServiceInvoiceResource {
             // NSU-RN-28: the months go to the period queue (202), with the old "iniciado" kept for one release
             PeriodRequestQueuedDTO queued = periodRequests.requestManual(companyId, inicio, fim, null,
                     PeriodRequestService.DocumentType.NFSE);
-            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            Map<String, Object> body = new LinkedHashMap<>();
             body.put("requestId", queued.requestId());
             body.put("tasks", queued.tasks());
             body.put("position", queued.position());
             body.put("estimatedAt", queued.estimatedAt());
             body.put("iniciado", true);
-            return ResponseEntity.status(org.springframework.http.HttpStatus.ACCEPTED).body(body);
+            return ResponseEntity.status(HttpStatus.ACCEPTED).body(body);
         }
         UUID id = companyValidation.checkExist(UUID.fromString(companyId.strip())).getId();
         if (!fetching.add(id)) {

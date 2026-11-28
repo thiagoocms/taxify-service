@@ -1,7 +1,6 @@
 package br.com.cshub.taxify.service.capture;
 
 import br.com.cshub.taxify.service.capture.nsu.NsuSyncNowService;
-
 import br.com.cshub.taxify.common.CurrentUserService;
 import br.com.cshub.taxify.common.DuplicateKeys;
 import br.com.cshub.taxify.common.MessageService;
@@ -25,7 +24,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -36,6 +34,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * "Sincronizar agora" (CP-RN-15 a CP-RN-20): o pedido põe a empresa no início da fila SIEG - a captura <b>não</b> roda
@@ -151,7 +150,7 @@ public class CapturePriorityService {
     /** "Sincronizar agora" with the NSU (NSU-RN-27); null = as before (tests built without it). */
     private NsuSyncNowService nsuSyncNow;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     public void setNsuSyncNow(NsuSyncNowService nsuSyncNow) {
         this.nsuSyncNow = nsuSyncNow;
     }

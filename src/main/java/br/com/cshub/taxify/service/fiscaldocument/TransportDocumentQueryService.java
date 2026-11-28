@@ -165,9 +165,11 @@ public class TransportDocumentQueryService {
     /** The company's CT-e that carry the note (CT-NSU-44: only the same company), latest first. */
     @Transactional(readOnly = true)
     public List<TransportDocumentDTOs.Summary> ofNote(UUID noteId) {
+        // inexistent and of another firm or company answer the same 404 (never telling the note exists)
         FiscalDocument note = documentRepository.findXmlDocument(noteId)
+                .filter(found -> tenantAccess.isSameFirm(found.getCompany().getAccountingFirm().getId())
+                        && tenantAccess.canAccessCompany(found.getCompany().getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("error.entity.not.found", messageService.getMessage("error.entity.not.found")));
-        tenantAccess.assertCompanyAccess(note.getCompany());
         if (note instanceof Cte || note.getAccessKey() == null) {
             return List.of();
         }

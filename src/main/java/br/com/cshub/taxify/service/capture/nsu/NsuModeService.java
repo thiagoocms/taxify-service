@@ -5,7 +5,6 @@ import br.com.cshub.taxify.enumerated.RetrievalMode;
 import br.com.cshub.taxify.repository.FirmCaptureProviderRepository;
 import br.com.cshub.taxify.repository.FirmCaptureProviderRepository.Row;
 import org.springframework.stereotype.Service;
-
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -15,6 +14,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Map;
+import java.util.HashMap;
 
 /**
  * Which mode the SIEG captures in for each firm (NSU-RN-01, 14, 15): {@code PERIOD} (no NSU row, the row off, or
@@ -88,8 +89,8 @@ public class NsuModeService {
     }
 
     /** The firms (among {@code firmIds}) in each mode other than PERIOD. */
-    public java.util.Map<UUID, Mode> modes(Collection<UUID> firmIds) {
-        java.util.Map<UUID, Mode> modes = new java.util.HashMap<>();
+    public Map<UUID, Mode> modes(Collection<UUID> firmIds) {
+        Map<UUID, Mode> modes = new HashMap<>();
         for (Row row : activeFirms()) {
             if (firmIds.contains(row.firmId())) {
                 modes.put(row.firmId(), modeOf(row));

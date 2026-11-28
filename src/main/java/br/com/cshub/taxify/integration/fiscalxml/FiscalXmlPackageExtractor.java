@@ -3,7 +3,6 @@ package br.com.cshub.taxify.integration.fiscalxml;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
-
 import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -14,6 +13,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import java.util.function.BiConsumer;
 
 /**
  * Splits a raw fiscal-XML payload into individual XML byte payloads - a body can be a
@@ -59,7 +59,7 @@ public class FiscalXmlPackageExtractor {
      * Same, with the name of each XML inside the package (the entry of a zip; {@code null} for a payload that is the XML
      * itself) - the upload's {@code rejections} name the file the user sent.
      */
-    public int forEachNamedXml(InputStream input, java.util.function.BiConsumer<String, byte[]> consumer) throws IOException {
+    public int forEachNamedXml(InputStream input, BiConsumer<String, byte[]> consumer) throws IOException {
         BufferedInputStream in = new BufferedInputStream(input);
         in.mark(2);
         byte[] head = in.readNBytes(2);

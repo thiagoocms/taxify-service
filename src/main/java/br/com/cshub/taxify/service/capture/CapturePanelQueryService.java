@@ -4,7 +4,6 @@ import br.com.cshub.taxify.dto.capture.NsuDTOs;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
 import br.com.cshub.taxify.service.capture.nsu.NsuPanelService;
-
 import br.com.cshub.taxify.common.CurrentUserService;
 import br.com.cshub.taxify.common.DocumentNumbers;
 import br.com.cshub.taxify.common.MessageService;
@@ -44,7 +43,6 @@ import br.com.cshub.taxify.validation.CapturePanelValidation.ItemType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-
 import java.text.Collator;
 import java.text.Normalizer;
 import java.time.ZoneOffset;
@@ -70,6 +68,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * O painel da captura de XML (spec 2026-11-27): monta o resumo, a saúde da fila e a página de empresas com um número
@@ -455,7 +454,7 @@ public class CapturePanelQueryService {
     private CaptureStreamRepository nsuStreamRepository;
     private NsuPanelService nsuPanelService;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     public void setNsu(NsuModeService nsuModeService, CaptureStreamRepository nsuStreamRepository, NsuPanelService nsuPanelService) {
         this.nsuModeService = nsuModeService;
         this.nsuStreamRepository = nsuStreamRepository;

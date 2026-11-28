@@ -37,13 +37,15 @@ public interface RecoveryTaskRepository extends AbstractJpaRepository<RecoveryTa
 
     /**
      * O próximo pedaço de uma empresa: pela origem (NSU_GAP, NEW_COMPANY, MANUAL_PERIOD e por fim a recuperação dos
-     * meses bloqueados, NSU-RN-28), depois o mais antigo.
+     * meses bloqueados, NSU-RN-28), depois o mais antigo. A recuperação dos meses bloqueados (origem nula) segue a ordem
+     * de antes: o mês mais antigo primeiro.
      */
     @Query("select t from RecoveryTask t where t.companyId = :companyId and t.status = :status and t.source in :sources"
             + " and t.deleted = false order by case t.origin"
             + " when br.com.cshub.taxify.enumerated.RecoveryTaskOrigin.NSU_GAP then 1"
             + " when br.com.cshub.taxify.enumerated.RecoveryTaskOrigin.NEW_COMPANY then 2"
             + " when br.com.cshub.taxify.enumerated.RecoveryTaskOrigin.MANUAL_PERIOD then 3 else 4 end,"
+            + " case when t.origin is null then t.periodStart else null end asc,"
             + " t.createdDate asc, t.periodStart asc, t.source asc")
     List<RecoveryTask> findNextOfCompany(@Param("companyId") UUID companyId, @Param("status") RecoveryTaskStatus status,
                                          @Param("sources") Collection<RecoveryTaskSource> sources, Pageable page);

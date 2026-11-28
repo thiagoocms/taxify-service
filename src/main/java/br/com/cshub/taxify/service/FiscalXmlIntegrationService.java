@@ -1,14 +1,12 @@
 package br.com.cshub.taxify.service;
 
 import br.com.cshub.taxify.domain.fiscaldocument.Cte;
-import br.com.cshub.taxify.domain.fiscaldocument.FiscalText;
-import br.com.cshub.taxify.domain.fiscaldocument.Nfce;
+import br.com.cshub.taxify.domain.fiscaldocument.DocumentAdmission;
 import br.com.cshub.taxify.enumerated.FiscalXmlKind;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelopeReader;
 import br.com.cshub.taxify.repository.FiscalDocumentReferenceRepository;
 import org.springframework.transaction.annotation.Propagation;
 import java.util.Arrays;
-
 import br.com.cshub.taxify.config.ClockConfig;
 import org.springframework.beans.factory.annotation.Autowired;
 import br.com.cshub.taxify.common.IssuePeriod;
@@ -53,9 +51,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.*;
 import java.util.ArrayList;
@@ -527,7 +525,16 @@ public class FiscalXmlIntegrationService {
      * pile up in the heap. The answer carries the counts and keys, not the XMLs themselves.
      */
     @Transactional
-    public XmlDownloadResultDTO importManual(String companyId, java.io.InputStream upload) {
+    public XmlDownloadResultDTO importManual(String companyId, InputStream upload) {
+        return importManual(companyId, upload, null);
+    }
+
+    /**
+     * @param fileName the name of the file the user sent (the multipart's): an XML sent on its own has no name inside a
+     *                 package, so its {@code rejections[].fileName} is this one
+     */
+    @Transactional
+    public XmlDownloadResultDTO importManual(String companyId, InputStream upload, String fileName) {
         Company company = findCompanyWithCnpj(companyId);
         UUID id = company.getId();
         List<byte[]> batch = new ArrayList<>();
@@ -537,7 +544,7 @@ public class FiscalXmlIntegrationService {
         try {
             found = packageExtractor.forEachNamedXml(upload, (name, xml) -> {
                 batch.add(xml);
-                names.add(name);
+                names.add(name == null ? fileName : name);
                 if (batch.size() >= UPLOAD_BATCH) {
                     total[0] = plus(total[0], persistAll(companyForBatch(id), batch, names, DocumentSourceKey.UPLOAD,
                             RetrievalMode.NONE, false));
@@ -733,26 +740,18 @@ public class FiscalXmlIntegrationService {
         );
     }
 
-    /**
-     * Why a file is refused before anything is stored (null = it is not): a CT-e of another model (CT-e OS, 67) is
-     * {@code UNSUPPORTED_TYPE}; a CT-e in which the company is in no group is {@code COMPANY_NOT_IN_DOCUMENT} (CX-RN-31);
-     * an NFC-e without a 44-digit key is {@code MISSING_ACCESS_KEY} (the unique key cannot protect it, NSU-RN-30 e).
-     */
+    /** Why the file is refused before anything is stored ({@link DocumentAdmission}); null = it is not. */
     private String refusal(Company company, FiscalXmlMetadata metadata, byte[] xmlBytes) {
+        Optional<DocumentAdmission.Refusal> refusal;
         if (FiscalXmlMetadata.CTE.equals(metadata.documentType())) {
-            if (envelopeReader.read(xmlBytes).kind() == FiscalXmlKind.UNSUPPORTED) {
-                return REJECTED_UNSUPPORTED;
-            }
             String own = company.getDocument() == null ? null : DocumentNumbers.onlyDigits(company.getDocument().getNumber());
-            boolean participates = own != null && !own.isEmpty() && cteGroups(metadata).contains(own);
-            return participates ? null : REJECTED_NOT_IN_DOCUMENT;
+            refusal = DocumentAdmission.ofCte(envelopeReader.read(xmlBytes).kind() != FiscalXmlKind.UNSUPPORTED, own,
+                    cteGroups(metadata));
+        } else {
+            refusal = DocumentAdmission.ofGoodsInvoice(metadata.identificacao() == null ? null : metadata.identificacao().modelo(),
+                    metadata.accessKey());
         }
-        boolean nfce = metadata.identificacao() != null
-                && Nfce.MODEL.equals(FiscalText.trimSpaces(metadata.identificacao().modelo()));
-        if (nfce && (metadata.accessKey() == null || metadata.accessKey().length() != 44)) {
-            return REJECTED_MISSING_KEY;
-        }
-        return null;
+        return refusal.map(Enum::name).orElse(null);
     }
 
     private static Set<String> cteGroups(FiscalXmlMetadata metadata) {
@@ -793,9 +792,6 @@ public class FiscalXmlIntegrationService {
         }
     }
 
-    static final String REJECTED_NOT_IN_DOCUMENT = "COMPANY_NOT_IN_DOCUMENT";
-    static final String REJECTED_UNSUPPORTED = "UNSUPPORTED_TYPE";
-    static final String REJECTED_MISSING_KEY = "MISSING_ACCESS_KEY";
 
     /** NSU-RN-31 and 33: references of the CT-e and the CT-e model check (null in tests built without them). */
     private FiscalDocumentReferenceRepository referenceRepository;

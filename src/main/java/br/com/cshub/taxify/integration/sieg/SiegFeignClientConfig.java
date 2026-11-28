@@ -1,6 +1,8 @@
 package br.com.cshub.taxify.integration.sieg;
 
+import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.enumerated.CaptureLane;
+import br.com.cshub.taxify.exception.SiegIntegrationException;
 import br.com.cshub.taxify.service.capture.ProviderRateLimiter;
 import br.com.cshub.taxify.service.capture.period.PeriodQueueProperties;
 import feign.RequestInterceptor;
@@ -13,7 +15,7 @@ import org.springframework.http.HttpHeaders;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.Collection;
 import java.util.HexFormat;
 
@@ -40,12 +42,13 @@ public class SiegFeignClientConfig {
     @Bean
     public RequestInterceptor siegRequestInterceptor(SiegTokenService tokenService, SiegRateLimiter rateLimiter,
                                                      SiegRequestMeter requestMeter, PeriodQueueProperties periodProperties,
-                                                     ProviderRateLimiter providerRateLimiter) {
+                                                     ProviderRateLimiter providerRateLimiter, Clock clock,
+                                                     MessageService messageService) {
         return template -> {
             String path = template.path();
             boolean count = path != null && path.contains(COUNT_PATH);
             if (periodProperties.isCredentialLimiter()) {
-                acquireCredentialSlot(template, count, periodProperties, providerRateLimiter);
+                acquireCredentialSlot(template, count, periodProperties, providerRateLimiter, clock, messageService);
             } else {
                 rateLimiter.acquire();
             }
@@ -61,14 +64,17 @@ public class SiegFeignClientConfig {
         };
     }
 
+    /** A slot of the credential's lane, waiting at most {@link #MAX_WAIT_SECONDS}; longer = the call is refused (429). */
     private static void acquireCredentialSlot(RequestTemplate template, boolean count, PeriodQueueProperties properties,
-                                              ProviderRateLimiter limiter) {
+                                              ProviderRateLimiter limiter, Clock clock, MessageService messageService) {
         Collection<String> keys = template.headers().get(API_KEY_HEADER);
         String apiKey = keys == null || keys.isEmpty() ? "" : keys.iterator().next();
         CaptureLane lane = count ? CaptureLane.PERIOD_COUNT : CaptureLane.PERIOD_DOWNLOAD;
         int limit = count ? properties.getCountPerMinute() : properties.getDownloadPerMinute();
-        if (!limiter.acquire("SIEG", lane, scopeOf(apiKey), limit, Instant.now().plusSeconds(MAX_WAIT_SECONDS))) {
+        if (!limiter.acquire("SIEG", lane, scopeOf(apiKey), limit, clock.instant().plusSeconds(MAX_WAIT_SECONDS))) {
             log.warn("capture.period.rate.wait.exceeded lane={}", lane);
+            throw new SiegIntegrationException("error.sieg.integration.failed",
+                    messageService.getMessage("error.sieg.integration.failed"), 429);
         }
     }
 

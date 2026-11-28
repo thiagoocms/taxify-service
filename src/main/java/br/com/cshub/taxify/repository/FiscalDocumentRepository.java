@@ -13,11 +13,11 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Collection;
 
 /**
  * Every fiscal document, any type ({@code from FiscalDocument}, FD-RN-04). The "XML documents" queries are the ones of the
@@ -54,8 +54,8 @@ public interface FiscalDocumentRepository extends AbstractJpaRepository<FiscalDo
      */
     @Query("select d.company.id, d.accessKey from FiscalDocument d where d.company.id in :companyIds"
             + " and d.accessKey in :keys and d.deleted = false")
-    List<Object[]> findHolders(@Param("companyIds") java.util.Collection<UUID> companyIds,
-                               @Param("keys") java.util.Collection<String> keys);
+    List<Object[]> findHolders(@Param("companyIds") Collection<UUID> companyIds,
+                               @Param("keys") Collection<String> keys);
 
     /** An NF-e, NFC-e or CT-e by id, not deleted - an NFS-e id is "not found" here (FD-RN-17). */
     @Query("select d from FiscalDocument d where d.id = :id and d.deleted = false and type(d) in (Nfe, Nfce, Cte)")
