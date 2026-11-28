@@ -18,7 +18,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -48,7 +47,8 @@ import java.nio.file.Path;
 import java.nio.file.Files;
 import java.util.stream.Stream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
+import java.io.UncheckedIOException;
+import br.com.cshub.taxify.support.IntegrationTest;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
 import static br.com.cshub.taxify.support.NsuXmls.E2;
@@ -61,8 +61,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * The NSU stream against the local MySQL with a fake SIEG (Q-NSU-1 in part): CT-NSU-01 to 06, 12, 13, 15, 16 and
  * 35, CA-NSU-06, 07, 14, 18 and 31. Fictitious data only; never the real SIEG.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
+@IntegrationTest
 @SpringBootTest(properties = {
         "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
         "fiscal-xml.sync.storage-path=target/nsu-it-xml",

@@ -10,11 +10,9 @@ import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -31,7 +29,9 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.StreamSupport;
+import java.util.stream.StreamSupport;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
+import org.springframework.test.context.TestPropertySource;
 
 import static br.com.cshub.taxify.rest.ReformItSupport.BASE;
 import static br.com.cshub.taxify.rest.ReformItSupport.status;
@@ -46,19 +46,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * answer (CT-CA-26), the number of queries (CT-CA-27), nothing written (CT-CA-29), the flag off (CA-CA-01) and the log
  * (CA-CA-10). Fictitious firms and users; the years 2027 and 2029 are removed before and after each test.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        "taxify.reform.ibs-cbs-simulation.enabled=true",
-        "taxify.capture-priority.purge-enabled=false",
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false", "taxify.saas.access-enabled=false",
-        "taxify.pendency-alerts.enabled=false", "taxify.password.reset-purge-enabled=false",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false",
-        "pendencies.enabled=false", "acessorias.sync-enabled=false", "billing.sync-enabled=false",
-        "efisco.sync.enabled=false", "efisco.certidao.enabled=false", "taxify.reform.stock-survey.enabled=false"
-})
-@AutoConfigureMockMvc
+@TaxifySpringBootTest
+@TestPropertySource(properties = {"taxify.reform.ibs-cbs-simulation.enabled=true", "taxify.reform.stock-survey.enabled=false"})
 class IbsCbsSimulationIntegrationTest {
 
     private static final String SIMULATIONS = BASE + "/reform/ibs-cbs-simulations";

@@ -14,7 +14,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
@@ -28,7 +27,9 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
+import java.util.UUID;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
+import org.springframework.test.context.TestPropertySource;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
 import static br.com.cshub.taxify.support.NsuXmls.E2;
@@ -43,16 +44,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * company, the screens and the two routines (CT-NSU-31, 37 to 44; CA-NSU-37, 38). Against the local MySQL, fictitious
  * data only.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
-        "fiscal-xml.sync.storage-path=target/cte-it-xml",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false", "taxify.cte.reparse-enabled=false"
-})
+@TaxifySpringBootTest
+@TestPropertySource(properties = {"fiscal-xml.sync.storage-path=target/cte-it-xml", "taxify.cte.reparse-enabled=false"})
 class CteTransportIntegrationTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 27, 10, 0);

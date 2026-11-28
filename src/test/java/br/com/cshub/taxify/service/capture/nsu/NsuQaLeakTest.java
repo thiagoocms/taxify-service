@@ -20,7 +20,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,7 +42,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
+import java.util.stream.Stream;
+import br.com.cshub.taxify.support.IntegrationTest;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
 import static br.com.cshub.taxify.support.NsuXmls.E2;
@@ -57,8 +57,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * CNPJ, an access key, a name, a value, the API key or a piece of the XML. The {@code @AfterEach} reads every logback
  * event of the run and fails when one carries sensitive data. Fictitious data only; local MySQL only.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
+@IntegrationTest
 @SpringBootTest(properties = {
         "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
         "fiscal-xml.sync.storage-path=target/nsu-qa-leak-xml",
