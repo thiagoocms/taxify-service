@@ -644,3 +644,44 @@ CNPJ fictício 11.444.777/0001-61. Nos casos de CT-e (CT-NSU-37 a 44), E2 é a t
 | ~~P-NSU-13 (nova, 2026-11-28)~~ | **Fechada pelo Tony em 2026-11-28** (tabela "Fechadas pelo Tony em 2026-11-28") | — | — |
 | ~~P-NSU-14 (nova, 2026-11-28)~~ | **Fechada pelo Tony em 2026-11-28** (tabela "Fechadas pelo Tony em 2026-11-28") | — | — |
 | ~~P-NSU-15 (nova, 2026-11-28)~~ | **Fechada pelo Tony em 2026-11-28** (tabela "Fechadas pelo Tony em 2026-11-28") | — | — |
+
+## 16. Implementação do backend (2026-11-28, branch `feature/sieg-nsu`)
+
+Tudo nasce desligado: `TAXIFY_SIEG_NSU_ENABLED=false`, `TAXIFY_CAPTURE_PERIOD_QUEUE_ENABLED=false`,
+`TAXIFY_SIEG_PERIOD_CREDENTIAL_LIMITER_ENABLED=false`, `TAXIFY_TERMS_REACCEPT_ENABLED=false`. Migrations V90 a V90_5
+(tabelas novas e colunas nulas em `recovery_tasks`).
+
+**Fase P:** não existia no código. Entrou só o mínimo que o NSU exige: `capture_stream` (escopo `FIRM`),
+`provider_rate_slots` (faixas `NSU_BATCH`, `NSU_SINGLE`, `NSU_RANGE` e, com a variável, `PERIOD_DOWNLOAD`/`PERIOD_COUNT`),
+`firm_capture_providers` (uma linha SIEG por escritório, modo `NSU`/`PERIOD`, `parallel_until`) e a interface
+`CursorCaptureProvider` no núcleo, implementada por `integration/sieg/SiegNsuProvider`. O modo por período, o
+`SiegRateLimiter` e os agendadores atuais não foram reescritos.
+
+**Desvios em relação ao texto acima:**
+- `parallel_until` fica só em `firm_capture_providers` (não em `capture_stream`).
+- `recovery_tasks`: o lado e o tipo continuam codificados na `source` (`SIEG_NFE_RECEIVED`, `SIEG_NFE_ISSUED`,
+  `SIEG_NFSE`), que já está na chave única; entraram `origin`, `provider_key` e `requested_by`. As consultas da
+  recuperação dos meses bloqueados só olham as linhas de origem nula ou `BLOCKED_RECOVERY`.
+- `POST /integrations/xmls/sincronizar` e `/notas-servico/sincronizar` só enfileiram com
+  `TAXIFY_CAPTURE_PERIOD_QUEUE_ENABLED=true` (o front atual continua com a resposta síncrona até o F-NSU-03).
+  `requestId` = id da primeira tarefa; em `period-requests`, `persistedNew` é sempre nulo, `RUNNING` nunca aparece e
+  `FAILED` = tarefa desistida (`failureCode = GAVE_UP`).
+- "Sincronizar agora" resolvido pelo NSU (200) não abre pedido e por isso não passa pelo cooldown nem pelos tetos;
+  `position` passou a aceitar nulo.
+- Lote incompleto (NSU-RN-07a): os NSUs do lote são pedidos um a um e o que vem das chamadas unitárias é gravado.
+- Distribuição: só empresas ativas do escritório com `SIEG_INTEGRATION` no plano vigente; o resto conta `unmatched`.
+  NFS-e por prestador e tomador (o intermediário não é lido pelo parser atual). Evento: autor, emitente da chave e
+  empresas que já têm a chave.
+- Empresa nova (NSU-RN-13): detectada no tick do NSU pelas empresas criadas a partir do dia em que o NSU foi ligado
+  (cobre tela, Acessórias e cadastro).
+- Comparação do paralelo: `documentType` `NFE` ou `NFCE`; `providerCount` só para NF-e (as contagens do SIEG são de
+  NF-e). O painel ganhou `mode` e `nsu` no canal SIEG; `nsu.parallel` só no detalhe.
+- Painel da plataforma: além dos campos da seção 6, `discardedTooOld` e `parseErrors`.
+- NSU-RN-37: o alerta `RBT12_MISSING_NFCE` só no Simples Nacional (como o `RBT12_PROPORTIONAL`) e conta os meses a
+  partir do início da atividade; nível `WARNING`.
+- Upload: CT-e em que a empresa não participa passa a ser recusado (`COMPANY_NOT_IN_DOCUMENT`) em vez de gravado como
+  `THIRD_PARTY`; a mesma recusa vale para as capturas.
+- Correção encontrada: o parser lia o `infDoc/infNFe` de um CT-e como se fosse uma NF-e (CT-e com NF-e transportada
+  era recusado pela I-07). Agora o CT-e é reconhecido primeiro.
+- Fora desta entrega: `documentTypes` na lista e nos totais de notas e `fiscalDocumentType` no resumo (outra pessoa
+  mexe na mesma consulta).
