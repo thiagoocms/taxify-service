@@ -5,6 +5,7 @@ import br.com.cshub.taxify.exception.UnauthorizedException;
 import br.com.cshub.taxify.repository.UserRepository;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -29,6 +30,7 @@ public class CurrentUserService {
 
     private static final String REQUEST_KEY = CurrentUserService.class.getName() + ".user";
     private static final String SESSION_EXPIRED = "error.auth.session.expired";
+    private static final String USER_ID_CLAIM = "userId";
 
     /**
      * The user is read once per HTTP request (the lists check access company by company - each call
@@ -48,6 +50,18 @@ public class CurrentUserService {
         Optional<User> user = loadCurrentUser();
         request.setAttribute(REQUEST_KEY, new CachedUser(login, user), RequestAttributes.SCOPE_REQUEST);
         return user;
+    }
+
+    /**
+     * The logged-in user's id from the token's {@code userId} claim, without any query - for the logs of a request that
+     * does not need the user otherwise (e.g. the IBS/CBS calculator, CA-RN-11). Empty without a JWT.
+     */
+    public Optional<String> currentUserIdClaim() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof Jwt jwt) {
+            return Optional.ofNullable(jwt.getClaimAsString(USER_ID_CLAIM));
+        }
+        return Optional.empty();
     }
 
     private record CachedUser(String login, Optional<?> user) {

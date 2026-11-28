@@ -272,6 +272,10 @@ taxify:
       # Rodada do dia sem fim registrado há mais que isso: outra instância pode assumir.
       stale-minutes: ${TAXIFY_STOCK_SURVEY_STALE_MINUTES:120}
       batch-size: ${TAXIFY_STOCK_SURVEY_BATCH_SIZE:50}
+    # Calculadora de IBS/CBS (spec 2026-11-28). Nasce desligada: com false POST /reform/ibs-cbs-simulations responde 404
+    # e o menu esconde o item. Ligar na EC2 só depois do paralelo V-CA-1, com aprovação do Tony. Não grava nada.
+    ibs-cbs-simulation:
+      enabled: ${TAXIFY_IBSCBS_SIMULATION_ENABLED:false}
 
 # Timeouts of the Feign clients. OpenFeign 4+ reads only "spring.cloud.openfeign.client.config" - under the old
 # "feign.client.config" prefix these were ignored and every client ran on the defaults (10s connect, 60s read),
