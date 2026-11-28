@@ -6,6 +6,7 @@ import br.com.cshub.taxify.service.firmaccess.FirmAccessScheduler;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
 import br.com.cshub.taxify.service.firmaccess.PlanLimitService;
 import br.com.cshub.taxify.service.firmaccess.UnverifiedSignupPurge;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
@@ -15,18 +16,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -65,24 +64,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * {@code @AfterEach} apaga tudo o que o teste criou e antes disso confere que nenhuma linha de log (INFO ou acima)
  * carrega e-mail, CPF, CNPJ, IP, login ou token dos cadastros do teste (CT1-40).
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        // the daily purge and trial notices never run on their own against the shared test database
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
-        "taxify.saas.signup-enabled=true",
-        "taxify.saas.terms-version=QA-2026-11",
+@TaxifySpringBootTest
+@TestPropertySource(properties = {
+        "taxify.saas.signup-enabled=true", "taxify.saas.terms-version=QA-2026-11",
         "taxify.saas.terms-url=https://exemplo.test/termos",
         "taxify.saas.privacy-url=https://exemplo.test/privacidade",
         "taxify.saas.dpa-url=https://exemplo.test/operador",
         "taxify.platform.admin-logins=qa.csadmin.a,qa.csadmin.b",
         "taxify.platform.firm-id=" + FirmAccessQaIntegrationTest.PLATFORM_FIRM,
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false"
+        // the test runs the access expiry scheduler itself (its cron is daily, 00:10)
+        "taxify.saas.access-enabled=true"
 })
-@AutoConfigureMockMvc
 class FirmAccessQaIntegrationTest {
 
     static final String PLATFORM_FIRM = "00000000-0000-0000-0000-00000000cf02";

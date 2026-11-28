@@ -1,12 +1,11 @@
 package br.com.cshub.taxify.repository;
 
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -35,15 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * document in the same source) at the same time. With a plain INSERT the second one fails on the unique key and takes
  * its page down; the upserts make both commit, one row each. Against the local MySQL only; fictitious data.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false"
-})
+@TaxifySpringBootTest
 class CaptureUpsertConcurrencyIntegrationTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 28, 9, 0);

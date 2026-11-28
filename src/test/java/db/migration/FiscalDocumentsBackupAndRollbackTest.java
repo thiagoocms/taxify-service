@@ -1,5 +1,6 @@
 package db.migration;
 
+import br.com.cshub.taxify.support.IntegrationTest;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>Needs the disposable container of {@code scripts/test/test-mysql.sh} ({@code FD_MYSQL_CONTAINER}, e.g.
  * {@code taxify-test-fdmig}) for {@code mysqldump}/{@code mysql}, and a POSIX bash ({@code FD_BASH}, e.g. Git Bash).
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1")
+@IntegrationTest
 @EnabledIfEnvironmentVariable(named = "FD_MYSQL_CONTAINER", matches = "taxify-test-.+")
 class FiscalDocumentsBackupAndRollbackTest {
 

@@ -5,13 +5,12 @@ import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocument;
 import br.com.cshub.taxify.repository.FiscalDocumentItemRepository;
 import br.com.cshub.taxify.repository.FiscalDocumentRepository;
 import br.com.cshub.taxify.repository.FiscalDocumentSearchFilter;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,15 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the note by 1556 - the same value in both, whatever the rule says now; 1949 and the issued 1102 find nothing. The two
  * queries of the screen (the CFOPs of the page and the search) against the local MySQL; fictitious data.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false"
-})
+@TaxifySpringBootTest
 class FiscalXmlEffectiveCfopIntegrationTest {
 
     private static final LocalDateTime ISSUED = LocalDateTime.of(2026, 10, 10, 10, 0);

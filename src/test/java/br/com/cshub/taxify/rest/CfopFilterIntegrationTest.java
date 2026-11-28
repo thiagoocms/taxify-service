@@ -1,12 +1,10 @@
 package br.com.cshub.taxify.rest;
 
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -37,18 +35,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * every filter (risk R-01), the spec's numbers checked (CT-01 to CT-27), the 400s with their extra fields, the 404s of
  * the isolation and the Fronteira's {@code cfops}. Fictitious data, removed at the end.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        "taxify.capture-priority.purge-enabled=false",
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
-        "taxify.pendency-alerts.enabled=false", "taxify.password.reset-purge-enabled=false",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false",
-        "pendencies.enabled=false", "acessorias.sync-enabled=false", "billing.sync-enabled=false",
-        "efisco.sync.enabled=false", "efisco.certidao.enabled=false"
-})
-@AutoConfigureMockMvc
+@TaxifySpringBootTest
 class CfopFilterIntegrationTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 11, 28, 9, 0);

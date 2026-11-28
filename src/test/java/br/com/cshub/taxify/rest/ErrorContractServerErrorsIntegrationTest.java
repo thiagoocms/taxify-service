@@ -1,11 +1,9 @@
 package br.com.cshub.taxify.rest;
 
 import br.com.cshub.taxify.service.firmaccess.SignupService;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -24,15 +22,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * Contrato de erro: 503 do cadastro fechado (padrao, pelo servico real, nas duas linguas pelo ?language=) e 500 sem eco
  * do texto interno (um servico espionado lanca excecao com texto de SQL e de caminho interno).
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127[.]0[.]0[.]1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
-        "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
-        "efisco.certidao.enabled=false"
-})
-@AutoConfigureMockMvc
+@TaxifySpringBootTest
 class ErrorContractServerErrorsIntegrationTest {
 
     private static final String SECRET = "jdbc:mysql://segredo-interno:3306/banco select * from users where cpf = 12345678901";

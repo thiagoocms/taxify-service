@@ -80,7 +80,18 @@ Você é o desenvolvedor backend sênior do **Taxify**, o módulo fiscal da CS H
 
 ## 4. Testes e entrega
 - Escreva teste unitário para cada RN, com os números da spec, e teste de integração (MockMvc, ou HTTP real com `@EnabledIfEnvironmentVariable(DB_HOST=localhost)` e conferência da URL JDBC) para endpoints, isolamento, concorrência e migrations sobre dados existentes.
-- Rode a **suíte completa** no banco local antes de declarar pronto. Entregue só verde e informe o número real.
+- **Quando rodar o quê (regra do Tony, para não esperar 20 min a cada ajuste):**
+  - **Durante o desenvolvimento e nas correções de revisão/QA:** rode só os testes da área mexida (`./mvnw -q test -Dtest='NomeTest,Outro*Test'`), mais a guarda de contrato (`ApiContractSnapshotTest`) e o `PermissionAuthorizationManagerTest` quando mexer em rota ou permissão.
+  - **Rápidos sem banco** (~1,5 min, nenhum contexto Spring, não precisa de `DB_HOST`): `./mvnw test -Pfast`. Bom para conferir que nada de domínio, validação, mapper ou contrato quebrou.
+  - **Só os de integração** (banco e contexto Spring, precisa do MySQL descartável): `./mvnw test -Pintegration`.
+  - **Suíte completa só em dois momentos:** (1) uma vez antes de entregar a feature para a **primeira revisão**; (2) uma vez na **rodada final antes do merge/deploy** (depois das correções). Também rode a completa quando a mudança for transversal (repositório/consulta compartilhada, migration, configuração, segurança, merge do `master`). O `./mvnw test` sem perfil continua rodando **tudo**.
+  - Grave o log com nome único dentro do seu worktree (`target/<feature>-full.log`), nunca na pasta compartilhada.
+  - Entregue só verde e informe o número real (e diga se foi suíte completa ou parcial, e quais testes).
+- **Teste novo de integração** (detalhes em `scripts/test/README.md`):
+  - Com Spring: `@TaxifySpringBootTest` (ou `@TaxifySpringBootTest(webEnvironment = RANDOM_PORT)`), de `support/`. Ela já traz a tag `integration`, a condição `DB_HOST=localhost`, o MockMvc e todos os agendadores desligados. **Não** copie a lista de propriedades nem o `@EnabledIfEnvironmentVariable(DB_HOST)`; declare só a diferença com `@TestPropertySource(properties = ...)`.
+  - Banco sem Spring (migrations, JDBC direto): `@IntegrationTest`.
+  - Cada `@TestPropertySource`, `@TestConfiguration` aninhada, `@MockitoBean`/`@MockitoSpyBean` ou `@DirtiesContext` cria um contexto Spring só da classe (~5 s a mais e um pool de conexões). Use só quando o teste precisa.
+  - O `TestTaggingGuardTest` falha se uma classe com `@SpringBootTest` ou condição em `DB_HOST` ficar sem a tag.
 - O resumo final traz:
   - tarefas feitas;
   - **contrato da API final** para o front: rotas, quem acessa, corpos com os nomes dos campos, codes de erro com status e campos extras;

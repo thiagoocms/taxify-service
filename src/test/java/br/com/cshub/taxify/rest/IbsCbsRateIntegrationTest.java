@@ -3,23 +3,22 @@ package br.com.cshub.taxify.rest;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
 import br.com.cshub.taxify.service.fiscalcheck.FiscalCheckContext;
 import br.com.cshub.taxify.service.fiscalcheck.FiscalCheckEngine;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -47,20 +46,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * access rules and the conferência's context (only LAW). The 2027 rates are fictitious test numbers. The years
  * 2027-2040 are removed before and after each test; 2026 is never changed.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
-@SpringBootTest(properties = {
+@TaxifySpringBootTest
+@TestPropertySource(properties = {
         "taxify.platform.admin-logins=it.al.csadmin",
         "taxify.platform.firm-id=" + IbsCbsRateIntegrationTest.PLATFORM_FIRM,
-        "taxify.capture-priority.purge-enabled=false",
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false", "taxify.saas.access-enabled=false",
-        "taxify.pendency-alerts.enabled=false", "taxify.password.reset-purge-enabled=false",
-        "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false",
-        "pendencies.enabled=false", "acessorias.sync-enabled=false", "billing.sync-enabled=false",
-        "efisco.sync.enabled=false", "efisco.certidao.enabled=false", "taxify.reform.stock-survey.enabled=false"
+        "taxify.reform.stock-survey.enabled=false"
 })
-@AutoConfigureMockMvc
 class IbsCbsRateIntegrationTest {
 
     static final String PLATFORM_FIRM = "00000000-0000-0000-0000-0000000a1a01";

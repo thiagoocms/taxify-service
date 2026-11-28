@@ -1,5 +1,6 @@
 package db.migration;
 
+import br.com.cshub.taxify.support.IntegrationTest;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -8,7 +9,6 @@ import org.flywaydb.core.api.migration.Context;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -34,8 +34,7 @@ import static org.mockito.Mockito.when;
  *
  * <p>Banco descartável próprio (taxify_qa_migr3) do MySQL local, criado e apagado pelo teste; só com DB_HOST=localhost.
  */
-@EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
-        disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
+@IntegrationTest
 class CapturePanelMigrationsOnExistingDataTest {
 
     private static final String SCRATCH = "taxify_qa_migr3";

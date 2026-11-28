@@ -4,17 +4,19 @@ import br.com.cshub.taxify.config.CapturePanelProperties;
 import br.com.cshub.taxify.enumerated.PlanServiceEnum;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlSyncProperties;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
+import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -43,19 +45,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  * a medicao; o teste recusa qualquer outro DB_NAME). Nada de dado real: nomes, CNPJs e e-mails gerados.
  */
 @EnabledIfEnvironmentVariable(named = "QA_PERF", matches = "1", disabledReason = "medicao manual: QA_PERF=1 e DB_NAME=taxify_qa_perf")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+@TaxifySpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@TestPropertySource(properties = {
         "taxify.platform.admin-logins=qa.perf.csadmin",
         "taxify.platform.firm-id=" + CapturePanelQaPerfTest.PLATFORM_FIRM,
-        "taxify.capture-panel.platform-enabled=true",
-        "taxify.capture-priority.purge-enabled=false",
-        "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false", "taxify.saas.access-enabled=false",
-        "taxify.pendency-alerts.enabled=false", "taxify.password.reset-purge-enabled=false",
-        "fiscal-xml.sync.enabled=true", "fiscal-xml.sync.cron=0 0/5 * * * *", "fiscal-xml.sync.batch-size=2",
-        "fiscal-xml.sync.reference-date=2026-11-27",
-        "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "sefaz.dist.ufs=PE", "nfse.adn.enabled=false", "audit.enabled=false",
-        "pendencies.enabled=false", "acessorias.sync-enabled=false", "billing.sync-enabled=false",
-        "efisco.sync.enabled=false", "efisco.certidao.enabled=false"
+        "taxify.capture-panel.platform-enabled=true", "fiscal-xml.sync.enabled=true",
+        "fiscal-xml.sync.cron=0 0/5 * * * *", "fiscal-xml.sync.batch-size=2",
+        "fiscal-xml.sync.reference-date=2026-11-27", "sefaz.dist.ufs=PE"
 })
 class CapturePanelQaPerfTest {
 
