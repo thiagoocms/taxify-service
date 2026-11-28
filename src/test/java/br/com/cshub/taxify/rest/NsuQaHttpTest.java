@@ -56,6 +56,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.io.ByteArrayOutputStream;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
 import static br.com.cshub.taxify.support.NsuXmls.E2;
@@ -74,7 +79,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false", "taxify.saas.access-enabled=false",
         "taxify.pendency-alerts.enabled=false", "taxify.password.reset-purge-enabled=false",
         "taxify.capture-priority.purge-enabled=false",
-        "fiscal-xml.storage-path=target/nsu-http-xml",
+        "fiscal-xml.sync.storage-path=target/nsu-http-xml",
         "fiscal-xml.sync.enabled=true", "fiscal-xml.sync.cron=-", "fiscal-xml.sync.reference-date=2026-11-27",
         "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
         "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
@@ -290,6 +295,82 @@ class NsuQaHttpTest {
         Resp busy = call("POST", "/capture-panel/companies/" + a1 + "/sync-now", carla, null);
         assertThat(busy.body().at("/nsu/status").asText()).as(busy.raw()).isEqualTo("BUSY");
         assertThat(busy.status()).isEqualTo(200);
+    }
+
+    /** CT-NSU-23 with a retailer: the NFC-e the NSU brings never cover an NF-e SIEG counts and did not deliver. */
+    @Test
+    void syncNowOfARetailerCountsOnlyTheNfeAgainstTheNfeCount() throws Exception {
+        modeService.configure(UUID.fromString(firmA), RetrievalMode.NSU, null, "qa");
+        String stream = streamRepository.ensureFirmStream(UUID.fromString(firmA), "SIEG", "NSU", Instant.now()).id();
+        jdbc.update("UPDATE capture_stream SET cursor_value = 0 WHERE id = ?", stream);
+        sieg.first = 1;
+        sieg.last = 3;
+        sieg.documents.put(1L, NsuXmls.nfe(E1, OUTSIDER, ISSUED, 21));
+        sieg.documents.put(2L, NsuXmls.nfe("65", E1, null, ISSUED, 22, "5102", "10.00"));
+        sieg.documents.put(3L, NsuXmls.nfe("65", E1, null, ISSUED, 23, "5102", "10.00"));
+        counts(a1, "ISSUED", 2, NOW.minusMinutes(20));
+        counts(a1, "RECEIVED", 0, NOW.minusMinutes(20));
+
+        Resp answer = call("POST", "/capture-panel/companies/" + a1 + "/sync-now", token("carla.admin"), null);
+
+        assertThat(answer.status()).as(answer.raw()).isEqualTo(202);
+        assertThat(answer.body().get("reason").asText()).isEqualTo("MISSING");
+        for (JsonNode side : answer.body().get("sides")) {
+            if ("ISSUED".equals(side.get("side").asText())) {
+                assertThat(side.get("delivered").asInt()).isEqualTo(1);
+                assertThat(side.get("missing").asInt()).isEqualTo(1);
+            }
+        }
+    }
+
+    /** CT-NSU-32 by HTTP: the same XML uploaded four times at once - one row, no 500, no key in the log. */
+    @Test
+    void simultaneousUploadsOfTheSameKeyStoreItOnceWithoutAnError() throws Exception {
+        byte[] xml = NsuXmls.nfe(E1, OUTSIDER, ISSUED, 31);
+        String key = NsuXmls.key(E1, "2611", "55", 31);
+        String carla = token("carla.admin");
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<Resp>> calls = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                calls.add(pool.submit(() -> {
+                    start.await();
+                    return upload(a1, xml, carla);
+                }));
+            }
+            start.countDown();
+            int stored = 0;
+            int duplicated = 0;
+            for (Future<Resp> call : calls) {
+                Resp r = call.get();
+                assertThat(r.status()).as(r.raw()).isEqualTo(200);
+                stored += r.body().get("totalPersistedNew").asInt();
+                duplicated += r.body().get("totalDuplicatedSkipped").asInt();
+            }
+            assertThat(stored).isEqualTo(1);
+            assertThat(duplicated).isEqualTo(3);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_documents WHERE company_id = ? AND access_key = ?",
+                Integer.class, a1, key)).isEqualTo(1);
+    }
+
+    private Resp upload(String company, byte[] xml, String token) throws Exception {
+        String boundary = "----nsuqa" + UUID.randomUUID();
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"companyId\"\r\n\r\n" + company + "\r\n")
+                .getBytes(StandardCharsets.UTF_8));
+        body.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"nota.xml\"\r\n"
+                + "Content-Type: application/xml\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        body.write(xml);
+        body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/taxify-service/api/v1/integrations/xmls/importar"))
+                .header("Authorization", "Bearer " + token).header("Content-Type", "multipart/form-data; boundary=" + boundary)
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body.toByteArray())).build();
+        HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        return new Resp(response.statusCode(), response.body(), json);
     }
 
     // ------------------------------------------------------------------ CA-NSU-32: one NFC-e, three origins, counted once

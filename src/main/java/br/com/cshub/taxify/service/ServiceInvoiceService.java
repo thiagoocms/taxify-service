@@ -270,7 +270,7 @@ public class ServiceInvoiceService {
             ImportLog.violated(company, NFSE_TYPE, e.getClass().getSimpleName(), origin, position, nfse.accessKey());
             return Stored.INVALID;
         }
-        invoice.setXmlFilePath(fileStorage.store(company.getId(), "NFSE-" + nfse.accessKey(), xml));
+        invoice.setXmlFilePath(fileStorage.storeForTransaction(company.getId(), "NFSE-" + nfse.accessKey(), xml));
         repository.save(invoice);
         return Stored.NEW;
     }

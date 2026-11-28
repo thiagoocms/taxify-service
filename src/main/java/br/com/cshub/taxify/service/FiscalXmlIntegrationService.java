@@ -825,7 +825,7 @@ public class FiscalXmlIntegrationService {
             document.markSeenIn(source, mode, now);
             document.verifyInvariants(InvariantScope.CREATE);
             completeSummary(company, document);
-            document.setXmlFilePath(fileStorage.store(company.getId(), metadata.accessKey(), xmlBytes));
+            document.setXmlFilePath(fileStorage.storeForTransaction(company.getId(), metadata.accessKey(), xmlBytes));
             return Optional.of(document);
         } catch (FiscalDocumentInvariantException e) {
             ImportLog.violated(company, metadata.documentType(), e, source, position, metadata.accessKey());

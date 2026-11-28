@@ -44,6 +44,11 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.nio.file.Path;
+import java.nio.file.Files;
+import java.util.stream.Stream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
 import static br.com.cshub.taxify.support.NsuXmls.E2;
@@ -60,7 +65,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
 @SpringBootTest(properties = {
         "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
-        "fiscal-xml.storage-path=target/nsu-it-xml",
+        "fiscal-xml.sync.storage-path=target/nsu-it-xml",
         "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
         "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
         "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
@@ -434,6 +439,8 @@ class NsuCaptureIntegrationTest {
                 Instant.now(), LocalDateTime.now(clock))).isInstanceOf(NsuLotWriter.CursorConflict.class);
         assertThat(documentsOf(company1)).isZero();
         assertThat(stream().cursor()).isEqualTo(5);
+        // NSU-RN-05: the file of the undone row is gone too (nothing of the client left without its row)
+        assertThat(filesOf(company1)).isZero();
 
         // the right one stores and moves
         lotWriter.store(stream.id(), "instancia-a", 5L, NsuAdvance.after(6, 6, Set.of(6L), null, 0, 5),
@@ -441,6 +448,29 @@ class NsuCaptureIntegrationTest {
                 Instant.now(), LocalDateTime.now(clock));
         assertThat(documentsOf(company1)).isEqualTo(1);
         assertThat(stream().cursor()).isEqualTo(6);
+        assertThat(filesOf(company1)).isEqualTo(1);
+    }
+
+    @Test
+    void aWarningIsClearedByTheNextCycleThatEndsWell() {
+        cursorAt(0);
+        jdbc.update("UPDATE capture_stream SET warning_code = 'RATE_LIMITED' WHERE scope_id = ?", firmId.toString());
+        sieg.documents.put(1L, NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", 1));
+        sieg.last = 1;
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(stream().warningCode()).isNull();
+    }
+
+    private long filesOf(UUID company) {
+        Path dir = Path.of("target/nsu-it-xml", company.toString());
+        if (!Files.isDirectory(dir)) {
+            return 0;
+        }
+        try (Stream<Path> files = Files.list(dir)) {
+            return files.count();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     @Test

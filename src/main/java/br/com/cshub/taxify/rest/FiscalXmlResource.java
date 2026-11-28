@@ -17,6 +17,7 @@ import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlProdutoDTO;
 import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlSummaryDTO;
 import br.com.cshub.taxify.dto.fiscalxml.XmlSearchFilterDTO;
 import br.com.cshub.taxify.dto.sieg.XmlDownloadFilterDTO;
+import br.com.cshub.taxify.common.DuplicateKeys;
 import br.com.cshub.taxify.dto.capture.PeriodRequestQueuedDTO;
 import br.com.cshub.taxify.dto.sieg.XmlDownloadResultDTO;
 import br.com.cshub.taxify.exception.BadRequestException;
@@ -39,6 +40,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 import br.com.cshub.taxify.dto.fiscalxml.ManifestationDTOs;
@@ -202,8 +204,17 @@ public class FiscalXmlResource {
                 return ResponseEntity.ok(service.importManual(companyId, new byte[0]));
             }
             // streamed from the multipart temp file - a big zip never sits whole in memory
-            try (java.io.InputStream upload = file.getInputStream()) {
+            try (InputStream upload = file.getInputStream()) {
                 return ResponseEntity.ok(service.importManual(companyId, upload, file.getOriginalFilename()));
+            } catch (RuntimeException e) {
+                if (!DuplicateKeys.isDuplicateKey(e)) {
+                    throw e;
+                }
+                // CT-NSU-32: the same key stored at the same time by another upload or capture - the package is read
+                // again, and what the other one stored is now "already there" (duplicated), never a 500
+                try (InputStream again = file.getInputStream()) {
+                    return ResponseEntity.ok(service.importManual(companyId, again, file.getOriginalFilename()));
+                }
             }
         } catch (IOException e) {
             throw new BadRequestException();
