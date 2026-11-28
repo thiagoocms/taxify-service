@@ -1,5 +1,10 @@
 package br.com.cshub.taxify.service.capture;
 
+import br.com.cshub.taxify.dto.capture.NsuDTOs;
+import br.com.cshub.taxify.repository.CaptureStreamRepository;
+import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
+import br.com.cshub.taxify.service.capture.nsu.NsuPanelService;
+
 import br.com.cshub.taxify.common.CurrentUserService;
 import br.com.cshub.taxify.common.DocumentNumbers;
 import br.com.cshub.taxify.common.MessageService;
@@ -42,6 +47,7 @@ import org.springframework.stereotype.Service;
 
 import java.text.Collator;
 import java.text.Normalizer;
+import java.time.ZoneOffset;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -439,7 +445,21 @@ public class CapturePanelQueryService {
     // ------------------------------------------------------------------ page extras (step 4)
 
     record PageExtras(Map<UUID, Map<String, LocalDateTime>> invoices, Map<UUID, Map<String, LocalDateTime>> serviceInvoices,
-                      Map<UUID, Set<YearMonth>> recoveries, Map<String, String> userNames) {
+                      Map<UUID, Set<YearMonth>> recoveries, Map<String, String> userNames,
+                      Map<UUID, NsuModeService.Mode> nsuModes, Map<UUID, CaptureStreamRepository.Stream> nsuStreams,
+                      boolean detail) {
+    }
+
+    /** The NSU of the page's firms (one query each, captura SIEG por NSU); empty without the NSU service. */
+    private NsuModeService nsuModeService;
+    private CaptureStreamRepository nsuStreamRepository;
+    private NsuPanelService nsuPanelService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setNsu(NsuModeService nsuModeService, CaptureStreamRepository nsuStreamRepository, NsuPanelService nsuPanelService) {
+        this.nsuModeService = nsuModeService;
+        this.nsuStreamRepository = nsuStreamRepository;
+        this.nsuPanelService = nsuPanelService;
     }
 
     /** @param detail the detail's extras too (last note per source, recovery) - the list only needs the requesters' names */
@@ -471,7 +491,28 @@ public class CapturePanelQueryService {
                 names.put((String) row[0], (String) row[1]);
             }
         }
-        return new PageExtras(invoices, serviceInvoices, recoveries, names);
+        Map<UUID, NsuModeService.Mode> nsuModes = new HashMap<>();
+        Map<UUID, CaptureStreamRepository.Stream> nsuStreams = new HashMap<>();
+        Set<UUID> firms = new HashSet<>();
+        page.forEach(item -> {
+            if (item.row.firmId() != null) {
+                firms.add(item.row.firmId());
+            }
+        });
+        if (nsuModeService != null && !firms.isEmpty()) {
+            try {
+                nsuModes.putAll(nsuModeService.modes(firms));
+                if (!nsuModes.isEmpty()) {
+                    for (CaptureStreamRepository.Stream stream : nsuStreamRepository.findFirmStreams(nsuModes.keySet(), "SIEG", "NSU")) {
+                        nsuStreams.put(UUID.fromString(stream.scopeId()), stream);
+                    }
+                }
+            } catch (RuntimeException e) {
+                // the NSU block is additive: the panel never fails because of it
+                log.warn("capture.panel.nsu.unavailable error={}", e.getClass().getSimpleName());
+            }
+        }
+        return new PageExtras(invoices, serviceInvoices, recoveries, names, nsuModes, nsuStreams, detail);
     }
 
     private static LocalDateTime later(LocalDateTime a, LocalDateTime b) {
@@ -520,10 +561,33 @@ public class CapturePanelQueryService {
         }
         // the platform sees the position only; the firm's ADMIN, the position and the estimate (CP-RN-12)
         OffsetDateTime estimate = scope.platform() ? null : offset(item.estimate);
+        NsuModeService.Mode mode = row.firmId() == null ? null : extras.nsuModes().get(row.firmId());
         return new CaptureCompanyDTO.Sieg(item.siegVerdict.situation().name(), text(item.siegVerdict.reason()),
                 offset(row.lastAttemptAt()), offset(facts.verifiedAt()), item.position, estimate, received, issued,
                 new CaptureCompanyDTO.EventsCheckedOn(row.receivedEventsOn(), row.issuedEventsOn()), row.serviceInvoicesOn(),
-                priority);
+                priority, mode == null ? NsuModeService.Mode.PERIOD.name() : mode.name(), nsuDto(row, mode, extras));
+    }
+
+    /** The NSU block of the SIEG channel: the firm's stream (lag, last success, gap) and, in the detail, the parallel. */
+    private NsuDTOs.PanelNsu nsuDto(CompanyRow row, NsuModeService.Mode mode, PageExtras extras) {
+        if (mode == null || mode == NsuModeService.Mode.PERIOD) {
+            return null;
+        }
+        CaptureStreamRepository.Stream stream = extras.nsuStreams().get(row.firmId());
+        Long lag = stream == null || stream.cursor() == null || stream.providerLast() == null ? null
+                : Math.max(0, stream.providerLast() - stream.cursor());
+        OffsetDateTime lastSuccess = stream == null || stream.lastSuccessAt() == null ? null
+                : stream.lastSuccessAt().atOffset(ZoneOffset.UTC);
+        NsuDTOs.Gap gap = stream == null || stream.gapFrom() == null ? null : new NsuDTOs.Gap(stream.gapFrom(), stream.gapTo());
+        NsuDTOs.Parallel parallel = null;
+        if (extras.detail() && mode == NsuModeService.Mode.PARALLEL && nsuPanelService != null) {
+            try {
+                parallel = nsuPanelService.parallelOf(row.firmId(), row.companyId());
+            } catch (RuntimeException e) {
+                log.warn("capture.panel.nsu.parallel.unavailable company={} error={}", row.companyId(), e.getClass().getSimpleName());
+            }
+        }
+        return new NsuDTOs.PanelNsu(lag, lastSuccess, gap, parallel);
     }
 
     private CaptureCompanyDTO.Side side(int imported, Integer totalSieg, LocalDate from, LocalDate to, LocalDateTime checkedAt,

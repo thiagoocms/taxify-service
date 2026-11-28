@@ -720,7 +720,22 @@
                   "totalSieg" : "Integer"
                 },
                 "lastAttemptAt" : "OffsetDateTime",
+                "mode" : "String",
                 "nextAttemptEstimate" : "OffsetDateTime",
+                "nsu" : {
+                  "gap" : {
+                    "from" : "Long",
+                    "to" : "Long"
+                  },
+                  "lagNsu" : "Long",
+                  "lastSuccessAt" : "OffsetDateTime",
+                  "parallel" : {
+                    "nsuDelivered" : "long",
+                    "onlyNsu" : "long",
+                    "onlyPeriod" : "long",
+                    "providerCount" : "Integer"
+                  }
+                },
                 "priorityRequest" : {
                   "estimatedAt" : "OffsetDateTime",
                   "position" : "int",
@@ -909,7 +924,22 @@
             "totalSieg" : "Integer"
           },
           "lastAttemptAt" : "OffsetDateTime",
+          "mode" : "String",
           "nextAttemptEstimate" : "OffsetDateTime",
+          "nsu" : {
+            "gap" : {
+              "from" : "Long",
+              "to" : "Long"
+            },
+            "lagNsu" : "Long",
+            "lastSuccessAt" : "OffsetDateTime",
+            "parallel" : {
+              "nsuDelivered" : "long",
+              "onlyNsu" : "long",
+              "onlyPeriod" : "long",
+              "providerCount" : "Integer"
+            }
+          },
           "priorityRequest" : {
             "estimatedAt" : "OffsetDateTime",
             "position" : "int",
@@ -2696,7 +2726,22 @@
                   "totalSieg" : "Integer"
                 },
                 "lastAttemptAt" : "OffsetDateTime",
+                "mode" : "String",
                 "nextAttemptEstimate" : "OffsetDateTime",
+                "nsu" : {
+                  "gap" : {
+                    "from" : "Long",
+                    "to" : "Long"
+                  },
+                  "lagNsu" : "Long",
+                  "lastSuccessAt" : "OffsetDateTime",
+                  "parallel" : {
+                    "nsuDelivered" : "long",
+                    "onlyNsu" : "long",
+                    "onlyPeriod" : "long",
+                    "providerCount" : "Integer"
+                  }
+                },
                 "priorityRequest" : {
                   "estimatedAt" : "OffsetDateTime",
                   "position" : "int",
@@ -2885,7 +2930,22 @@
             "totalSieg" : "Integer"
           },
           "lastAttemptAt" : "OffsetDateTime",
+          "mode" : "String",
           "nextAttemptEstimate" : "OffsetDateTime",
+          "nsu" : {
+            "gap" : {
+              "from" : "Long",
+              "to" : "Long"
+            },
+            "lagNsu" : "Long",
+            "lastSuccessAt" : "OffsetDateTime",
+            "parallel" : {
+              "nsuDelivered" : "long",
+              "onlyNsu" : "long",
+              "onlyPeriod" : "long",
+              "providerCount" : "Integer"
+            }
+          },
           "priorityRequest" : {
             "estimatedAt" : "OffsetDateTime",
             "position" : "int",
@@ -4433,8 +4493,31 @@
     },
     "response" : {
       "estimatedAt" : "OffsetDateTime",
-      "position" : "int",
+      "month" : "String",
+      "nsu" : {
+        "cursorFrom" : "Long",
+        "cursorTo" : "Long",
+        "durationMs" : "long",
+        "eventsStored" : "int",
+        "fetched" : "int",
+        "status" : "String",
+        "storedNew" : "int",
+        "upToDate" : "boolean"
+      },
+      "outcome" : "String",
+      "position" : "Integer",
+      "reason" : "String",
       "requestId" : "java.util.UUID",
+      "sides" : {
+        "array" : {
+          "countedAt" : "LocalDateTime",
+          "delivered" : "Integer",
+          "knownGap" : "Integer",
+          "missing" : "Integer",
+          "providerTotal" : "Integer",
+          "side" : "String"
+        }
+      },
       "status" : "String"
     }
   },
@@ -6030,6 +6113,12 @@
       "persistedAccessKeys" : {
         "array" : "String"
       },
+      "rejections" : {
+        "array" : {
+          "fileName" : "String",
+          "reason" : "String"
+        }
+      },
       "totalDuplicatedSkipped" : "int",
       "totalEventsRecorded" : "int",
       "totalItemsFromSieg" : "int",
@@ -6249,189 +6338,7 @@
         "xmlType" : "Integer"
       }
     },
-    "response" : {
-      "persistedAccessKeys" : {
-        "array" : "String"
-      },
-      "totalDuplicatedSkipped" : "int",
-      "totalEventsRecorded" : "int",
-      "totalItemsFromSieg" : "int",
-      "totalParseErrors" : "int",
-      "totalPersistedNew" : "int",
-      "totalXmlsCounted" : "int",
-      "xmls" : {
-        "array" : {
-          "accessKey" : "String",
-          "destinatario" : {
-            "cnpj" : "String",
-            "cpf" : "String",
-            "email" : "String",
-            "endereco" : {
-              "bairro" : "String",
-              "cep" : "String",
-              "codigoMunicipio" : "String",
-              "codigoPais" : "String",
-              "complemento" : "String",
-              "logradouro" : "String",
-              "municipio" : "String",
-              "numero" : "String",
-              "pais" : "String",
-              "telefone" : "String",
-              "uf" : "String"
-            },
-            "idEstrangeiro" : "String",
-            "indicadorIe" : "String",
-            "inscricaoEstadual" : "String",
-            "nome" : "String"
-          },
-          "documentType" : "String",
-          "emitente" : {
-            "cnae" : "String",
-            "cnpj" : "String",
-            "cpf" : "String",
-            "endereco" : {
-              "bairro" : "String",
-              "cep" : "String",
-              "codigoMunicipio" : "String",
-              "codigoPais" : "String",
-              "complemento" : "String",
-              "logradouro" : "String",
-              "municipio" : "String",
-              "numero" : "String",
-              "pais" : "String",
-              "telefone" : "String",
-              "uf" : "String"
-            },
-            "inscricaoEstadual" : "String",
-            "inscricaoEstadualSubstitutoTributario" : "String",
-            "inscricaoMunicipal" : "String",
-            "nome" : "String",
-            "nomeFantasia" : "String",
-            "regimeTributario" : "String"
-          },
-          "identificacao" : {
-            "ambiente" : "String",
-            "codigoMunicipioFatoGerador" : "String",
-            "codigoUf" : "String",
-            "consumidorFinal" : "String",
-            "dataEmissao" : "LocalDateTime",
-            "dataSaidaEntrada" : "LocalDateTime",
-            "destinoOperacao" : "String",
-            "digitoVerificador" : "String",
-            "finalidadeEmissao" : "String",
-            "indicadorPresenca" : "String",
-            "modelo" : "String",
-            "naturezaOperacao" : "String",
-            "numero" : "String",
-            "processoEmissao" : "String",
-            "serie" : "String",
-            "tipoEmissao" : "String",
-            "tipoImpressao" : "String",
-            "tipoOperacao" : "String",
-            "versaoProcessoEmissao" : "String"
-          },
-          "issueDate" : "LocalDateTime",
-          "issuerCnpj" : "String",
-          "produtos" : {
-            "array" : {
-              "cfop" : "String",
-              "cfopEmitido" : "String",
-              "codigo" : "String",
-              "codigoBarras" : "String",
-              "descricao" : "String",
-              "impostos" : {
-                "aliquotaIcms" : "BigDecimal",
-                "baseCalculoIcms" : "BigDecimal",
-                "detalhe" : {
-                  "aliquotaCofins" : "BigDecimal",
-                  "aliquotaCreditoSn" : "BigDecimal",
-                  "aliquotaIcmsSt" : "BigDecimal",
-                  "aliquotaIpi" : "BigDecimal",
-                  "aliquotaPis" : "BigDecimal",
-                  "baseCalculoCofins" : "BigDecimal",
-                  "baseCalculoIcmsSt" : "BigDecimal",
-                  "baseCalculoIpi" : "BigDecimal",
-                  "baseCalculoPis" : "BigDecimal",
-                  "cest" : "String",
-                  "codigoBeneficio" : "String",
-                  "csosn" : "String",
-                  "modalidadeBcIcms" : "String",
-                  "modalidadeBcIcmsSt" : "String",
-                  "mvaIcmsSt" : "BigDecimal",
-                  "origemMercadoria" : "String",
-                  "reducaoBcIcms" : "BigDecimal",
-                  "valorCreditoSn" : "BigDecimal",
-                  "valorIcmsDesonerado" : "BigDecimal",
-                  "valorIcmsSt" : "BigDecimal"
-                },
-                "ibsCbs" : {
-                  "aliquotaCbs" : "BigDecimal",
-                  "aliquotaIbsMun" : "BigDecimal",
-                  "aliquotaIbsUf" : "BigDecimal",
-                  "baseCalculo" : "BigDecimal",
-                  "classificacaoTributaria" : "String",
-                  "cst" : "String",
-                  "diferimentoOuDevolucao" : "Boolean",
-                  "reducaoAliquotaCbs" : "BigDecimal",
-                  "reducaoAliquotaIbsMun" : "BigDecimal",
-                  "reducaoAliquotaIbsUf" : "BigDecimal",
-                  "valorCbs" : "BigDecimal",
-                  "valorIbs" : "BigDecimal",
-                  "valorIbsMun" : "BigDecimal",
-                  "valorIbsUf" : "BigDecimal"
-                },
-                "situacaoTributariaCofins" : "String",
-                "situacaoTributariaIcms" : "String",
-                "situacaoTributariaIpi" : "String",
-                "situacaoTributariaPis" : "String",
-                "valorCofins" : "BigDecimal",
-                "valorIcms" : "BigDecimal",
-                "valorIpi" : "BigDecimal",
-                "valorPis" : "BigDecimal"
-              },
-              "ncm" : "String",
-              "numeroItem" : "Integer",
-              "quantidadeComercial" : "BigDecimal",
-              "quantidadeTributavel" : "BigDecimal",
-              "unidadeComercial" : "String",
-              "unidadeTributavel" : "String",
-              "valorTotal" : "BigDecimal",
-              "valorUnitarioComercial" : "BigDecimal",
-              "valorUnitarioTributavel" : "BigDecimal"
-            }
-          },
-          "recipientCnpj" : "String",
-          "totais" : {
-            "baseCalculoIcms" : "BigDecimal",
-            "baseCalculoIcmsSt" : "BigDecimal",
-            "ibsCbs" : {
-              "baseCalculo" : "BigDecimal",
-              "valorCbs" : "BigDecimal",
-              "valorIbs" : "BigDecimal",
-              "valorIbsMun" : "BigDecimal",
-              "valorIbsUf" : "BigDecimal"
-            },
-            "valorAproximadoTributos" : "BigDecimal",
-            "valorCofins" : "BigDecimal",
-            "valorDesconto" : "BigDecimal",
-            "valorFcp" : "BigDecimal",
-            "valorFcpSt" : "BigDecimal",
-            "valorFrete" : "BigDecimal",
-            "valorIcms" : "BigDecimal",
-            "valorIcmsDesonerado" : "BigDecimal",
-            "valorIcmsSt" : "BigDecimal",
-            "valorImportacao" : "BigDecimal",
-            "valorIpi" : "BigDecimal",
-            "valorOutrasDespesas" : "BigDecimal",
-            "valorPis" : "BigDecimal",
-            "valorProdutos" : "BigDecimal",
-            "valorSeguro" : "BigDecimal",
-            "valorTotalNota" : "BigDecimal"
-          },
-          "xmlContent" : "String"
-        }
-      }
-    }
+    "response" : "java.lang.Object"
   },
   "POST /api/v1/integrations/xmls/totais" : {
     "params" : {
@@ -6795,8 +6702,31 @@
     },
     "response" : {
       "estimatedAt" : "OffsetDateTime",
-      "position" : "int",
+      "month" : "String",
+      "nsu" : {
+        "cursorFrom" : "Long",
+        "cursorTo" : "Long",
+        "durationMs" : "long",
+        "eventsStored" : "int",
+        "fetched" : "int",
+        "status" : "String",
+        "storedNew" : "int",
+        "upToDate" : "boolean"
+      },
+      "outcome" : "String",
+      "position" : "Integer",
+      "reason" : "String",
       "requestId" : "java.util.UUID",
+      "sides" : {
+        "array" : {
+          "countedAt" : "LocalDateTime",
+          "delivered" : "Integer",
+          "knownGap" : "Integer",
+          "missing" : "Integer",
+          "providerTotal" : "Integer",
+          "side" : "String"
+        }
+      },
       "status" : "String"
     }
   },

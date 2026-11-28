@@ -58,6 +58,9 @@ public class NsuModeService {
     }
 
     public Mode mode(UUID firmId) {
+        if (!properties.isEnabled()) {
+            return Mode.PERIOD; // no query while the NSU is off (a request may already hold its connection)
+        }
         return row(firmId).map(this::modeOf).orElse(Mode.PERIOD);
     }
 
