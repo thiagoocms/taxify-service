@@ -100,13 +100,14 @@ class IbsCbsSimulationValidationTest {
     @Test
     void ct12DateRequiredBringsThePeriodsAtTheTop() {
         BadRequestException error = validation.dateRequired(List.of(new ClassCodePeriod(LocalDate.of(2026, 1, 1),
-                LocalDate.of(2026, 6, 30), new BigDecimal("40"), new BigDecimal("60"))));
+                LocalDate.of(2026, 6, 30), "200", new BigDecimal("40"), new BigDecimal("60"))));
         assertThat(error.getCode()).isEqualTo("error.reform.simulation.date.required");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> periods = (List<Map<String, Object>>) error.getExtras().get("periods");
         assertThat(periods).hasSize(1);
         assertThat(periods.getFirst()).containsEntry("validFrom", LocalDate.of(2026, 1, 1))
                 .containsEntry("validTo", LocalDate.of(2026, 6, 30))
+                .containsEntry("cst", "200")
                 .containsEntry("ibsReduction", new BigDecimal("40.0000"))
                 .containsEntry("cbsReduction", new BigDecimal("60.0000"));
     }

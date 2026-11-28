@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.service.reform;
 
 import br.com.cshub.taxify.common.MessageService;
+import br.com.cshub.taxify.domain.reform.IbsCbsMath;
 import br.com.cshub.taxify.domain.reform.IbsCbsRateValues;
 import br.com.cshub.taxify.domain.reform.simulation.ClassCodeEvaluation;
 import br.com.cshub.taxify.domain.reform.simulation.ClassCodeRow;
@@ -125,8 +126,11 @@ public class IbsCbsSimulationTexts {
         if (simulation.reasons().contains(IbsCbsSimulationReason.REDUCTION_MISSING)) {
             return text("step.class.reduction.missing");
         }
-        if (isZero(simulation.ibsReduction()) && isZero(simulation.cbsReduction())) {
+        if (IbsCbsMath.FULL_CST.equals(simulation.appliedCst())) {
             return text("step.class.full");
+        }
+        if (isZero(simulation.ibsReduction()) && isZero(simulation.cbsReduction())) {
+            return text("step.class.reduced.zero");
         }
         return text("step.class.reduced", rate(simulation.ibsReduction()), rate(simulation.cbsReduction()));
     }

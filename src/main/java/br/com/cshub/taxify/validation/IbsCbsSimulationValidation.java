@@ -125,11 +125,12 @@ public class IbsCbsSimulationValidation {
         return new BadRequestException(code, messageService.getMessage(code), Map.of("invalidField", field));
     }
 
-    /** {@code {validFrom, validTo, ibsReduction, cbsReduction}}; LinkedHashMap keeps the order and the nulls. */
+    /** {@code {validFrom, validTo, cst, ibsReduction, cbsReduction}}; LinkedHashMap keeps the order and the nulls. */
     private static Map<String, Object> periodBody(ClassCodePeriod period) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("validFrom", period.validFrom());
         body.put("validTo", period.validTo());
+        body.put("cst", period.cst());
         body.put("ibsReduction", scaled(period.ibsReduction()));
         body.put("cbsReduction", scaled(period.cbsReduction()));
         return body;

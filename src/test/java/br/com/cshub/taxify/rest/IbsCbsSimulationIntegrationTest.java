@@ -122,6 +122,10 @@ class IbsCbsSimulationIntegrationTest {
         it.removeAll();
     }
 
+    /**
+     * Removes the rate rows of 2027 and 2029 (and their history) from the test database: the fictitious years this test
+     * inserts. Only ever runs on the local MySQL (assumeLocalDatabase); never point it at a database with real years.
+     */
     private void cleanYears() {
         jdbc.update("DELETE FROM ibs_cbs_rate_changes WHERE rate_year IN (2027, 2029)");
         jdbc.update("DELETE FROM ibs_cbs_rates WHERE ano IN (2027, 2029)");

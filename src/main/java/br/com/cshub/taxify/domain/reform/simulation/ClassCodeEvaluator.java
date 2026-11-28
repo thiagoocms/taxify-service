@@ -5,18 +5,18 @@ import br.com.cshub.taxify.enumerated.ClassCodeSituation;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * CA-RN-04 (spec 2026-11-28), pure: which row of the official cClassTrib table a simulation uses.
  * <ul>
  *   <li>no code: {@code NOT_INFORMED}; no table activated: {@code NO_TABLE}; code in no version: {@code UNKNOWN};</li>
- *   <li>with the operation date {@code D}: the row with {@code validFrom <= D <= validTo} (the most recent start when two
- *       overlap), else {@code NOT_IN_FORCE};</li>
- *   <li>without the date: the code must be in force on <b>every</b> day of the year with the same reductions (P-CA-11);
- *       in force on no day: {@code NOT_IN_FORCE}; only on part of the year or with different reductions:
- *       {@link ClassCodeEvaluation#requiresDate()} with the periods of the year.</li>
+ *   <li>with the operation date {@code D}: the row with {@code validFrom <= D <= validTo}, else {@code NOT_IN_FORCE};</li>
+ *   <li>without the date: the code must be in force on <b>every</b> day of the year with the same CST and the same
+ *       reductions (P-CA-11); in force on no day: {@code NOT_IN_FORCE}; only on part of the year, or with a CST or a
+ *       reduction that changes along it: {@link ClassCodeEvaluation#requiresDate()} with the periods of the year.</li>
  * </ul>
+ * Rows of one code never overlap: the F1a's import refuses overlapping validity periods, so two rows in force on the
+ * same day are a broken catalog, not a fiscal case - {@link IllegalStateException} instead of choosing one.
  */
 public final class ClassCodeEvaluator {
 
@@ -39,9 +39,12 @@ public final class ClassCodeEvaluator {
     }
 
     private static ClassCodeEvaluation onDate(String classCode, ClassCodeLookup lookup, LocalDate date) {
-        Optional<ClassCodeRow> row = lookup.rows().stream().filter(r -> r.inForceOn(date)).max(BY_START);
-        return row.map(r -> inForce(classCode, lookup, r))
-                .orElseGet(() -> situation(ClassCodeSituation.NOT_IN_FORCE, classCode, lookup));
+        List<ClassCodeRow> inForce = lookup.rows().stream().filter(r -> r.inForceOn(date)).toList();
+        if (inForce.size() > 1) {
+            throw overlapping(classCode);
+        }
+        return inForce.isEmpty() ? situation(ClassCodeSituation.NOT_IN_FORCE, classCode, lookup)
+                : inForce(classCode, lookup, inForce.getFirst());
     }
 
     private static ClassCodeEvaluation wholeYear(String classCode, ClassCodeLookup lookup, int year) {
@@ -51,29 +54,38 @@ public final class ClassCodeEvaluator {
         if (ofYear.isEmpty()) {
             return situation(ClassCodeSituation.NOT_IN_FORCE, classCode, lookup);
         }
-        boolean sameReductions = ofYear.stream().allMatch(r -> r.sameReductionsAs(ofYear.getFirst()));
-        if (sameReductions && coversEveryDay(ofYear, first, last)) {
+        boolean sameRule = ofYear.stream().allMatch(r -> r.sameRuleAs(ofYear.getFirst()));
+        if (coversEveryDay(classCode, ofYear, first, last) && sameRule) {
             return inForce(classCode, lookup, ofYear.getFirst());
         }
         return new ClassCodeEvaluation(null, classCode, null, lookup.sourceTable(), lookup.activeTable(),
                 ofYear.stream().map(ClassCodePeriod::of).toList());
     }
 
-    /** The rows (sorted by start) leave no day of {@code [first, last]} uncovered. */
-    private static boolean coversEveryDay(List<ClassCodeRow> rows, LocalDate first, LocalDate last) {
+    /** The rows (sorted by start, never overlapping) leave no day of {@code [first, last]} uncovered. */
+    private static boolean coversEveryDay(String classCode, List<ClassCodeRow> rows, LocalDate first, LocalDate last) {
         LocalDate nextUncovered = first;
-        for (ClassCodeRow row : rows) {
+        boolean covered = true;
+        for (int i = 0; i < rows.size(); i++) {
+            ClassCodeRow row = rows.get(i);
+            if (i > 0 && overlaps(rows.get(i - 1), row)) {
+                throw overlapping(classCode);
+            }
             if (row.validFrom().isAfter(nextUncovered)) {
-                return false;
+                covered = false;
             }
-            if (row.validTo() == null) {
-                return true;
-            }
-            if (!row.validTo().isBefore(nextUncovered)) {
-                nextUncovered = row.validTo().plusDays(1);
-            }
+            nextUncovered = row.validTo() == null ? LocalDate.MAX : row.validTo().plusDays(1);
         }
-        return nextUncovered.isAfter(last);
+        return covered && nextUncovered.isAfter(last);
+    }
+
+    private static boolean overlaps(ClassCodeRow earlier, ClassCodeRow later) {
+        return earlier.validTo() == null || !earlier.validTo().isBefore(later.validFrom());
+    }
+
+    private static IllegalStateException overlapping(String classCode) {
+        return new IllegalStateException("cClassTrib catalog with overlapping rows for " + classCode
+                + " (the F1a import refuses overlapping validity periods)");
     }
 
     private static ClassCodeEvaluation inForce(String classCode, ClassCodeLookup lookup, ClassCodeRow row) {

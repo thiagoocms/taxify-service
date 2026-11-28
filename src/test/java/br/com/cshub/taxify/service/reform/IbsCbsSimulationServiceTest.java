@@ -199,6 +199,18 @@ class IbsCbsSimulationServiceTest {
         assertThat(messages()).anyMatch(m -> m.startsWith("reform.simulation.invalid code=error.reform.simulation.date.required"));
     }
 
+    /** CST 200 with both reductions 0: the memória says the reduction has no effect, not "tributação integral". */
+    @Test
+    void reducedCstWithZeroReductions() {
+        catalog.set(code -> ClassCodeLookup.found(SimulationFixtures.TEST_V1, SimulationFixtures.TEST_V1, List.of(
+                SimulationFixtures.row("200", "200099", "2026-01-01", null, "0", "0", "Teste: redução zero"))));
+        IbsCbsSimulationDTO result = service(CLOCK).simulate(body(2026, "1000.00", "200099", null, null));
+        assertThat(result.totals().totalAmount()).isEqualTo(new BigDecimal("10.00"));
+        assertThat(result.calculationSteps().get(2).value()).isEqualTo("Redução de 0% (sem efeito)");
+        IbsCbsSimulationDTO full = service(CLOCK).simulate(body(2026, "1000.00", null, "10063021", null));
+        assertThat(full.calculationSteps().get(2).value()).isEqualTo("Tributação integral (sem redução)");
+    }
+
     @Test
     void ct22StaleTableWarning() {
         catalog.set(SimulationFixtures.catalog(SimulationFixtures.TEST_V1_STALE));

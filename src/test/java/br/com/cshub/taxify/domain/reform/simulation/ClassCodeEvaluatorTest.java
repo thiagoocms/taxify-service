@@ -11,6 +11,7 @@ import static br.com.cshub.taxify.domain.reform.simulation.SimulationFixtures.TE
 import static br.com.cshub.taxify.domain.reform.simulation.SimulationFixtures.lookup;
 import static br.com.cshub.taxify.domain.reform.simulation.SimulationFixtures.row;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** CA-RN-04 (spec 2026-11-28) over the fictitious table "TESTE v1" of section 10. */
 class ClassCodeEvaluatorTest {
@@ -70,7 +71,7 @@ class ClassCodeEvaluatorTest {
         assertThat(evaluation.requiresDate()).isTrue();
         assertThat(evaluation.situation()).isNull();
         assertThat(evaluation.periods()).containsExactly(new ClassCodePeriod(LocalDate.of(2026, 1, 1),
-                LocalDate.of(2026, 6, 30), new BigDecimal("40"), new BigDecimal("60")));
+                LocalDate.of(2026, 6, 30), "200", new BigDecimal("40"), new BigDecimal("60")));
     }
 
     @Test
@@ -103,11 +104,26 @@ class ClassCodeEvaluatorTest {
     }
 
     @Test
-    void onDateOverlappingRowsTakeTheMostRecentStart() {
+    void withoutDateADifferentCstAlongTheYearAsksForTheDateWithTheCstOfEachPeriod() {
+        ClassCodeLookup lookup = ClassCodeLookup.found(TEST_V1, TEST_V1, List.of(
+                row("200", "200081", "2026-01-01", "2026-06-30", "40", "60", "primeira"),
+                row("201", "200081", "2026-07-01", null, "40", "60", "segunda")));
+        ClassCodeEvaluation evaluation = ClassCodeEvaluator.evaluate("200081", lookup, 2026, null);
+        assertThat(evaluation.requiresDate()).isTrue();
+        assertThat(evaluation.periods()).extracting(ClassCodePeriod::cst).containsExactly("200", "201");
+    }
+
+    /** The F1a import refuses overlapping rows: two in force on the same day are a broken catalog, never a choice. */
+    @Test
+    void overlappingRowsAreABrokenCatalog() {
         ClassCodeLookup lookup = ClassCodeLookup.found(TEST_V1, TEST_V1, List.of(
                 row("200", "200080", "2026-01-01", null, "40", "60", "antiga"),
                 row("200", "200080", "2026-03-01", null, "30", "50", "nova")));
-        ClassCodeEvaluation evaluation = ClassCodeEvaluator.evaluate("200080", lookup, 2026, LocalDate.of(2026, 3, 10));
-        assertThat(evaluation.row().description()).isEqualTo("nova");
+        assertThatThrownBy(() -> ClassCodeEvaluator.evaluate("200080", lookup, 2026, LocalDate.of(2026, 3, 10)))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> ClassCodeEvaluator.evaluate("200080", lookup, 2026, null))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(ClassCodeEvaluator.evaluate("200080", lookup, 2026, LocalDate.of(2026, 2, 10)).row().description())
+                .isEqualTo("antiga");
     }
 }

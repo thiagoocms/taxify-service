@@ -2,6 +2,7 @@ package br.com.cshub.taxify.domain.reform.simulation;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Objects;
 
 /**
  * One line of the official cClassTrib table (F1a, {@code ibs_cbs_class_codes}) with its reductions ({@code pRedIBS} and
@@ -27,9 +28,18 @@ public record ClassCodeRow(String cst, String cstDescription, String classCode, 
         return sameNumber(ibsReduction, other.ibsReduction) && sameNumber(cbsReduction, other.cbsReduction);
     }
 
+    /** The same CST (trimmed) and the same reductions: the same rule for the whole period (CA-RN-04). */
+    public boolean sameRuleAs(ClassCodeRow other) {
+        return Objects.equals(trimmed(cst), trimmed(other.cst)) && sameReductionsAs(other);
+    }
+
     /** Some reduction other than zero filled in. */
     public boolean hasReduction() {
         return (ibsReduction != null && ibsReduction.signum() != 0) || (cbsReduction != null && cbsReduction.signum() != 0);
+    }
+
+    private static String trimmed(String value) {
+        return value == null ? null : value.trim();
     }
 
     private static boolean sameNumber(BigDecimal a, BigDecimal b) {
