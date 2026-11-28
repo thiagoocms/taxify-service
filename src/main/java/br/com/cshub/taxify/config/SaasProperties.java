@@ -21,6 +21,16 @@ public class SaasProperties {
     private String termsUrl = "";
     private String privacyUrl = "";
     private String dpaUrl = "";
+    /** TAXIFY_TERMS_REACCEPT_ENABLED (NSU-RN-38): a firm without an acceptance of the current version is held. */
+    private boolean termsReacceptEnabled = false;
+
+    public boolean isTermsReacceptEnabled() {
+        return termsReacceptEnabled;
+    }
+
+    public void setTermsReacceptEnabled(boolean termsReacceptEnabled) {
+        this.termsReacceptEnabled = termsReacceptEnabled;
+    }
     /** TAXIFY_TRIAL_DAYS (F1-RN-05). */
     private int trialDays = 14;
     /** TAXIFY_TRIAL_MAX_COMPANIES (F1-RN-10a). */
