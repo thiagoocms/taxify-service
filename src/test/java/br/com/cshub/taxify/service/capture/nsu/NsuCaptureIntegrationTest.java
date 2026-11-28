@@ -473,6 +473,23 @@ class NsuCaptureIntegrationTest {
         }
     }
 
+    /** NSU-RN-19: the instants of the stream are written and read back as the same instant (UTC), never 3 h off. */
+    @Test
+    void theInstantsOfTheStreamRoundTripWithoutShifting() {
+        CaptureStreamRepository.Stream stream = stream();
+        cursorAt(5);
+        Instant success = Instant.parse("2026-11-27T13:15:30.123456Z");
+        assertThat(streamRepository.reserve(stream.id(), "A", success.minusSeconds(10), success.plusSeconds(300))).isEqualTo(1);
+        assertThat(streamRepository.advance(stream.id(), "A", 5L, 6, null, 0, null, success)).isEqualTo(1);
+
+        CaptureStreamRepository.Stream read = streamRepository.findById(stream.id()).orElseThrow();
+        assertThat(read.lastSuccessAt()).isEqualTo(success);
+        assertThat(read.leaseUntil()).isEqualTo(success.plusSeconds(300));
+        // the column holds the UTC wall time
+        assertThat(jdbc.queryForObject("SELECT DATE_FORMAT(last_success_at, '%H:%i') FROM capture_stream WHERE id = ?", String.class,
+                stream.id())).isEqualTo("13:15");
+    }
+
     @Test
     void anExpiredLeaseIsTakenByTheOtherInstanceAndTheFirstOneCannotAdvance() {
         // CT-NSU-04

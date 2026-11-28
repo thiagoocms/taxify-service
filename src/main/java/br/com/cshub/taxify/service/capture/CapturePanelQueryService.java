@@ -46,7 +46,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import java.text.Collator;
 import java.text.Normalizer;
-import java.time.ZoneOffset;
+import java.time.Instant;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -577,7 +577,7 @@ public class CapturePanelQueryService {
         Long lag = stream == null || stream.cursor() == null || stream.providerLast() == null ? null
                 : Math.max(0, stream.providerLast() - stream.cursor());
         OffsetDateTime lastSuccess = stream == null || stream.lastSuccessAt() == null ? null
-                : stream.lastSuccessAt().atOffset(ZoneOffset.UTC);
+                : offset(stream.lastSuccessAt());
         NsuDTOs.Gap gap = stream == null || stream.gapFrom() == null ? null : new NsuDTOs.Gap(stream.gapFrom(), stream.gapTo());
         NsuDTOs.Parallel parallel = null;
         if (extras.detail() && mode == NsuModeService.Mode.PARALLEL && nsuPanelService != null) {
@@ -817,6 +817,14 @@ public class CapturePanelQueryService {
 
     static OffsetDateTime offset(LocalDateTime recife) {
         return recife == null ? null : recife.atZone(ClockConfig.RECIFE).toOffsetDateTime();
+    }
+
+    /**
+     * An instant of {@code capture_stream} (kept in UTC, NSU-RN-19) shown like every other time of the panel: the same
+     * instant with the offset of Recife.
+     */
+    static OffsetDateTime offset(Instant instant) {
+        return instant == null ? null : instant.atZone(ClockConfig.RECIFE).toOffsetDateTime();
     }
 
     private String text(Reason reason) {
