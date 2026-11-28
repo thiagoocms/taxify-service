@@ -28,6 +28,8 @@ public class FakeCursorProvider implements CursorCaptureProvider {
     public final AtomicInteger singleCalls = new AtomicInteger();
     /** The next calls answered with 429. */
     public final AtomicInteger rateLimitedCalls = new AtomicInteger();
+    /** Every call fails with this code while set (the SIEG down). */
+    public volatile CaptureStreamCode failing;
     /** A pause in every range call (two cycles at the same time). */
     public volatile long rangeDelayMillis = 0;
     public volatile long first = 1;
@@ -42,6 +44,7 @@ public class FakeCursorProvider implements CursorCaptureProvider {
         singleCalls.set(0);
         rateLimitedCalls.set(0);
         rangeDelayMillis = 0;
+        failing = null;
         first = 1;
         last = 0;
     }
@@ -89,6 +92,9 @@ public class FakeCursorProvider implements CursorCaptureProvider {
     }
 
     private void limited() {
+        if (failing != null) {
+            throw new CursorProviderException(failing, 503);
+        }
         if (rateLimitedCalls.get() > 0 && rateLimitedCalls.getAndDecrement() > 0) {
             throw new CursorProviderException(CaptureStreamCode.RATE_LIMITED, 429);
         }
