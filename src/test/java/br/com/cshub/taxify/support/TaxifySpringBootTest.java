@@ -40,7 +40,7 @@ import java.lang.annotation.Target;
         "taxify.pendency-alerts.enabled=false", "taxify.password.reset-purge-enabled=false",
         "taxify.capture-priority.purge-enabled=false",
         // the XML files written by the tests stay inside target/
-        "fiscal-xml.storage-path=target/qa-fiscal-xml"
+        "fiscal-xml.sync.storage-path=target/qa-fiscal-xml"
 })
 @AutoConfigureMockMvc
 public @interface TaxifySpringBootTest {
