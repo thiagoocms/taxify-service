@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.firmaccess;
 
+import br.com.cshub.taxify.common.DuplicateKeys;
 import br.com.cshub.taxify.config.SaasProperties;
 import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
 import br.com.cshub.taxify.domain.firmaccess.FirmNotification;
@@ -8,6 +9,8 @@ import br.com.cshub.taxify.domain.firmaccess.FirmSubscription;
 import br.com.cshub.taxify.enumerated.FirmSubscriptionStatus;
 import br.com.cshub.taxify.domain.user.User;
 import br.com.cshub.taxify.enumerated.UserProfileEnum;
+import br.com.cshub.taxify.enumerated.BlockedReason;
+import br.com.cshub.taxify.integration.mail.MailSendException;
 import br.com.cshub.taxify.integration.mail.MailSender;
 import br.com.cshub.taxify.repository.AccountingFirmRepository;
 import br.com.cshub.taxify.repository.FirmNotificationRepository;
@@ -34,13 +37,19 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   <li>Idempotente: a chave única (escritório, tipo, {@code trial_ends_on}) de firm_notifications - rodar duas vezes no
  *       mesmo dia não manda de novo. Um teste estendido tem outra data e ganha avisos novos.</li>
  *   <li>Um aviso cuja data passou (o agendador ficou parado) não sai atrasado.</li>
- *   <li>Falha de envio: nada é gravado, e a próxima rodada do mesmo dia tenta de novo.</li>
+ *   <li>A linha é reservada antes do envio: com duas instâncias, só uma envia (spec 2026-11-29, B-CC-03).</li>
+ *   <li>Falha de envio: a reserva é desfeita, e a próxima rodada do mesmo dia tenta de novo.</li>
+ *   <li>No dia seguinte ao fim do teste, TRIAL_EXPIRED se o escritório continua bloqueado pelo teste vencido
+ *       (CC-RN-05). Os textos levam ao {@code /assinatura}.</li>
  * </ul>
  */
 @Component
 public class TrialNoticeScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(TrialNoticeScheduler.class);
+
+    /** TRIAL for D3/D1/D0; BLOCKED for TRIAL_EXPIRED (a TRIAL past its end is evaluated as BLOCKED too). */
+    static final List<FirmSubscriptionStatus> NOTICE_STATUSES = List.of(FirmSubscriptionStatus.TRIAL, FirmSubscriptionStatus.BLOCKED);
 
     private final AtomicBoolean running = new AtomicBoolean(false);
 
@@ -91,23 +100,44 @@ public class TrialNoticeScheduler {
     public int sendDue() {
         LocalDate today = LocalDate.now(clock);
         int sent = 0;
-        for (FirmSubscription subscription : subscriptionRepository.findByStatusInAndDeletedIsFalse(List.of(FirmSubscriptionStatus.TRIAL))) {
-            FirmAccess access = accessService.evaluate(subscription.getAccountingFirmId(), subscription);
-            if (!access.trialLimited()) {
-                continue;
-            }
+        for (FirmSubscription subscription : subscriptionRepository.findByStatusInAndDeletedIsFalse(NOTICE_STATUSES)) {
             Optional<FirmNotificationType> due = FirmAccessRules.noticeDue(subscription.getTrialEndsOn(), today);
-            if (due.isEmpty() || notificationRepository.existsByAccountingFirmIdAndTypeAndReferenceDate(
+            if (due.isEmpty() || !applies(due.get(), accessService.evaluate(subscription.getAccountingFirmId(), subscription))
+                    || notificationRepository.existsByAccountingFirmIdAndTypeAndReferenceDate(
                     subscription.getAccountingFirmId(), due.get(), subscription.getTrialEndsOn())) {
                 continue;
             }
-            if (send(subscription, due.get())) {
-                sent++;
+            try {
+                if (send(subscription, due.get())) {
+                    sent++;
+                }
+            } catch (RuntimeException e) {
+                // one firm never stops the batch
+                log.warn("trial.notice.failed firm={} type={} error={}", subscription.getAccountingFirmId(), due.get(),
+                        e.getClass().getSimpleName());
             }
         }
         return sent;
     }
 
+    /**
+     * D3/D1/D0 while the trial is valid; TRIAL_EXPIRED (CC-RN-05) only while the firm is still read-only for the
+     * expired trial - the agendador of 00:10 may or may not have written the BLOCKED yet, the effective access decides.
+     */
+    static boolean applies(FirmNotificationType type, FirmAccess access) {
+        if (type.afterTheEnd()) {
+            return !access.exempt() && access.status() == FirmSubscriptionStatus.BLOCKED
+                    && access.reason() == BlockedReason.TRIAL_EXPIRED;
+        }
+        return access.trialLimited();
+    }
+
+    /**
+     * Reserves the notice first (the INSERT of firm_notifications, committed at once - no transaction here) and only
+     * then sends: with two instances at 09:00 the unique key lets one of them through, the other skips (before this, both
+     * could send and only one would record it). A failed send gives the reservation back, so the next run of the same
+     * day tries again.
+     */
     private boolean send(FirmSubscription subscription, FirmNotificationType type) {
         AccountingFirm firm = firmRepository.findFirstByIdAndDeletedIsFalse(subscription.getAccountingFirmId()).orElse(null);
         if (firm == null) {
@@ -122,21 +152,38 @@ public class TrialNoticeScheduler {
         if (admins.isEmpty()) {
             return false;
         }
+        FirmNotification reservation;
+        try {
+            reservation = notificationRepository.saveAndFlush(
+                    new FirmNotification(firm.getId(), type, subscription.getTrialEndsOn(), LocalDateTime.now(clock)));
+        } catch (DataIntegrityViolationException e) {
+            if (!DuplicateKeys.isDuplicateKey(e)) {
+                log.warn("trial.notice.reserve.failed firm={} type={} error={}", firm.getId(), type, e.getClass().getSimpleName());
+                throw e;
+            }
+            // the other instance reserved the same notice - the unique key held
+            return false;
+        }
         try {
             mailSender.send(FirmMailTemplates.trialNotice(admins, firm.getName(), type, subscription.getTrialEndsOn(),
                     properties.getPublicUrl()));
         } catch (RuntimeException e) {
             // MailSendException carries only the safe detail; anything else, only its class (the text could carry an address)
-            String detail = e instanceof br.com.cshub.taxify.integration.mail.MailSendException ? e.getMessage() : e.getClass().getSimpleName();
+            String detail = e instanceof MailSendException ? e.getMessage() : e.getClass().getSimpleName();
             log.warn("trial.notice.failed firm={} type={} - tried again on the next run: {}", firm.getId(), type, detail);
-            return false;
-        }
-        try {
-            notificationRepository.save(new FirmNotification(firm.getId(), type, subscription.getTrialEndsOn(), LocalDateTime.now(clock)));
-        } catch (DataIntegrityViolationException e) {
-            // outra instância gravou o mesmo aviso - a chave única segurou
+            release(reservation);
             return false;
         }
         return true;
+    }
+
+    /** Gives a reservation back after a failed send; if even that fails, the notice is not sent again (logged). */
+    private void release(FirmNotification reservation) {
+        try {
+            notificationRepository.delete(reservation);
+        } catch (RuntimeException e) {
+            log.warn("trial.notice.release.failed firm={} type={} error={}", reservation.getAccountingFirmId(),
+                    reservation.getType(), e.getClass().getSimpleName());
+        }
     }
 }

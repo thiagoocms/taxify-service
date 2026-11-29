@@ -27,6 +27,7 @@ import br.com.cshub.taxify.repository.CompanyRepository;
 import br.com.cshub.taxify.repository.FirmSubscriptionEventRepository;
 import br.com.cshub.taxify.repository.FirmSubscriptionRepository;
 import br.com.cshub.taxify.repository.UserRepository;
+import br.com.cshub.taxify.service.taxifybilling.PlatformContactRequestService;
 import br.com.cshub.taxify.validation.PlatformFirmValidation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -76,13 +77,16 @@ public class PlatformFirmService {
     private final PlatformFirmValidation validation;
     private final PlatformFirmMapper mapper;
     private final FirmEventMapper eventMapper;
+    private final PlatformContactRequestService contactRequests;
 
     public PlatformFirmService(AccountingFirmRepository firmRepository, FirmSubscriptionRepository subscriptionRepository,
                                FirmSubscriptionEventRepository eventRepository, CompanyRepository companyRepository,
                                UserRepository userRepository, FirmAccessService accessService, FirmEventService eventService,
                                CurrentUserService currentUserService, SaasProperties properties, MessageService messageService,
                                BlockedPeriodRecoveryService recoveryService, PlatformFirmValidation validation,
-                               PlatformFirmMapper mapper, FirmEventMapper eventMapper) {
+                               PlatformFirmMapper mapper, FirmEventMapper eventMapper,
+                               PlatformContactRequestService contactRequests) {
+        this.contactRequests = contactRequests;
         this.firmRepository = firmRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.eventRepository = eventRepository;
@@ -223,6 +227,10 @@ public class PlatformFirmService {
         if (accessBefore.readOnly() && !accessAfter.readOnly() && !accessBefore.pendingVerification()
                 && accessBefore.blockedSince() != null) {
             recoveryService.schedule(subscription, accessBefore.blockedSince(), actor);
+        }
+        // CC-RN-04: releasing the firm closes its open contracting request
+        if (action == FirmAccessActions.Action.RELEASE) {
+            contactRequests.closeOnRelease(firmId, truncate(actor), accessService.now());
         }
         return mapper.toModel(firm, subscription, accessService.evaluate(firmId, subscription), usageFor(usageOf(List.of(firmId)), firmId));
     }

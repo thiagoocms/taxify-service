@@ -231,6 +231,15 @@
     },
     "response" : "java.lang.Void"
   },
+  "DELETE /api/v1/platform/plans/{id}" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : "java.lang.Void"
+  },
   "DELETE /api/v1/product-fiscal-rules/{id}" : {
     "params" : {
       "path:id" : {
@@ -418,6 +427,120 @@
       "available" : "boolean",
       "minLength" : "int",
       "resetMinutes" : "int"
+    }
+  },
+  "GET /api/v1/billing-taxify" : {
+    "params" : { },
+    "response" : {
+      "billingData" : {
+        "billingEmail" : "String",
+        "contactPhoneMasked" : "String",
+        "documentNumberMasked" : "String",
+        "missing" : {
+          "array" : "String"
+        }
+      },
+      "blockedReason" : {
+        "enum" : [ "\"TRIAL_EXPIRED\"", "\"ACCESS_EXPIRED\"", "\"NON_PAYMENT\"", "\"MANUAL\"" ]
+      },
+      "canSubscribe" : "boolean",
+      "checkoutEnabled" : "boolean",
+      "firmStatus" : {
+        "enum" : [ "\"PENDING_VERIFICATION\"", "\"TRIAL\"", "\"ACTIVE\"", "\"PAST_DUE\"", "\"BLOCKED\"", "\"SUSPENDED\"", "\"CANCELED\"" ]
+      },
+      "isAdmin" : "boolean",
+      "methods" : {
+        "array" : "String"
+      },
+      "openContactRequest" : {
+        "createdAt" : "OffsetDateTime",
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "id" : "java.util.UUID",
+        "planId" : "java.util.UUID"
+      },
+      "readOnly" : "boolean",
+      "subscription" : {
+        "amount" : "BigDecimal",
+        "cancelEffectiveOn" : "LocalDate",
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "id" : "java.util.UUID",
+        "paidThrough" : "LocalDate",
+        "planId" : "java.util.UUID",
+        "planName" : "String",
+        "scheduledPlanName" : "String",
+        "status" : "String"
+      }
+    }
+  },
+  "GET /api/v1/billing-taxify/plans" : {
+    "params" : {
+      "query:companies" : {
+        "type" : "Integer",
+        "required" : false
+      }
+    },
+    "response" : {
+      "plans" : {
+        "array" : {
+          "annualDiscountPercent" : "BigDecimal",
+          "annualEnabled" : "boolean",
+          "code" : "String",
+          "description" : "String",
+          "fitsUsage" : "boolean",
+          "id" : "java.util.UUID",
+          "limits" : {
+            "maxCompanies" : "Integer",
+            "maxUsers" : "Integer"
+          },
+          "modules" : {
+            "array" : {
+              "code" : "String",
+              "label" : "String"
+            }
+          },
+          "name" : "String",
+          "priceStatus" : {
+            "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+          },
+          "pricingModel" : {
+            "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+          },
+          "quote" : {
+            "annualAmount" : "BigDecimal",
+            "companiesCounted" : "long",
+            "memory" : {
+              "array" : "String"
+            },
+            "monthlyAmount" : "BigDecimal",
+            "tier" : {
+              "from" : "int",
+              "to" : "Integer"
+            }
+          },
+          "tiers" : {
+            "array" : {
+              "fromCompanies" : "Integer",
+              "monthlyAmount" : "BigDecimal",
+              "toCompanies" : "Integer"
+            }
+          },
+          "versionNumber" : "int",
+          "versionStatus" : {
+            "enum" : [ "\"DRAFT\"", "\"PUBLISHED\"", "\"SUPERSEDED\"" ]
+          },
+          "visibility" : {
+            "enum" : [ "\"PUBLIC\"", "\"PRIVATE\"" ]
+          }
+        }
+      },
+      "usage" : {
+        "companiesInUse" : "long",
+        "usersInUse" : "long"
+      }
     }
   },
   "GET /api/v1/billing/categories" : {
@@ -2959,6 +3082,73 @@
       }
     }
   },
+  "GET /api/v1/platform/billing/contact-requests" : {
+    "params" : {
+      "query:status" : {
+        "enum" : [ "OPEN", "HANDLED" ],
+        "required" : false
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "20"
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "createdAt" : "OffsetDateTime",
+          "cycle" : {
+            "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+          },
+          "firmId" : "java.util.UUID",
+          "firmName" : "String",
+          "firmStatus" : {
+            "enum" : [ "\"PENDING_VERIFICATION\"", "\"TRIAL\"", "\"ACTIVE\"", "\"PAST_DUE\"", "\"BLOCKED\"", "\"SUSPENDED\"", "\"CANCELED\"" ]
+          },
+          "handledAt" : "OffsetDateTime",
+          "handledBy" : "String",
+          "id" : "java.util.UUID",
+          "note" : "String",
+          "planName" : "String",
+          "requestedBy" : "String",
+          "status" : {
+            "enum" : [ "\"OPEN\"", "\"HANDLED\"" ]
+          }
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "pageable" : {
+        "offset" : "long",
+        "pageNumber" : "int",
+        "pageSize" : "int",
+        "paged" : "boolean",
+        "sort" : {
+          "empty" : "boolean",
+          "sorted" : "boolean",
+          "unsorted" : "boolean"
+        },
+        "unpaged" : "boolean"
+      },
+      "size" : "int",
+      "sort" : {
+        "empty" : "boolean",
+        "sorted" : "boolean",
+        "unsorted" : "boolean"
+      },
+      "totalElements" : "long",
+      "totalPages" : "int"
+    }
+  },
   "GET /api/v1/platform/capture-panel" : {
     "params" : {
       "query:situacao" : {
@@ -3659,6 +3849,253 @@
         "statusAfter" : "String",
         "statusBefore" : "String"
       }
+    }
+  },
+  "GET /api/v1/platform/plans" : {
+    "params" : {
+      "query:active" : {
+        "type" : "Boolean",
+        "required" : false
+      },
+      "query:visibility" : {
+        "enum" : [ "PUBLIC", "PRIVATE" ],
+        "required" : false
+      }
+    },
+    "response" : {
+      "array" : {
+        "active" : "boolean",
+        "code" : "String",
+        "draftVersion" : {
+          "id" : "java.util.UUID",
+          "number" : "int"
+        },
+        "id" : "java.util.UUID",
+        "name" : "String",
+        "privateFirmsCount" : "int",
+        "publishedVersion" : {
+          "id" : "java.util.UUID",
+          "number" : "int",
+          "priceStatus" : {
+            "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+          },
+          "publishedAt" : "OffsetDateTime"
+        },
+        "subscriptionsCount" : "long",
+        "visibility" : {
+          "enum" : [ "\"PUBLIC\"", "\"PRIVATE\"" ]
+        }
+      }
+    }
+  },
+  "GET /api/v1/platform/plans/modules" : {
+    "params" : { },
+    "response" : {
+      "array" : {
+        "code" : "String",
+        "kind" : {
+          "enum" : [ "\"LIMIT\"", "\"MODULE\"" ]
+        },
+        "label" : "String"
+      }
+    }
+  },
+  "GET /api/v1/platform/plans/preview" : {
+    "params" : {
+      "query:firmId" : {
+        "type" : "UUID",
+        "required" : false
+      },
+      "query:includeDrafts" : {
+        "type" : "boolean",
+        "required" : false,
+        "default" : "false"
+      },
+      "query:companies" : {
+        "type" : "Integer",
+        "required" : false
+      }
+    },
+    "response" : {
+      "plans" : {
+        "array" : {
+          "annualDiscountPercent" : "BigDecimal",
+          "annualEnabled" : "boolean",
+          "code" : "String",
+          "description" : "String",
+          "fitsUsage" : "boolean",
+          "id" : "java.util.UUID",
+          "limits" : {
+            "maxCompanies" : "Integer",
+            "maxUsers" : "Integer"
+          },
+          "modules" : {
+            "array" : {
+              "code" : "String",
+              "label" : "String"
+            }
+          },
+          "name" : "String",
+          "priceStatus" : {
+            "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+          },
+          "pricingModel" : {
+            "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+          },
+          "quote" : {
+            "annualAmount" : "BigDecimal",
+            "companiesCounted" : "long",
+            "memory" : {
+              "array" : "String"
+            },
+            "monthlyAmount" : "BigDecimal",
+            "tier" : {
+              "from" : "int",
+              "to" : "Integer"
+            }
+          },
+          "tiers" : {
+            "array" : {
+              "fromCompanies" : "Integer",
+              "monthlyAmount" : "BigDecimal",
+              "toCompanies" : "Integer"
+            }
+          },
+          "versionNumber" : "int",
+          "versionStatus" : {
+            "enum" : [ "\"DRAFT\"", "\"PUBLISHED\"", "\"SUPERSEDED\"" ]
+          },
+          "visibility" : {
+            "enum" : [ "\"PUBLIC\"", "\"PRIVATE\"" ]
+          }
+        }
+      },
+      "usage" : {
+        "companiesInUse" : "long",
+        "usersInUse" : "long"
+      }
+    }
+  },
+  "GET /api/v1/platform/plans/{id}" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : {
+      "active" : "boolean",
+      "code" : "String",
+      "description" : "String",
+      "displayOrder" : "int",
+      "firmIds" : {
+        "array" : "java.util.UUID"
+      },
+      "id" : "java.util.UUID",
+      "name" : "String",
+      "versions" : {
+        "array" : {
+          "annualDiscountPercent" : "BigDecimal",
+          "annualEnabled" : "boolean",
+          "id" : "java.util.UUID",
+          "limits" : {
+            "maxCompanies" : "Integer",
+            "maxUsers" : "Integer"
+          },
+          "modules" : {
+            "array" : "String"
+          },
+          "monthlyAmount" : "BigDecimal",
+          "number" : "int",
+          "planId" : "java.util.UUID",
+          "priceStatus" : {
+            "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+          },
+          "pricingModel" : {
+            "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+          },
+          "publishedAt" : "OffsetDateTime",
+          "publishedBy" : "String",
+          "status" : {
+            "enum" : [ "\"DRAFT\"", "\"PUBLISHED\"", "\"SUPERSEDED\"" ]
+          },
+          "supersededAt" : "OffsetDateTime",
+          "tiers" : {
+            "array" : {
+              "fromCompanies" : "Integer",
+              "monthlyAmount" : "BigDecimal",
+              "toCompanies" : "Integer"
+            }
+          }
+        }
+      },
+      "visibility" : {
+        "enum" : [ "\"PUBLIC\"", "\"PRIVATE\"" ]
+      }
+    }
+  },
+  "GET /api/v1/platform/plans/{id}/history" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "20"
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "actor" : "String",
+          "after" : {
+            "mapKey" : "String",
+            "mapValue" : "java.lang.Object"
+          },
+          "before" : {
+            "mapKey" : "String",
+            "mapValue" : "java.lang.Object"
+          },
+          "createdAt" : "OffsetDateTime",
+          "reason" : "String",
+          "type" : {
+            "enum" : [ "\"PLAN_CREATED\"", "\"PLAN_UPDATED\"", "\"VISIBILITY_CHANGED\"", "\"PRIVATE_FIRMS_CHANGED\"", "\"VERSION_CREATED\"", "\"VERSION_UPDATED\"", "\"VERSION_PUBLISHED\"", "\"VERSION_SUPERSEDED\"", "\"ACTIVATED\"", "\"DEACTIVATED\"", "\"PLAN_DELETED\"", "\"SUBSCRIBERS_MIGRATED\"" ]
+          },
+          "versionNumber" : "Integer"
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "pageable" : {
+        "offset" : "long",
+        "pageNumber" : "int",
+        "pageSize" : "int",
+        "paged" : "boolean",
+        "sort" : {
+          "empty" : "boolean",
+          "sorted" : "boolean",
+          "unsorted" : "boolean"
+        },
+        "unpaged" : "boolean"
+      },
+      "size" : "int",
+      "sort" : {
+        "empty" : "boolean",
+        "sorted" : "boolean",
+        "unsorted" : "boolean"
+      },
+      "totalElements" : "long",
+      "totalPages" : "int"
     }
   },
   "GET /api/v1/product-fiscal-rules" : {
@@ -5087,6 +5524,21 @@
       }
     },
     "response" : "java.lang.Void"
+  },
+  "POST /api/v1/billing-taxify/contact-request" : {
+    "params" : {
+      "body" : {
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "planId" : "java.util.UUID"
+      }
+    },
+    "response" : {
+      "alreadyOpen" : "boolean",
+      "createdAt" : "OffsetDateTime",
+      "id" : "java.util.UUID"
+    }
   },
   "POST /api/v1/billing/charges" : {
     "params" : {
@@ -7655,6 +8107,37 @@
       }
     }
   },
+  "POST /api/v1/platform/billing/contact-requests/{id}/handle" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "note" : "String"
+      }
+    },
+    "response" : {
+      "createdAt" : "OffsetDateTime",
+      "cycle" : {
+        "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+      },
+      "firmId" : "java.util.UUID",
+      "firmName" : "String",
+      "firmStatus" : {
+        "enum" : [ "\"PENDING_VERIFICATION\"", "\"TRIAL\"", "\"ACTIVE\"", "\"PAST_DUE\"", "\"BLOCKED\"", "\"SUSPENDED\"", "\"CANCELED\"" ]
+      },
+      "handledAt" : "OffsetDateTime",
+      "handledBy" : "String",
+      "id" : "java.util.UUID",
+      "note" : "String",
+      "planName" : "String",
+      "requestedBy" : "String",
+      "status" : {
+        "enum" : [ "\"OPEN\"", "\"HANDLED\"" ]
+      }
+    }
+  },
   "POST /api/v1/platform/capture-panel/companies/{companyId}/sync-now" : {
     "params" : {
       "path:companyId" : {
@@ -7779,6 +8262,162 @@
       "status" : "String",
       "trialEndsOn" : "LocalDate",
       "usersInUse" : "long"
+    }
+  },
+  "POST /api/v1/platform/plans" : {
+    "params" : {
+      "body" : {
+        "active" : "Boolean",
+        "code" : "String",
+        "description" : "String",
+        "displayOrder" : "Integer",
+        "id" : "java.util.UUID",
+        "name" : "String",
+        "visibility" : {
+          "enum" : [ "\"PUBLIC\"", "\"PRIVATE\"" ]
+        }
+      }
+    },
+    "response" : {
+      "active" : "boolean",
+      "code" : "String",
+      "description" : "String",
+      "displayOrder" : "int",
+      "firmIds" : {
+        "array" : "java.util.UUID"
+      },
+      "id" : "java.util.UUID",
+      "name" : "String",
+      "versions" : {
+        "array" : {
+          "annualDiscountPercent" : "BigDecimal",
+          "annualEnabled" : "boolean",
+          "id" : "java.util.UUID",
+          "limits" : {
+            "maxCompanies" : "Integer",
+            "maxUsers" : "Integer"
+          },
+          "modules" : {
+            "array" : "String"
+          },
+          "monthlyAmount" : "BigDecimal",
+          "number" : "int",
+          "planId" : "java.util.UUID",
+          "priceStatus" : {
+            "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+          },
+          "pricingModel" : {
+            "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+          },
+          "publishedAt" : "OffsetDateTime",
+          "publishedBy" : "String",
+          "status" : {
+            "enum" : [ "\"DRAFT\"", "\"PUBLISHED\"", "\"SUPERSEDED\"" ]
+          },
+          "supersededAt" : "OffsetDateTime",
+          "tiers" : {
+            "array" : {
+              "fromCompanies" : "Integer",
+              "monthlyAmount" : "BigDecimal",
+              "toCompanies" : "Integer"
+            }
+          }
+        }
+      },
+      "visibility" : {
+        "enum" : [ "\"PUBLIC\"", "\"PRIVATE\"" ]
+      }
+    }
+  },
+  "POST /api/v1/platform/plans/{id}/versions" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : {
+      "annualDiscountPercent" : "BigDecimal",
+      "annualEnabled" : "boolean",
+      "id" : "java.util.UUID",
+      "limits" : {
+        "maxCompanies" : "Integer",
+        "maxUsers" : "Integer"
+      },
+      "modules" : {
+        "array" : "String"
+      },
+      "monthlyAmount" : "BigDecimal",
+      "number" : "int",
+      "planId" : "java.util.UUID",
+      "priceStatus" : {
+        "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+      },
+      "pricingModel" : {
+        "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+      },
+      "publishedAt" : "OffsetDateTime",
+      "publishedBy" : "String",
+      "status" : {
+        "enum" : [ "\"DRAFT\"", "\"PUBLISHED\"", "\"SUPERSEDED\"" ]
+      },
+      "supersededAt" : "OffsetDateTime",
+      "tiers" : {
+        "array" : {
+          "fromCompanies" : "Integer",
+          "monthlyAmount" : "BigDecimal",
+          "toCompanies" : "Integer"
+        }
+      }
+    }
+  },
+  "POST /api/v1/platform/plans/{id}/versions/{versionId}/publish" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "path:versionId" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "reason" : "String"
+      }
+    },
+    "response" : {
+      "annualDiscountPercent" : "BigDecimal",
+      "annualEnabled" : "boolean",
+      "id" : "java.util.UUID",
+      "limits" : {
+        "maxCompanies" : "Integer",
+        "maxUsers" : "Integer"
+      },
+      "modules" : {
+        "array" : "String"
+      },
+      "monthlyAmount" : "BigDecimal",
+      "number" : "int",
+      "planId" : "java.util.UUID",
+      "priceStatus" : {
+        "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+      },
+      "pricingModel" : {
+        "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+      },
+      "publishedAt" : "OffsetDateTime",
+      "publishedBy" : "String",
+      "status" : {
+        "enum" : [ "\"DRAFT\"", "\"PUBLISHED\"", "\"SUPERSEDED\"" ]
+      },
+      "supersededAt" : "OffsetDateTime",
+      "tiers" : {
+        "array" : {
+          "fromCompanies" : "Integer",
+          "monthlyAmount" : "BigDecimal",
+          "toCompanies" : "Integer"
+        }
+      }
     }
   },
   "POST /api/v1/product-fiscal-rules" : {
@@ -8897,6 +9536,164 @@
       "status" : "String",
       "version" : "Integer",
       "year" : "Integer"
+    }
+  },
+  "PUT /api/v1/platform/plans/{id}" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "active" : "Boolean",
+        "code" : "String",
+        "description" : "String",
+        "displayOrder" : "Integer",
+        "id" : "java.util.UUID",
+        "name" : "String",
+        "visibility" : {
+          "enum" : [ "\"PUBLIC\"", "\"PRIVATE\"" ]
+        }
+      }
+    },
+    "response" : {
+      "active" : "boolean",
+      "code" : "String",
+      "description" : "String",
+      "displayOrder" : "int",
+      "firmIds" : {
+        "array" : "java.util.UUID"
+      },
+      "id" : "java.util.UUID",
+      "name" : "String",
+      "versions" : {
+        "array" : {
+          "annualDiscountPercent" : "BigDecimal",
+          "annualEnabled" : "boolean",
+          "id" : "java.util.UUID",
+          "limits" : {
+            "maxCompanies" : "Integer",
+            "maxUsers" : "Integer"
+          },
+          "modules" : {
+            "array" : "String"
+          },
+          "monthlyAmount" : "BigDecimal",
+          "number" : "int",
+          "planId" : "java.util.UUID",
+          "priceStatus" : {
+            "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+          },
+          "pricingModel" : {
+            "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+          },
+          "publishedAt" : "OffsetDateTime",
+          "publishedBy" : "String",
+          "status" : {
+            "enum" : [ "\"DRAFT\"", "\"PUBLISHED\"", "\"SUPERSEDED\"" ]
+          },
+          "supersededAt" : "OffsetDateTime",
+          "tiers" : {
+            "array" : {
+              "fromCompanies" : "Integer",
+              "monthlyAmount" : "BigDecimal",
+              "toCompanies" : "Integer"
+            }
+          }
+        }
+      },
+      "visibility" : {
+        "enum" : [ "\"PUBLIC\"", "\"PRIVATE\"" ]
+      }
+    }
+  },
+  "PUT /api/v1/platform/plans/{id}/firms" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "firmIds" : {
+          "array" : "java.util.UUID"
+        }
+      }
+    },
+    "response" : {
+      "firmIds" : {
+        "array" : "java.util.UUID"
+      }
+    }
+  },
+  "PUT /api/v1/platform/plans/{id}/versions/{versionId}" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "path:versionId" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "annualDiscountPercent" : "BigDecimal",
+        "annualEnabled" : "Boolean",
+        "limits" : {
+          "maxCompanies" : "Integer",
+          "maxUsers" : "Integer"
+        },
+        "modules" : {
+          "array" : "String"
+        },
+        "monthlyAmount" : "BigDecimal",
+        "priceStatus" : {
+          "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+        },
+        "pricingModel" : {
+          "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+        },
+        "tiers" : {
+          "array" : {
+            "fromCompanies" : "Integer",
+            "monthlyAmount" : "BigDecimal",
+            "toCompanies" : "Integer"
+          }
+        }
+      }
+    },
+    "response" : {
+      "annualDiscountPercent" : "BigDecimal",
+      "annualEnabled" : "boolean",
+      "id" : "java.util.UUID",
+      "limits" : {
+        "maxCompanies" : "Integer",
+        "maxUsers" : "Integer"
+      },
+      "modules" : {
+        "array" : "String"
+      },
+      "monthlyAmount" : "BigDecimal",
+      "number" : "int",
+      "planId" : "java.util.UUID",
+      "priceStatus" : {
+        "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+      },
+      "pricingModel" : {
+        "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+      },
+      "publishedAt" : "OffsetDateTime",
+      "publishedBy" : "String",
+      "status" : {
+        "enum" : [ "\"DRAFT\"", "\"PUBLISHED\"", "\"SUPERSEDED\"" ]
+      },
+      "supersededAt" : "OffsetDateTime",
+      "tiers" : {
+        "array" : {
+          "fromCompanies" : "Integer",
+          "monthlyAmount" : "BigDecimal",
+          "toCompanies" : "Integer"
+        }
+      }
     }
   },
   "PUT /api/v1/product-fiscal-rules/{id}" : {

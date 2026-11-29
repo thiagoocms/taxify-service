@@ -20,5 +20,7 @@ public enum FirmEventType {
     /** Recuperação dos meses bloqueados concluída (os meses e as fontes no "depois"). */
     RECOVERY_DONE,
     /** Cadastro não verificado apagado pelo expurgo (F1-RN-03) - sem dado pessoal. */
-    UNVERIFIED_PURGED
+    UNVERIFIED_PURGED,
+    /** O ADMIN pediu a contratação do Taxify com o checkout desligado (spec 2026-11-29, CC-RN-04). */
+    CONTACT_REQUESTED
 }
