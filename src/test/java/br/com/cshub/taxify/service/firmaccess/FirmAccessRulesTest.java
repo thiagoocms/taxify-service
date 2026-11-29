@@ -139,7 +139,10 @@ class FirmAccessRulesTest {
         assertThat(FirmAccessRules.noticeDue(DEC_09, LocalDate.of(2026, 12, 8))).contains(FirmNotificationType.TRIAL_D1);
         assertThat(FirmAccessRules.noticeDue(DEC_09, DEC_09)).contains(FirmNotificationType.TRIAL_D0);
         assertThat(FirmAccessRules.noticeDue(DEC_09, LocalDate.of(2026, 12, 7))).isEmpty();
-        assertThat(FirmAccessRules.noticeDue(DEC_09, DEC_10)).isEmpty();
+        // CC-RN-05 (spec 2026-11-29): the day after the end, TRIAL_EXPIRED; the scheduler sends it only to a firm still
+        // blocked by the expired trial
+        assertThat(FirmAccessRules.noticeDue(DEC_09, DEC_10)).contains(FirmNotificationType.TRIAL_EXPIRED);
+        assertThat(FirmAccessRules.noticeDue(DEC_09, LocalDate.of(2026, 12, 11))).isEmpty();
         assertThat(FirmAccessRules.noticeDue(null, DEC_09)).isEmpty();
     }
 }

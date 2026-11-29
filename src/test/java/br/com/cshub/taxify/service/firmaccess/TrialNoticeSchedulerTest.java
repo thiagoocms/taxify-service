@@ -18,6 +18,8 @@ import br.com.cshub.taxify.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
+import br.com.cshub.taxify.enumerated.BlockedReason;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -32,6 +34,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -66,7 +69,7 @@ class TrialNoticeSchedulerTest {
         User employee = new User(UUID.randomUUID());
         employee.setProfile(UserProfileEnum.EMPLOYEE);
         employee.setEmail("colaborador@ficticio.test");
-        when(subscriptions.findByStatusInAndDeletedIsFalse(List.of(FirmSubscriptionStatus.TRIAL))).thenReturn(List.of(subscription));
+        when(subscriptions.findByStatusInAndDeletedIsFalse(TrialNoticeScheduler.NOTICE_STATUSES)).thenReturn(List.of(subscription));
         when(firms.findFirstByIdAndDeletedIsFalse(firm.getId())).thenReturn(Optional.of(firm));
         when(users.findByAccountingFirm_IdAndDeletedIsFalse(firm.getId())).thenReturn(List.of(admin, employee));
         lenient().when(access.evaluate(any(), any())).thenAnswer(invocation ->
@@ -74,11 +77,73 @@ class TrialNoticeSchedulerTest {
         // the unique key (firm, type, trial_ends_on), in memory
         lenient().when(notifications.existsByAccountingFirmIdAndTypeAndReferenceDate(any(), any(), any()))
                 .thenAnswer(invocation -> sent.contains(invocation.getArgument(1) + "@" + invocation.getArgument(2)));
-        lenient().when(notifications.save(any(FirmNotification.class))).thenAnswer(invocation -> {
+        lenient().when(notifications.saveAndFlush(any(FirmNotification.class))).thenAnswer(invocation -> {
             FirmNotification notification = invocation.getArgument(0);
-            sent.add(notification.getType() + "@" + notification.getReferenceDate());
+            if (!sent.add(notification.getType() + "@" + notification.getReferenceDate())) {
+                throw new DataIntegrityViolationException("Duplicate entry");
+            }
             return notification;
         });
+        lenient().doAnswer(invocation -> {
+            FirmNotification notification = invocation.getArgument(0);
+            sent.remove(notification.getType() + "@" + notification.getReferenceDate());
+            return null;
+        }).when(notifications).delete(any(FirmNotification.class));
+    }
+
+    /** CA-07 (CC-RN-05): the day after the end, still blocked by the trial → 1 TRIAL_EXPIRED, none on the next run. */
+    @Test
+    void theDayAfterTheEndATrialExpiredNotice() {
+        runOn(10, 9);
+        runOn(10, 15);
+        // the agendador of 00:10 wrote the BLOCKED meanwhile: the same notice is not sent again
+        subscription.setStatus(FirmSubscriptionStatus.BLOCKED);
+        subscription.setBlockedReason(BlockedReason.TRIAL_EXPIRED);
+        runOn(10, 16);
+        runOn(11, 9);
+
+        ArgumentCaptor<MailMessage> messages = ArgumentCaptor.forClass(MailMessage.class);
+        verify(mail, times(1)).send(messages.capture());
+        MailMessage message = messages.getValue();
+        assertThat(message.subject()).isEqualTo("Seu teste do Taxify terminou");
+        assertThat(message.to()).containsExactly("dona@ficticio.test");
+        assertThat(message.body()).contains("Escritório Fictício").contains("09/12/2026").contains("somente leitura")
+                .contains("/assinatura");
+        assertThat(sent).containsExactly("TRIAL_EXPIRED@2026-12-09");
+    }
+
+    /** CC-RN-05: released (or suspended) on the day after the end → no TRIAL_EXPIRED. */
+    @Test
+    void noTrialExpiredWhenNoLongerBlockedByTheTrial() {
+        subscription.setStatus(FirmSubscriptionStatus.ACTIVE);
+        runOn(10, 9);
+        subscription.setStatus(FirmSubscriptionStatus.BLOCKED);
+        subscription.setBlockedReason(BlockedReason.MANUAL);
+        runOn(10, 10);
+
+        verify(mail, never()).send(any());
+    }
+
+    /** B-CC-03: the notice is reserved before sending - the instance that loses the unique key sends nothing. */
+    @Test
+    void twoInstancesSendOneNotice() {
+        clock.set(LocalDateTime.of(2026, 12, 6, 9, 0));
+        // the other instance reserved it between our check and our INSERT
+        when(notifications.existsByAccountingFirmIdAndTypeAndReferenceDate(any(), any(), any())).thenReturn(false);
+        sent.add("TRIAL_D3@2026-12-09");
+
+        assertThat(scheduler.sendDue()).isZero();
+        verify(mail, never()).send(any());
+    }
+
+    @Test
+    void theD3TextPointsToThePlans() {
+        runOn(6, 9);
+
+        ArgumentCaptor<MailMessage> messages = ArgumentCaptor.forClass(MailMessage.class);
+        verify(mail).send(messages.capture());
+        assertThat(messages.getValue().body()).contains("veja os planos em").contains("/assinatura")
+                .doesNotContain("fale com a CS Hub");
     }
 
     private void runOn(int day, int hour) {
