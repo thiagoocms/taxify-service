@@ -1,6 +1,8 @@
 package br.com.cshub.taxify.repository;
 
+import br.com.cshub.taxify.domain.capture.nsu.NotDeliveredRetry;
 import br.com.cshub.taxify.domain.capture.nsu.ReadFailure;
+import br.com.cshub.taxify.enumerated.ReadFailureReason;
 import br.com.cshub.taxify.enumerated.ReadFailureStatus;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -36,8 +38,13 @@ public class CaptureReadFailureRepository {
                       Instant lastAttemptAt) {
     }
 
-    /** The open failures of a stream: {@code pending}, {@code stillFailing} and the pending ones older than 48 h. */
-    public record OpenCounts(int pending, int stillFailing, int pendingOverLimit) {
+    /**
+     * The open failures of a stream: {@code pending}, {@code stillFailing} and the pending ones older than 48 h;
+     * {@code notDeliveredLost}: the NSUs not delivered whose reconsulta expired recently (NSU-RN-10, health).
+     */
+    public record OpenCounts(int pending, int stillFailing, int pendingOverLimit, int notDeliveredLost) {
+        public static final OpenCounts NONE = new OpenCounts(0, 0, 0, 0);
+
         public int open() {
             return pending + stillFailing;
         }
@@ -73,12 +80,16 @@ public class CaptureReadFailureRepository {
                     .addValue("lotFrom", lotFrom).addValue("lotTo", lotTo).addValue("nsu", failure.nsu())
                     .addValue("reason", failure.reason().name()).addValue("root", failure.rootElement()).addValue("namespace", failure.rootNamespace())
                     .addValue("ingestion", failure.ingestionReason()).addValue("status", ReadFailureStatus.PENDING.name())
-                    .addValue("version", readerVersion).addValue("now", CaptureStreamRepository.utc(now)));
+                    .addValue("version", readerVersion).addValue("now", CaptureStreamRepository.utc(now))
+                    // NSU-RN-10: an NSU not delivered is due for its reconsulta on its own, without a request
+                    .addValue("due", failure.reason() == ReadFailureReason.NOT_DELIVERED
+                            ? CaptureStreamRepository.utc(NotDeliveredRetry.firstAt(now)) : null));
         }
         jdbc.batchUpdate("INSERT INTO capture_read_failures (id, stream_id, lot_from, lot_to, nsu, reason, root_element,"
-                + " root_namespace, ingestion_reason, status, attempts, reader_version, detected_at, created_by, created_date)"
+                + " root_namespace, ingestion_reason, status, attempts, reader_version, detected_at, reprocess_requested_at,"
+                + " created_by, created_date)"
                 + " VALUES (:id, :streamId, :lotFrom, :lotTo, :nsu, :reason, :root, :namespace, :ingestion, :status, 0, :version, :now,"
-                + " 'system', :now)", batch.toArray(new SqlParameterSource[0]));
+                + " :due, 'system', :now)", batch.toArray(new SqlParameterSource[0]));
     }
 
     /** A failure found again by a reprocess, one row per NSU (N2-RN-32), already {@code STILL_FAILING}. */
@@ -96,15 +107,34 @@ public class CaptureReadFailureRepository {
 
     /**
      * N2-RN-32: the open failures of the stream the cycle must try again - asked for by the platform
-     * ({@code reprocess_requested_at}) or, with {@code auto}, recorded by an older reader.
+     * ({@code reprocess_requested_at}) or, with {@code auto}, recorded by an older reader. A request in the future is the
+     * next reconsulta of an NSU not delivered (NSU-RN-10): not due yet.
      */
-    public List<Row> findDue(String streamId, int readerVersion, boolean auto, int limit) {
+    public List<Row> findDue(String streamId, int readerVersion, boolean auto, int limit, Instant now) {
         return jdbc.query("SELECT " + COLUMNS + " FROM capture_read_failures f JOIN capture_stream s ON s.id = f.stream_id"
                         + " WHERE f.stream_id = :streamId AND f.status IN " + OPEN
-                        + " AND (f.reprocess_requested_at IS NOT NULL OR (:auto AND f.reader_version < :version))"
+                        + " AND (f.reprocess_requested_at <= :now OR (:auto AND f.reader_version < :version"
+                        + " AND f.reason <> 'NOT_DELIVERED'))"
                         + " ORDER BY f.detected_at, f.id LIMIT :limit",
                 new MapSqlParameterSource().addValue("streamId", streamId).addValue("auto", auto)
-                        .addValue("version", readerVersion).addValue("limit", limit), MAPPER);
+                        .addValue("version", readerVersion).addValue("limit", limit)
+                        .addValue("now", CaptureStreamRepository.utc(now)), MAPPER);
+    }
+
+    /**
+     * NSU-RN-10: a reconsulta of an NSU not delivered that found nothing again - one more attempt and the next one at
+     * {@code nextAt}, or, with {@code nextAt} null (attempts over), {@code EXPIRED}. {@code attempts} is assigned last:
+     * MySQL evaluates the assignments in order.
+     */
+    public int retryNotDelivered(String id, Instant nextAt, int readerVersion, Instant now) {
+        return jdbc.update("UPDATE capture_read_failures SET status = IF(:next IS NULL, 'EXPIRED', 'STILL_FAILING'),"
+                        + " reprocess_requested_at = :next, closed_at = IF(:next IS NULL, :now, NULL),"
+                        + " reader_version = :version, last_attempt_at = :now, last_modified_by = 'system',"
+                        + " last_modified_date = :now, attempts = attempts + 1"
+                        + " WHERE id = :id AND status IN " + OPEN,
+                new MapSqlParameterSource().addValue("id", id).addValue("version", readerVersion)
+                        .addValue("next", nextAt == null ? null : CaptureStreamRepository.utc(nextAt))
+                        .addValue("now", CaptureStreamRepository.utc(now)));
     }
 
     /** The other open rows of the same lot (no NSU known): a lot with two broken documents has two of them. */
@@ -158,18 +188,31 @@ public class CaptureReadFailureRepository {
                 + " AND status IN " + OPEN + filter, params);
     }
 
-    /** The open failures of each stream, one grouped query (health and panels). Streams without any are absent. */
+    /** As below, without the expired NSUs not delivered (the panels). */
     public Map<String, OpenCounts> openCounts(Collection<String> streamIds, Instant olderThan) {
+        return openCounts(streamIds, olderThan, null);
+    }
+
+    /**
+     * The open failures of each stream, one grouped query (health and panels). Streams without any are absent.
+     * {@code lostSince} (null = not counted): the NSUs not delivered that expired at or after it (NSU-RN-10).
+     */
+    public Map<String, OpenCounts> openCounts(Collection<String> streamIds, Instant olderThan, Instant lostSince) {
         Map<String, OpenCounts> counts = new HashMap<>();
         if (streamIds.isEmpty()) {
             return counts;
         }
+        String lost = lostSince == null ? ""
+                : " OR (status = 'EXPIRED' AND reason = 'NOT_DELIVERED' AND closed_at >= :lostSince)";
         jdbc.query("SELECT stream_id, SUM(status = 'PENDING') AS pending, SUM(status = 'STILL_FAILING') AS failing,"
-                        + " SUM(status = 'PENDING' AND detected_at < :limit) AS old FROM capture_read_failures"
-                        + " WHERE stream_id IN (:ids) AND status IN " + OPEN + " GROUP BY stream_id",
-                new MapSqlParameterSource().addValue("ids", streamIds).addValue("limit", CaptureStreamRepository.utc(olderThan)),
+                        + " SUM(status = 'PENDING' AND detected_at < :limit) AS old, SUM(status = 'EXPIRED') AS lost"
+                        + " FROM capture_read_failures WHERE stream_id IN (:ids) AND (status IN " + OPEN + lost + ")"
+                        + " GROUP BY stream_id",
+                new MapSqlParameterSource().addValue("ids", streamIds).addValue("limit", CaptureStreamRepository.utc(olderThan))
+                        .addValue("lostSince", lostSince == null ? null : CaptureStreamRepository.utc(lostSince)),
                 (RowMapper<Void>) (rs, i) -> {
-                    counts.put(rs.getString("stream_id"), new OpenCounts(rs.getInt("pending"), rs.getInt("failing"), rs.getInt("old")));
+                    counts.put(rs.getString("stream_id"), new OpenCounts(rs.getInt("pending"), rs.getInt("failing"),
+                            rs.getInt("old"), rs.getInt("lost")));
                     return null;
                 });
         return counts;

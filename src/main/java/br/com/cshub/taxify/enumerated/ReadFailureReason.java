@@ -23,5 +23,10 @@ public enum ReadFailureReason {
     /** The document matched a company and the ingestion refused it. */
     INGESTION_REJECTED,
     /** Skipped in the isolation of a batch that kept failing to store (NSU-RN-08). */
-    STORE_SKIPPED
+    STORE_SKIPPED,
+    /**
+     * NSU-RN-10: an NSU of the batch the provider did not deliver (not even one by one). Skipped at once; the row (NSU
+     * filled, no content) drives the reconsulta until it is found or expires.
+     */
+    NOT_DELIVERED
 }

@@ -127,7 +127,9 @@ public class NsuLotWriter {
         counters.parseErrors = 0; // counted when the documents were first read
         boolean clean = stillFailing.isEmpty() && rejected.isEmpty();
         boolean lotRow = failure.nsu() == null;
-        if (lotRow) {
+        // NSU-RN-10: an NSU not delivered before that came now is resolved; what fails in it now is a row of its own
+        boolean replaced = lotRow || ReadFailureReason.NOT_DELIVERED.name().equals(failure.reason());
+        if (replaced) {
             for (ReadFailure found : stillFailing) {
                 failureRepository.insertStillFailing(streamId, failure.lotFrom(), failure.lotTo(), found,
                         FiscalXmlEnvelopeReader.VERSION, now);
@@ -137,7 +139,7 @@ public class NsuLotWriter {
                         FiscalXmlEnvelopeReader.VERSION, now);
             }
         }
-        int closed = failureRepository.finishAttempt(failure.id(), lotRow || clean ? ReadFailureStatus.RESOLVED
+        int closed = failureRepository.finishAttempt(failure.id(), replaced || clean ? ReadFailureStatus.RESOLVED
                 : ReadFailureStatus.STILL_FAILING, FiscalXmlEnvelopeReader.VERSION, now);
         if (lotRow) {
             for (String sibling : siblingIds) {

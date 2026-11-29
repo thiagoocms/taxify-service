@@ -5,6 +5,7 @@ import br.com.cshub.taxify.common.DocumentNumbers;
 import br.com.cshub.taxify.common.DuplicateKeys;
 import br.com.cshub.taxify.config.ClockConfig;
 import br.com.cshub.taxify.config.SiegNsuProperties;
+import br.com.cshub.taxify.domain.capture.nsu.NotDeliveredRetry;
 import br.com.cshub.taxify.domain.capture.nsu.NsuAdvance;
 import br.com.cshub.taxify.domain.capture.nsu.NsuCounters;
 import br.com.cshub.taxify.domain.capture.nsu.NsuRange;
@@ -368,6 +369,7 @@ public class NsuCaptureService {
         private final NsuCounters pending = new NsuCounters();
         private final Long cursorFrom;
         private Long cursor;
+        /** NSU-RN-10: the first NSU of a batch that came wholly empty, held for the next tick, and its ticks. */
         private Long missingCursor;
         private int missingAttempts;
         private NsuRange range;
@@ -599,8 +601,12 @@ public class NsuCaptureService {
             NsuCounters routingCounters = batchCounters;
             List<ReadFailure> lotFailures = new ArrayList<>();
             List<NsuLotWriter.Routed> routed = timed(() -> route(fetchedXmls, fetchedNsus, routingCounters, lotFailures), false);
-            NsuLotWriter.Lot lot = new NsuLotWriter.Lot(from, to, lotFailures);
+            // NSU-RN-10: a missing NSU is skipped at once (the cycle goes on) and recorded for the reconsulta
             NsuAdvance advance = NsuAdvance.after(from, to, delivered, missingCursor, missingAttempts, properties.getMaxRetries());
+            for (long nsu : advance.skipped()) {
+                lotFailures.add(new ReadFailure(ReadFailureReason.NOT_DELIVERED, null, nsu, null));
+            }
+            NsuLotWriter.Lot lot = new NsuLotWriter.Lot(from, to, lotFailures);
             batchCounters.skippedNsu += advance.skipped().size();
             CaptureStreamCode warning = advance.skipped().isEmpty() ? null : CaptureStreamCode.NSU_SKIPPED;
             warned |= warning != null;
@@ -647,7 +653,7 @@ public class NsuCaptureService {
             cursor = advance.cursor();
             missingCursor = advance.missingCursor();
             missingAttempts = advance.missingAttempts();
-            return advance.missingCursor() == null;
+            return advance.missingCursor() == null; // a wholly empty batch held: the provider is not answering, stop
         }
 
         /**
@@ -735,7 +741,7 @@ public class NsuCaptureService {
             try {
                 expired = failureRepository.expireBefore(streamId, range.first(), clock.instant());
                 for (CaptureReadFailureRepository.Row row : failureRepository.findDue(streamId, FiscalXmlEnvelopeReader.VERSION,
-                        properties.isReadFailureAutoReprocess(), perTick)) {
+                        properties.isReadFailureAutoReprocess(), perTick, clock.instant())) {
                     if (closedThisTick.contains(row.id())) {
                         continue; // closed with the lot row that was just reprocessed
                     }
@@ -795,6 +801,9 @@ public class NsuCaptureService {
                 }
             }
             counters.fetched += xmls.size();
+            if (xmls.isEmpty() && ReadFailureReason.NOT_DELIVERED.name().equals(row.reason())) {
+                return notDeliveredAgain(row, counters);
+            }
             List<ReadFailure> failing = new ArrayList<>();
             List<NsuLotWriter.Routed> routed = timed(() -> route(xmls, xmlNsus, counters, failing), false);
             // the same documents were counted when they were first read
@@ -807,6 +816,18 @@ public class NsuCaptureService {
             closedThisTick.addAll(siblings);
             total.add(counters);
             return clean ? ReadFailureStatus.RESOLVED : ReadFailureStatus.STILL_FAILING;
+        }
+
+        /**
+         * NSU-RN-10: the reconsulta of an NSU not delivered found nothing again - the next one later (the wait doubles),
+         * or the row expires after {@code TAXIFY_SIEG_NSU_MAX_RETRIES} attempts. The cursor never moves.
+         */
+        private ReadFailureStatus notDeliveredAgain(CaptureReadFailureRepository.Row row, NsuCounters counters) {
+            pending.requests += counters.requests;
+            Instant now = clock.instant();
+            Instant next = NotDeliveredRetry.next(row.attempts() + 1, properties.getMaxRetries(), now).orElse(null);
+            failureRepository.retryNotDelivered(row.id(), next, FiscalXmlEnvelopeReader.VERSION, now);
+            return next == null ? ReadFailureStatus.EXPIRED : ReadFailureStatus.STILL_FAILING;
         }
 
         /** The lease for one more batch; false = lost (another instance took the stream). */

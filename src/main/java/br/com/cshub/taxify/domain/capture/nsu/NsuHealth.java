@@ -26,7 +26,8 @@ public final class NsuHealth {
      * @param warningCode        {@code capture_stream.warning_code}
      * @param firstLoadDone      {@code first_load_done_at} is set (the first load is over)
      * @param upToDateReference  {@code last_up_to_date_at}, else {@code first_load_done_at}: when the stream was last at the end
-     * @param gapNotRecovered    an {@code NSU_GAP} recovery task open for more than 24 h
+     * @param gapNotRecovered    an {@code NSU_GAP} recovery task open for more than 24 h, or an NSU not delivered
+     *                           whose reconsulta expired in the last 24 h (NSU-RN-10)
      * @param pendingOver48h     read failures {@code PENDING} for more than 48 h
      * @param stillFailing       read failures {@code STILL_FAILING}
      * @param skippedNsuToday    {@code skipped_nsu} of today

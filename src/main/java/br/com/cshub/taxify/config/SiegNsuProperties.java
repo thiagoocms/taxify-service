@@ -32,7 +32,10 @@ public class SiegNsuProperties {
     private int tickBudgetSeconds = 60;
     /** TAXIFY_SIEG_NSU_LEASE_SECONDS */
     private int leaseSeconds = 300;
-    /** TAXIFY_SIEG_NSU_MAX_RETRIES */
+    /**
+     * TAXIFY_SIEG_NSU_MAX_RETRIES: the reconsultas of an NSU not delivered before it expires and the ticks a wholly empty
+     * batch is held (NSU-RN-10), and the store failures of a batch in a row before it is isolated (NSU-RN-08).
+     */
     private int maxRetries = 5;
     /** TAXIFY_SIEG_NSU_START_MONTHS_BACK (1 = current + previous) */
     private int startMonthsBack = 1;
