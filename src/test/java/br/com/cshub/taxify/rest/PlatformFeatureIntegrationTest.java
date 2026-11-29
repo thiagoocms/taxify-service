@@ -207,9 +207,13 @@ class PlatformFeatureIntegrationTest {
         JsonNode pilot = it.ok(stage(CALC, "PILOT", REASON, 0), admin);
         assertThat(pilot.get("stage").asText()).isEqualTo("PILOT");
         assertThat(pilot.get("version").asLong()).isEqualTo(1);
+        assertThat(pilot.get("viewer").get("platformOwner").asBoolean()).isFalse();
+        assertThat(pilot.get("moduleEnabled").asBoolean()).isTrue();
+        assertThat(it.ok(get(CALC), owner).get("viewer").get("platformOwner").asBoolean()).isTrue();
 
         MvcResult toGeneral = expectError(stage(CALC, "GENERAL", REASON, 1), admin, 403, "error.feature.flag.owner.required");
         assertThat(it.body(toGeneral).get("action").asText()).isEqualTo("STAGE_GENERAL");
+        assertThat(it.body(toGeneral).get("message").asText()).isEqualTo("Só o dono da plataforma pode fazer esta mudança.");
         assertThat(messages()).anyMatch(m -> m.startsWith("feature.owner.denied key=" + FeatureKeys.IBS_CBS_CALCULATOR
                 + " action=STAGE_GENERAL actorUserId="));
 
@@ -237,6 +241,10 @@ class PlatformFeatureIntegrationTest {
         tick();
         assertThat(it.ok(stage(CALC, "DEVELOPMENT", REASON, 4), owner).get("stage").asText()).isEqualTo("DEVELOPMENT");
 
+        JsonNode eventsPage = it.ok(get(CALC + "/events").param("size", "4"), admin);
+        assertThat(eventsPage.get("number").asInt()).isZero();
+        assertThat(eventsPage.get("totalPages").asInt()).isEqualTo(2);
+        assertThat(eventsPage.get("last").asBoolean()).isFalse();
         JsonNode events = it.ok(get(CALC + "/events"), admin).get("content");
         assertThat(events).extracting(e -> e.get("type").asText()).containsExactly("STAGE_CHANGED", "STAGE_CHANGED",
                 "KILL_SWITCH_OFF", "KILL_SWITCH_ON", "STAGE_CHANGED", "SEEDED");
@@ -313,6 +321,7 @@ class PlatformFeatureIntegrationTest {
             MvcResult conflict = results.stream().filter(r -> status(r) == 409).findFirst().orElseThrow();
             assertThat(it.code(conflict)).isEqualTo("error.feature.flag.concurrent.update");
             assertThat(it.body(conflict).get("currentVersion").asLong()).isEqualTo(1);
+            assertThat(it.body(conflict).get("message").asText()).startsWith("Outra pessoa alterou");
         } finally {
             pool.shutdownNow();
         }
@@ -339,6 +348,7 @@ class PlatformFeatureIntegrationTest {
         MvcResult invalid = expectError(firms(CALC, List.of(firmA, unknown, deleted), REASON, 0), admin, 400,
                 "error.feature.flag.firms.invalid");
         assertThat(it.body(invalid).get("invalidFirmIds")).extracting(JsonNode::asText).containsExactly(unknown, deleted);
+        assertThat(it.body(invalid).has("details") && it.body(invalid).get("details").has("invalidFirmIds")).isFalse();
 
         JsonNode detail = it.ok(firms(CALC, List.of(firmB, firmA, firmA), REASON, 0), admin);
         assertThat(detail.get("firmCount").asInt()).isEqualTo(2);

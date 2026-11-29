@@ -283,7 +283,9 @@ public class PlatformFeatureService {
                         access.get(row.firmId()) == null ? null : access.get(row.firmId()).status(),
                         PlatformFeatureMapper.recife(row.addedAt()), row.addedBy()))
                 .toList();
-        return PlatformFeatureDetailDTO.of(toItem(flag, firms.size(), featureService.moduleEnabled()), firms);
+        boolean moduleEnabled = featureService.moduleEnabled();
+        return PlatformFeatureDetailDTO.of(toItem(flag, firms.size(), moduleEnabled), firms,
+                new PlatformFeaturePageDTO.Viewer(viewerIsOwner()), moduleEnabled);
     }
 
     private PlatformFeatureDTO toItem(FeatureFlag flag, int firmCount, boolean moduleEnabled) {
