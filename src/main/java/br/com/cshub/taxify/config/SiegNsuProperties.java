@@ -223,6 +223,20 @@ public class SiegNsuProperties {
      * the 300 s of the cron), whatever its own budget.
      */
     private int tickHardDeadlineSeconds = 270;
+    /**
+     * TAXIFY_SIEG_NSU_SENTINEL_COUNT_ENABLED (N2-RN-11, P-N2-07): for a firm out of the parallel, the period mode still
+     * counts ({@code contar-xmls} only, never a download) each company's sides of the current month (and, up to day 10,
+     * the previous one), at most once every 24 h each.
+     */
+    private boolean sentinelCountEnabled = false;
+
+    public boolean isSentinelCountEnabled() {
+        return sentinelCountEnabled;
+    }
+
+    public void setSentinelCountEnabled(boolean sentinelCountEnabled) {
+        this.sentinelCountEnabled = sentinelCountEnabled;
+    }
 
     public int getFirstLoadsPerInstance() {
         return firstLoadsPerInstance;

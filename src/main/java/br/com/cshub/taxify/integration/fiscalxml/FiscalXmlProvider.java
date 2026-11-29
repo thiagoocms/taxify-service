@@ -75,6 +75,14 @@ public interface FiscalXmlProvider {
      * Recovery of a blocked period (QA-02): page {@code page} of the side's notes issued in [from, to]. Empty = this
      * provider has no recovery (the recovery skips it).
      */
+    /**
+     * N2-RN-10a, 11: only the provider's count of a side and window (no download), recorded like any count; what it
+     * says is missing of the NF-e (count - known difference - delivered). Empty = no count (failed or not supported).
+     */
+    default java.util.Optional<Integer> countShortfall(UUID companyId, FiscalXmlSide side, LocalDate from, LocalDate to) {
+        return java.util.Optional.empty();
+    }
+
     default java.util.Optional<RecoveryPage> recoverPage(UUID companyId, FiscalXmlSide side, LocalDate from, LocalDate to, int page) {
         return java.util.Optional.empty();
     }

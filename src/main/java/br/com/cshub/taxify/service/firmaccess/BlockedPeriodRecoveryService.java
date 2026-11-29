@@ -1,5 +1,8 @@
 package br.com.cshub.taxify.service.firmaccess;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import br.com.cshub.taxify.enumerated.RecoveryTaskOrigin;
+import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
 import br.com.cshub.taxify.enumerated.RecoveryTaskSource;
 import br.com.cshub.taxify.enumerated.RecoveryTaskStatus;
 
@@ -67,6 +70,8 @@ public class BlockedPeriodRecoveryService {
     /** Falhas seguidas até o pedaço ser encerrado (SKIPPED) - não fica "recuperando" para sempre. */
     static final int MAX_ATTEMPTS = 10;
     static final String TRUNCATED = "truncated";
+    /** N2-RN-10a: a queued request of a month the NSU reaches, closed by the count alone (nothing was missing). */
+    static final String NOTHING_MISSING = "nothing missing";
 
     private final RecoveryTaskRepository taskRepository;
     private final FirmSubscriptionRepository subscriptionRepository;
@@ -91,6 +96,14 @@ public class BlockedPeriodRecoveryService {
         this.properties = properties;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
+    }
+
+    /** Optional (absent in the slim test wirings): the NSU mode, for the requests of a month the NSU reaches. */
+    private NsuModeService nsuModeService;
+
+    @Autowired(required = false)
+    public void setNsuModeService(NsuModeService nsuModeService) {
+        this.nsuModeService = nsuModeService;
     }
 
     // ------------------------------------------------------------------ scheduling (on the reactivation)
@@ -227,6 +240,12 @@ public class BlockedPeriodRecoveryService {
             switch (task.getSource()) {
                 case SIEG_NFE_RECEIVED, SIEG_NFE_ISSUED -> {
                     FiscalXmlSide side = task.getSource() == RecoveryTaskSource.SIEG_NFE_ISSUED ? FiscalXmlSide.ISSUED : FiscalXmlSide.RECEIVED;
+                    if (nothingMissing(provider, company, task, side)) {
+                        task.finish(RecoveryTaskStatus.DONE, NOTHING_MISSING, now);
+                        log.info("recovery.nothing.missing firm={} company={} source={}", task.getAccountingFirmId(),
+                                company.getId(), task.getSource());
+                        break;
+                    }
                     Optional<FiscalXmlProvider.RecoveryPage> page = provider.recoverPage(company.getId(), side,
                             task.getPeriodStart(), task.getPeriodEnd(), task.getPageCursor());
                     if (page.isEmpty()) {
@@ -265,6 +284,21 @@ public class BlockedPeriodRecoveryService {
             completeIfFinished(task.getAccountingFirmId());
         }
         return new SiegStep(true, failure, gaveUp);
+    }
+
+    /**
+     * N2-RN-10a (CA-N2-11): um "Buscar no SIEG" ({@code MANUAL_PERIOD}) de mês que o NSU alcança, com o NSU ligado no
+     * escritório, primeiro só conta ({@code contar-xmls}) e não baixa nada quando não falta nota; sem contagem (falhou),
+     * baixa como antes. Só no primeiro passo do pedido (página 0): depois de começar, segue página a página.
+     */
+    private boolean nothingMissing(FiscalXmlProvider provider, Company company, RecoveryTask task, FiscalXmlSide side) {
+        if (nsuModeService == null || task.getOrigin() != RecoveryTaskOrigin.MANUAL_PERIOD || task.getPageCursor() != 0
+                || !nsuModeService.nsuOn(task.getAccountingFirmId())
+                || !nsuModeService.reachMonths().contains(YearMonth.from(task.getPeriodStart()))) {
+            return false;
+        }
+        return provider.countShortfall(company.getId(), side, task.getPeriodStart(), task.getPeriodEnd())
+                .map(missing -> missing == 0).orElse(false);
     }
 
     /**

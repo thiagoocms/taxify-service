@@ -37,6 +37,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.nio.file.Path;
+import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -382,6 +383,29 @@ class FiscalXmlIntegrationServiceSyncTest {
     /** The received side, as the scheduler calls it - the existing tests are about that side. */
     private XmlDownloadFilterDTO filter(LocalDate dataEmissaoInicio, LocalDate dataEmissaoFim) {
         return filter(dataEmissaoInicio, dataEmissaoFim, FiscalXmlSide.RECEIVED);
+    }
+
+    @Test
+    void theCountOnlyRecordsTheCountAndSaysWhatTheNsuAndThePeriodModeLeftMissing() {
+        // N2-RN-10a, 11 (CT-N2-06 numbers): SIEG counts 40 received NF-e, 2 known missing, 37 delivered in any mode
+        when(siegClient.countXmls(any(SiegDownloadXmlsRequest.class), any())).thenReturn(new SiegDocumentCounts(40, 0));
+        when(goodsInvoiceRepository.countSeenIn(eq(companyId), eq(false), any(), any(), eq(DocumentSourceKey.SIEG))).thenReturn(37L);
+        counts.gap(company, CaptureSide.RECEIVED, NOVEMBER, 2);
+
+        Optional<Integer> missing = service.countSiegShortfall(companyId, FiscalXmlSide.RECEIVED, NOVEMBER.atDay(1), NOVEMBER.atEndOfMonth());
+
+        assertThat(missing).contains(1);
+        assertThat(counts.require(companyId, CaptureSide.RECEIVED, NOVEMBER).getProviderTotal()).isEqualTo(40);
+        verify(siegClient, never()).downloadXmls(any(), any());
+        ArgumentCaptor<SiegDownloadXmlsRequest> request = ArgumentCaptor.forClass(SiegDownloadXmlsRequest.class);
+        verify(siegClient).countXmls(request.capture(), any());
+        assertThat(request.getValue().cnpjDest()).isEqualTo("11594485000105");
+
+        // with 38 delivered nothing is missing; a failed count says nothing
+        when(goodsInvoiceRepository.countSeenIn(eq(companyId), eq(false), any(), any(), eq(DocumentSourceKey.SIEG))).thenReturn(38L);
+        assertThat(service.countSiegShortfall(companyId, FiscalXmlSide.RECEIVED, NOVEMBER.atDay(1), NOVEMBER.atEndOfMonth())).contains(0);
+        when(siegClient.countXmls(any(SiegDownloadXmlsRequest.class), any())).thenThrow(new RuntimeException("SIEG fora"));
+        assertThat(service.countSiegShortfall(companyId, FiscalXmlSide.RECEIVED, NOVEMBER.atDay(1), NOVEMBER.atEndOfMonth())).isEmpty();
     }
 
     private XmlDownloadFilterDTO filter(LocalDate dataEmissaoInicio, LocalDate dataEmissaoFim, FiscalXmlSide side) {

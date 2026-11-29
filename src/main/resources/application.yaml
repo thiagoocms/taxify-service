@@ -321,6 +321,9 @@ taxify:
     # tick, os outros esperam a vez (FIRST_LOAD_WAITING); nenhum ciclo passa de N s desde o início do tick (cron 300 s).
     first-loads-per-instance: ${TAXIFY_SIEG_NSU_FIRST_LOADS_PER_INSTANCE:1}
     tick-hard-deadline-seconds: ${TAXIFY_SIEG_NSU_TICK_HARD_DEADLINE_SECONDS:270}
+    # Sentinela de contagem (N2-RN-11): no escritório em NSU, o modo período só conta (contar-xmls, faixa de 5/min por
+    # chave) os dois lados do mês corrente e, até o dia 10, do anterior; uma vez a cada 24 h por empresa, lado e mês.
+    sentinel-count-enabled: ${TAXIFY_SIEG_NSU_SENTINEL_COUNT_ENABLED:false}
     # Erros de leitura (N2-RN-32, 34): o ciclo tenta de novo as falhas pedidas pela plataforma ou de leitor mais antigo, até N lotes por tick.
     # Saúde do fluxo (N2-RN-37): limites em minutos sem ficar em dia e falhas seguidas até CRITICAL.
     health-attention-stale-minutes: ${TAXIFY_SIEG_NSU_HEALTH_ATTENTION_STALE_MINUTES:30}

@@ -966,6 +966,34 @@ public class FiscalXmlIntegrationService {
         return persistAll(company, siegClient.downloadXmls(request, apiKey), DocumentSourceKey.SIEG, false);
     }
 
+    /**
+     * N2-RN-10a and 11: SIEG's count of one side and month only ({@code contar-xmls}, never {@code baixar-xmls}),
+     * recorded on the month's row like any count (with the NFC-e and CT-e of the same answer, N2-RN-06), and what it
+     * says is missing: the count - the month's known difference - the NF-e the SIEG delivered in any mode (the period
+     * mode and the NSU together). Empty when the count failed. Counts and ids only.
+     */
+    @Transactional
+    public Optional<Integer> countSiegShortfall(UUID companyId, FiscalXmlSide side, LocalDate from, LocalDate to) {
+        Company company = findCompanyWithCnpj(companyId.toString());
+        String cnpj = DocumentNumbers.onlyDigits(company.getDocument().getNumber());
+        String apiKey = firmIntegrationService.getApiKey(company.getAccountingFirm().getId(), IntegrationType.SIEG);
+        SiegDownloadXmlsRequest request = new SiegDownloadXmlsRequest(TIPO_XML_NFE, PAGE_SIZE, 0, startOfDayUtc(from),
+                endOfDayUtc(to), side == FiscalXmlSide.ISSUED ? cnpj : null, side == FiscalXmlSide.RECEIVED ? cnpj : null, true);
+        SiegDocumentCounts counts = countDocuments(company, request, apiKey);
+        if (counts == null) {
+            return Optional.empty();
+        }
+        YearMonth month = YearMonth.from(from);
+        recordOtherTypeCounts(company, side, month, counts);
+        CaptureCounts control = countsService.siegNfe(company);
+        control.rowFor(side.captureSide(), month).recordProviderCount(counts.nfe(), LocalDateTime.now(clock));
+        countsService.save(control);
+        long delivered = goodsInvoiceRepository.countSeenIn(companyId, side.ownIssue(), IssuePeriod.siegStart(from),
+                IssuePeriod.siegEndExclusive(to), DocumentSourceKey.SIEG);
+        int knownGap = control.knownGap(side.captureSide(), month);
+        return Optional.of((int) Math.max(0, counts.nfe() - knownGap - delivered));
+    }
+
     public static int pageSize() {
         return PAGE_SIZE;
     }

@@ -86,6 +86,11 @@ public class SiegFiscalXmlProvider implements FiscalXmlProvider {
     }
 
     @Override
+    public Optional<Integer> countShortfall(UUID companyId, FiscalXmlSide side, LocalDate from, LocalDate to) {
+        return integrationService.countSiegShortfall(companyId, side, from, to);
+    }
+
+    @Override
     public int syncServiceInvoices(UUID companyId, LocalDate from, LocalDate to) {
         return serviceInvoiceService.syncFromSieg(companyId, from, to).persistedNew();
     }
