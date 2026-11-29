@@ -23,7 +23,8 @@ public final class InListChunks {
     }
 
     public static <I, R> List<R> query(Collection<I> ids, Function<List<I>, List<R>> query) {
-        List<I> all = ids instanceof List<I> list ? list : new ArrayList<>(ids);
+        // Distinct: an id repeated across two slices would be counted twice by callers that merge per company.
+        List<I> all = new ArrayList<>(new java.util.LinkedHashSet<>(ids));
         if (all.size() <= SIZE) {
             return query.apply(all);
         }
