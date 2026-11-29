@@ -17,6 +17,18 @@ import java.util.UUID;
 @Repository
 public interface CompanyRepository extends AbstractJpaRepository<Company, UUID> {
 
+    /**
+     * Every company (soft-deleted ones included, as the inherited method), the CNPJ in the same query - the eager
+     * document would otherwise cost one more query per batch of companies (the schedulers read them all every tick).
+     */
+    @Override
+    @EntityGraph(attributePaths = "document")
+    List<Company> findAll();
+
+    /** {@link #findByAccountingFirm_IdAndDeletedIsFalseOrderByNameAsc} of several firms in one query (the schedulers). */
+    @EntityGraph(attributePaths = "document")
+    List<Company> findByAccountingFirm_IdInAndDeletedIsFalseOrderByNameAsc(Collection<UUID> accountingFirmIds);
+
     /** Soft-deleted ones included - the Acessórias import must not re-create a company the firm deleted. */
     List<Company> findByAccountingFirm_Id(UUID accountingFirmId);
 

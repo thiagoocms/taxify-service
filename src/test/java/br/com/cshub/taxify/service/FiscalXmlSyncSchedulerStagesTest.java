@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.support.CurrentPlanStubs;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.document.Document;
 import br.com.cshub.taxify.domain.plan.Plan;
@@ -99,6 +100,7 @@ class FiscalXmlSyncSchedulerStagesTest {
                 .thenReturn(Optional.of(subscription));
         lenient().when(companyRepository.findAll()).thenReturn(List.of(company));
         lenient().when(syncControlRepository.findAllCompanyIds()).thenReturn(List.of(company.getId()));
+        CurrentPlanStubs.fromPerCompanyStubs(subscriptionRepository, () -> List.of(company.getId()));
     }
 
     /** The capture counts per side and month (FD-RN-32). */

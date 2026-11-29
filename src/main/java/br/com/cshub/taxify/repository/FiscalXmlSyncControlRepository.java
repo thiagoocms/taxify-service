@@ -22,9 +22,11 @@ public interface FiscalXmlSyncControlRepository extends AbstractJpaRepository<Fi
     /**
      * Company eagerly fetched so {@link br.com.cshub.taxify.service.FiscalXmlSyncScheduler}
      * can read {@code control.getCompany()} outside a transaction without a
-     * LazyInitializationException.
+     * LazyInitializationException - and its CNPJ in the same query (the eager document would cost one more query per
+     * batch of companies, every tick).
      */
-    @Query("select fxsc from FiscalXmlSyncControl fxsc join fetch fxsc.company where fxsc.deleted = false")
+    @Query("select fxsc from FiscalXmlSyncControl fxsc join fetch fxsc.company co join fetch co.document"
+            + " where fxsc.deleted = false")
     List<FiscalXmlSyncControl> findAllWithCompany();
 
     @Query("select fxsc.company.id from FiscalXmlSyncControl fxsc where fxsc.deleted = false")
