@@ -135,12 +135,14 @@ public final class NsuDTOs {
      * the NSU when known, the reason of the closed list and the root element (a schema name). Never any content.
      */
     public record ReadFailureView(String id, UUID firmId, String firmName, long lotFrom, long lotTo, Long nsu, String reason,
-                                  String rootElement, String status, int attempts, OffsetDateTime detectedAt,
+                                  String rootElement, String rootNamespace, String status, int attempts,
+                                  OffsetDateTime detectedAt,
                                   OffsetDateTime lastAttemptAt, int readerVersion) {
     }
 
-    /** {@code GET .../read-failures/summary}: how many failures of a reason, root element and status. */
-    public record ReadFailureSummaryRow(String reason, String rootElement, String status, long count) {
+    /** {@code GET .../read-failures/summary}: how many failures of a reason, root element, root namespace and status. */
+    public record ReadFailureSummaryRow(String reason, String rootElement, String rootNamespace, String status,
+                                       long count) {
     }
 
     /** {@code POST .../read-failures/reprocess}: {@code ids} null = every open failure of the firm. */

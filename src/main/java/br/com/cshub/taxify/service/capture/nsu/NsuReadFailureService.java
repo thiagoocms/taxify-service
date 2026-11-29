@@ -70,15 +70,15 @@ public class NsuReadFailureService {
         List<CaptureReadFailureRepository.Row> rows = repository.page(firmId, statusFilter, reasonFilter, size, (long) page * size);
         Map<UUID, String> names = firmNames(rows.stream().map(CaptureReadFailureRepository.Row::firmId).collect(Collectors.toSet()));
         List<NsuDTOs.ReadFailureView> views = rows.stream().map(row -> new NsuDTOs.ReadFailureView(row.id(), row.firmId(),
-                names.get(row.firmId()), row.lotFrom(), row.lotTo(), row.nsu(), row.reason(), row.rootElement(), row.status(),
-                row.attempts(), offset(row.detectedAt()), offset(row.lastAttemptAt()), row.readerVersion())).toList();
+                names.get(row.firmId()), row.lotFrom(), row.lotTo(), row.nsu(), row.reason(), row.rootElement(), row.rootNamespace(),
+                row.status(), row.attempts(), offset(row.detectedAt()), offset(row.lastAttemptAt()), row.readerVersion())).toList();
         return new PageImpl<>(views, PageRequest.of(page, size), total);
     }
 
     @Transactional(readOnly = true)
     public List<NsuDTOs.ReadFailureSummaryRow> summary(UUID firmId) {
         return repository.summary(firmId).stream()
-                .map(row -> new NsuDTOs.ReadFailureSummaryRow(row.reason(), row.rootElement(), row.status(), row.count())).toList();
+                .map(row -> new NsuDTOs.ReadFailureSummaryRow(row.reason(), row.rootElement(), row.rootNamespace(), row.status(), row.count())).toList();
     }
 
     /**

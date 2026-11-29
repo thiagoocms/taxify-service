@@ -3896,6 +3896,7 @@
           "readerVersion" : "int",
           "reason" : "String",
           "rootElement" : "String",
+          "rootNamespace" : "String",
           "status" : "String"
         }
       },
@@ -3938,6 +3939,7 @@
         "count" : "long",
         "reason" : "String",
         "rootElement" : "String",
+        "rootNamespace" : "String",
         "status" : "String"
       }
     }

@@ -408,7 +408,7 @@ class Nsu2Waves23QaHttpTest {
         }
         DOCS.put(2L, ("<procEventoNFSe xmlns=\"http://www.portalfiscal.inf.br/nfe\"><evento><infEvento Id=\"ID1\"><dhEvento>2026-11-20T10:00:00-03:00"
                 + "</dhEvento><CNPJ>" + E3 + "</CNPJ></infEvento></evento></procEventoNFSe>").getBytes(StandardCharsets.UTF_8));
-        DOCS.put(4L, "<a-b xmlns=\"urn:x\"><x>Varejo Ficticio</x></a-b>".getBytes(StandardCharsets.UTF_8));
+        DOCS.put(4L, "<aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeee xmlns=\"urn:x\"><x>Varejo Ficticio</x></aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeee>".getBytes(StandardCharsets.UTF_8));
 
         NsuCaptureService.CycleResult result = capture.runCycle(UUID.fromString(firmA), NsuCaptureService.Trigger.SCHEDULED);
 
