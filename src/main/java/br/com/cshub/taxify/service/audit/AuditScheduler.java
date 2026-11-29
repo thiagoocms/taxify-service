@@ -1,7 +1,7 @@
 package br.com.cshub.taxify.service.audit;
 
 import br.com.cshub.taxify.domain.company.Company;
-import br.com.cshub.taxify.domain.subscription.Subscription;
+import br.com.cshub.taxify.domain.subscription.CurrentPlans;
 import br.com.cshub.taxify.enumerated.PlanServiceEnum;
 import br.com.cshub.taxify.repository.CompanyRepository;
 import br.com.cshub.taxify.repository.SubscriptionRepository;
@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -70,19 +71,20 @@ public class AuditScheduler {
         });
     }
 
-    List<Company> candidates() {
+    public List<Company> candidates() {
         LocalDate today = LocalDate.now();
         // F1-RN-10 (decision 15): no automatic audit for a blocked firm
-        RoutineGate gate = firmAccessService.routineGate("audit");
-        List<Company> result = companyRepository.findAll().stream()
+        List<Company> active = companyRepository.findAll().stream()
                 .filter(company -> !company.isDeleted() && !Boolean.FALSE.equals(company.getActive()))
+                .toList();
+        // the situation of every firm and the plan of every company: one query each, whatever the number of companies
+        RoutineGate gate = firmAccessService.routineGate("audit").prefetch(active.stream()
+                .map(company -> company.getAccountingFirm() == null ? null : company.getAccountingFirm().getId())
+                .filter(Objects::nonNull).toList());
+        CurrentPlans plans = CurrentPlans.of(subscriptionRepository.findCurrentPlanServices(today));
+        List<Company> result = active.stream()
                 .filter(gate::allows)
-                .filter(company -> subscriptionRepository
-                        .findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
-                                company.getId(), today, today)
-                        .map(Subscription::getPlan)
-                        .map(plan -> plan.getServices().contains(PlanServiceEnum.INVOICE_AUDIT))
-                        .orElse(false))
+                .filter(company -> plans.includes(company.getId(), PlanServiceEnum.INVOICE_AUDIT))
                 .toList();
         gate.logSkipped();
         return result;

@@ -11,12 +11,13 @@ import br.com.cshub.taxify.repository.CompanyRepository;
 import br.com.cshub.taxify.repository.SubscriptionRepository;
 import br.com.cshub.taxify.service.firmaccess.FirmAccessTestSupport;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
+import br.com.cshub.taxify.support.CurrentPlanStubs;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -48,8 +49,7 @@ class AuditSchedulerBlockedTest {
         plan.setServices(Set.of(PlanServiceEnum.INVOICE_AUDIT));
         Subscription subscription = new Subscription(UUID.randomUUID());
         subscription.setPlan(plan);
-        when(subscriptions.findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
-                any(), any(), any())).thenReturn(Optional.of(subscription));
+        CurrentPlanStubs.fromMap(subscriptions, Map.of(companyA.getId(), subscription, companyB.getId(), subscription));
         AuditScheduler scheduler = new AuditScheduler(companies, subscriptions, mock(AuditService.class), true,
                 FirmAccessTestSupport.real(new MutableClock(LocalDateTime.of(2026, 12, 10, 10, 0)), blocked, active));
 

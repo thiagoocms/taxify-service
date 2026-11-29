@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -68,14 +69,23 @@ public class PendencyScheduler {
         return true;
     }
 
-    void refreshAll() {
+    /** The companies of this round: active, of a firm the routine is allowed for; a fixed number of queries. */
+    public List<Company> candidates() {
         // F1-RN-10 (decision 15): pendencies of a blocked firm stay as they were until it is reactivated
-        RoutineGate gate = firmAccessService.routineGate("pendencies");
-        List<Company> companies = companyRepository.findAll().stream()
+        List<Company> active = companyRepository.findAll().stream()
                 .filter(company -> !company.isDeleted() && !Boolean.FALSE.equals(company.getActive()))
-                .filter(gate::allows)
                 .toList();
+        // the situation of every firm in one query, whatever the number of companies
+        RoutineGate gate = firmAccessService.routineGate("pendencies").prefetch(active.stream()
+                .map(company -> company.getAccountingFirm() == null ? null : company.getAccountingFirm().getId())
+                .filter(Objects::nonNull).toList());
+        List<Company> companies = active.stream().filter(gate::allows).toList();
         gate.logSkipped();
+        return companies;
+    }
+
+    void refreshAll() {
+        List<Company> companies = candidates();
         int open = 0;
         for (Company company : companies) {
             try {
