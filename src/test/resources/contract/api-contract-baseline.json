@@ -44,6 +44,19 @@
     },
     "response" : {
       "cnpj" : "String",
+      "cte" : {
+        "enabled" : "boolean",
+        "failureCode" : "String",
+        "failureMessage" : "String",
+        "lastEvents" : "Integer",
+        "lastNewDocuments" : "Integer",
+        "lastRunAt" : "OffsetDateTime",
+        "lastStatus" : "String",
+        "nextQueryAt" : "OffsetDateTime",
+        "nsuJumped" : "boolean",
+        "warningCode" : "String",
+        "warningMessage" : "String"
+      },
       "encryptionConfigured" : "boolean",
       "expired" : "boolean",
       "inherited" : "boolean",
@@ -824,6 +837,23 @@
                 "reason" : "String",
                 "status" : "String"
               },
+              "SEFAZ_CTE" : {
+                "certificate" : {
+                  "expired" : "boolean",
+                  "expiringSoon" : "boolean",
+                  "fromHeadOffice" : "boolean",
+                  "present" : "boolean",
+                  "validUntil" : "LocalDate",
+                  "warning" : "String"
+                },
+                "failureCode" : "String",
+                "failureMessage" : "String",
+                "lastRunAt" : "OffsetDateTime",
+                "lastStatus" : "String",
+                "nextQueryAt" : "OffsetDateTime",
+                "reason" : "String",
+                "status" : "String"
+              },
               "SIEG" : {
                 "eventsCheckedOn" : {
                   "issued" : "LocalDate",
@@ -915,6 +945,11 @@
             "firmId" : "java.util.UUID",
             "firmName" : "String",
             "lastDocuments" : {
+              "cte" : {
+                "SEFAZ_DFE" : "OffsetDateTime",
+                "SIEG" : "OffsetDateTime",
+                "UPLOAD" : "OffsetDateTime"
+              },
               "nfe" : {
                 "SEFAZ_DIST" : "OffsetDateTime",
                 "SIEG" : "OffsetDateTime",
@@ -994,7 +1029,8 @@
         "missingCertificate" : {
           "adn" : "long",
           "companies" : "long",
-          "sefaz" : "long"
+          "sefaz" : "long",
+          "sefazCte" : "long"
         }
       }
     }
@@ -1027,6 +1063,23 @@
           "status" : "String"
         },
         "SEFAZ" : {
+          "certificate" : {
+            "expired" : "boolean",
+            "expiringSoon" : "boolean",
+            "fromHeadOffice" : "boolean",
+            "present" : "boolean",
+            "validUntil" : "LocalDate",
+            "warning" : "String"
+          },
+          "failureCode" : "String",
+          "failureMessage" : "String",
+          "lastRunAt" : "OffsetDateTime",
+          "lastStatus" : "String",
+          "nextQueryAt" : "OffsetDateTime",
+          "reason" : "String",
+          "status" : "String"
+        },
+        "SEFAZ_CTE" : {
           "certificate" : {
             "expired" : "boolean",
             "expiringSoon" : "boolean",
@@ -1134,6 +1187,11 @@
       "firmId" : "java.util.UUID",
       "firmName" : "String",
       "lastDocuments" : {
+        "cte" : {
+          "SEFAZ_DFE" : "OffsetDateTime",
+          "SIEG" : "OffsetDateTime",
+          "UPLOAD" : "OffsetDateTime"
+        },
         "nfe" : {
           "SEFAZ_DIST" : "OffsetDateTime",
           "SIEG" : "OffsetDateTime",
@@ -1665,6 +1723,19 @@
     },
     "response" : {
       "cnpj" : "String",
+      "cte" : {
+        "enabled" : "boolean",
+        "failureCode" : "String",
+        "failureMessage" : "String",
+        "lastEvents" : "Integer",
+        "lastNewDocuments" : "Integer",
+        "lastRunAt" : "OffsetDateTime",
+        "lastStatus" : "String",
+        "nextQueryAt" : "OffsetDateTime",
+        "nsuJumped" : "boolean",
+        "warningCode" : "String",
+        "warningMessage" : "String"
+      },
       "encryptionConfigured" : "boolean",
       "expired" : "boolean",
       "inherited" : "boolean",
@@ -2761,6 +2832,13 @@
         },
         "series" : "String",
         "serviceTotal" : "BigDecimal",
+        "sources" : {
+          "array" : {
+            "firstSeenAt" : "OffsetDateTime",
+            "mode" : "String",
+            "source" : "String"
+          }
+        },
         "status" : "String",
         "takerName" : "String",
         "takerRole" : "String",
@@ -3252,6 +3330,23 @@
                 "reason" : "String",
                 "status" : "String"
               },
+              "SEFAZ_CTE" : {
+                "certificate" : {
+                  "expired" : "boolean",
+                  "expiringSoon" : "boolean",
+                  "fromHeadOffice" : "boolean",
+                  "present" : "boolean",
+                  "validUntil" : "LocalDate",
+                  "warning" : "String"
+                },
+                "failureCode" : "String",
+                "failureMessage" : "String",
+                "lastRunAt" : "OffsetDateTime",
+                "lastStatus" : "String",
+                "nextQueryAt" : "OffsetDateTime",
+                "reason" : "String",
+                "status" : "String"
+              },
               "SIEG" : {
                 "eventsCheckedOn" : {
                   "issued" : "LocalDate",
@@ -3343,6 +3438,11 @@
             "firmId" : "java.util.UUID",
             "firmName" : "String",
             "lastDocuments" : {
+              "cte" : {
+                "SEFAZ_DFE" : "OffsetDateTime",
+                "SIEG" : "OffsetDateTime",
+                "UPLOAD" : "OffsetDateTime"
+              },
               "nfe" : {
                 "SEFAZ_DIST" : "OffsetDateTime",
                 "SIEG" : "OffsetDateTime",
@@ -3422,7 +3522,8 @@
         "missingCertificate" : {
           "adn" : "long",
           "companies" : "long",
-          "sefaz" : "long"
+          "sefaz" : "long",
+          "sefazCte" : "long"
         }
       }
     }
@@ -3455,6 +3556,23 @@
           "status" : "String"
         },
         "SEFAZ" : {
+          "certificate" : {
+            "expired" : "boolean",
+            "expiringSoon" : "boolean",
+            "fromHeadOffice" : "boolean",
+            "present" : "boolean",
+            "validUntil" : "LocalDate",
+            "warning" : "String"
+          },
+          "failureCode" : "String",
+          "failureMessage" : "String",
+          "lastRunAt" : "OffsetDateTime",
+          "lastStatus" : "String",
+          "nextQueryAt" : "OffsetDateTime",
+          "reason" : "String",
+          "status" : "String"
+        },
+        "SEFAZ_CTE" : {
           "certificate" : {
             "expired" : "boolean",
             "expiringSoon" : "boolean",
@@ -3562,6 +3680,11 @@
       "firmId" : "java.util.UUID",
       "firmName" : "String",
       "lastDocuments" : {
+        "cte" : {
+          "SEFAZ_DFE" : "OffsetDateTime",
+          "SIEG" : "OffsetDateTime",
+          "UPLOAD" : "OffsetDateTime"
+        },
         "nfe" : {
           "SEFAZ_DIST" : "OffsetDateTime",
           "SIEG" : "OffsetDateTime",
@@ -5272,6 +5395,10 @@
         "type" : "String",
         "required" : false
       },
+      "query:source" : {
+        "type" : "String",
+        "required" : false
+      },
       "query:page" : {
         "type" : "int",
         "required" : false,
@@ -5307,6 +5434,13 @@
           },
           "series" : "String",
           "serviceTotal" : "BigDecimal",
+          "sources" : {
+            "array" : {
+              "firstSeenAt" : "OffsetDateTime",
+              "mode" : "String",
+              "source" : "String"
+            }
+          },
           "status" : "String",
           "takerName" : "String",
           "takerRole" : "String",
@@ -5433,6 +5567,13 @@
         "documentType" : "String",
         "name" : "String",
         "uf" : "String"
+      },
+      "sources" : {
+        "array" : {
+          "firstSeenAt" : "OffsetDateTime",
+          "mode" : "String",
+          "source" : "String"
+        }
       },
       "status" : "String",
       "taker" : {
@@ -6111,6 +6252,19 @@
     },
     "response" : {
       "cnpj" : "String",
+      "cte" : {
+        "enabled" : "boolean",
+        "failureCode" : "String",
+        "failureMessage" : "String",
+        "lastEvents" : "Integer",
+        "lastNewDocuments" : "Integer",
+        "lastRunAt" : "OffsetDateTime",
+        "lastStatus" : "String",
+        "nextQueryAt" : "OffsetDateTime",
+        "nsuJumped" : "boolean",
+        "warningCode" : "String",
+        "warningMessage" : "String"
+      },
       "encryptionConfigured" : "boolean",
       "expired" : "boolean",
       "inherited" : "boolean",
@@ -6246,6 +6400,19 @@
     },
     "response" : {
       "cnpj" : "String",
+      "cte" : {
+        "enabled" : "boolean",
+        "failureCode" : "String",
+        "failureMessage" : "String",
+        "lastEvents" : "Integer",
+        "lastNewDocuments" : "Integer",
+        "lastRunAt" : "OffsetDateTime",
+        "lastStatus" : "String",
+        "nextQueryAt" : "OffsetDateTime",
+        "nsuJumped" : "boolean",
+        "warningCode" : "String",
+        "warningMessage" : "String"
+      },
       "encryptionConfigured" : "boolean",
       "expired" : "boolean",
       "inherited" : "boolean",

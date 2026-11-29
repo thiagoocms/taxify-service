@@ -33,7 +33,7 @@ import java.lang.annotation.Target;
         // no scheduler talks to the outside world (SIEG, SEFAZ, ADN, e-Fisco, SES) or changes data while the context
         // is up; a test that needs one turns it on with @TestPropertySource
         "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
+        "sefaz.dist.enabled=false", "taxify.sefaz-cte.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
         "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
         "efisco.certidao.enabled=false",
         "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false", "taxify.saas.access-enabled=false",

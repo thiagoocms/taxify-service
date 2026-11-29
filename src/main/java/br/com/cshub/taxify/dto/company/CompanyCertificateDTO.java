@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.dto.company;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 /**
@@ -21,8 +22,31 @@ public record CompanyCertificateDTO(
         boolean encryptionConfigured,
         /** Today's plan has note import with SEFAZ as a source - without it the capture doesn't run. */
         boolean sefazInPlan,
-        SefazStatus sefaz
+        SefazStatus sefaz,
+        /** CT-e pela SEFAZ (CTD-RN-18, seção 7 da spec): never a text of SEFAZ. */
+        CteStatus cte
 ) {
+
+    /**
+     * The CT-e channel of the company. {@code enabled}: {@code TAXIFY_SEFAZ_CTE_ENABLED}. Times in Recife ({@code -03:00});
+     * {@code failureCode}/{@code failureMessage} of the last run that failed ({@code capture.failure.*} of the i18n);
+     * {@code warningCode}/{@code warningMessage}: {@code SEFAZ_CONSUMO_INDEVIDO} of the last run, with the NSU moved by
+     * SEFAZ when {@code nsuJumped}. All null except {@code enabled} while the company was never read.
+     */
+    public record CteStatus(
+            boolean enabled,
+            OffsetDateTime lastRunAt,
+            String lastStatus,
+            Integer lastNewDocuments,
+            Integer lastEvents,
+            OffsetDateTime nextQueryAt,
+            String failureCode,
+            String failureMessage,
+            String warningCode,
+            String warningMessage,
+            boolean nsuJumped
+    ) {
+    }
 
     public record SefazStatus(
             LocalDateTime lastRunAt,

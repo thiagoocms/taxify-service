@@ -17,7 +17,12 @@ import br.com.cshub.taxify.enumerated.CompanyDocumentRole;
 import br.com.cshub.taxify.enumerated.FiscalDocumentStatus;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.exception.ResourceNotFoundException;
+import br.com.cshub.taxify.config.ClockConfig;
+import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.repository.CteReparseStatusRepository;
+import br.com.cshub.taxify.repository.FiscalDocumentSourceQueryRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.util.HashMap;
 import br.com.cshub.taxify.repository.CteRepository;
 import br.com.cshub.taxify.repository.FiscalDocumentReferenceRepository;
 import br.com.cshub.taxify.repository.FiscalDocumentRepository;
@@ -63,6 +68,12 @@ public class TransportDocumentQueryService {
     private final TenantAccessService tenantAccess;
     private final MessageService messageService;
     private final CteReparseStatusRepository reparseStatus;
+    private FiscalDocumentSourceQueryRepository sourceRepository;
+
+    @Autowired(required = false)
+    public void setSourceRepository(FiscalDocumentSourceQueryRepository sourceRepository) {
+        this.sourceRepository = sourceRepository;
+    }
 
     public TransportDocumentQueryService(CteRepository cteRepository, FiscalDocumentRepository documentRepository,
                                          FiscalDocumentReferenceRepository referenceRepository, FiscalXmlEventService eventService,
@@ -78,10 +89,19 @@ public class TransportDocumentQueryService {
         this.messageService = messageService;
     }
 
-    /** The filter of the list as it came in the query string. */
+    /** The filter of the list as it came in the query string. {@code source}: SIEG, SEFAZ_DFE or UPLOAD (CTD-RN-15). */
     public record Filter(String companyId, LocalDate issuedFrom, LocalDate issuedTo, List<String> roles, String status,
-                         String nfeAccessKey, String search, int page, int size, String sort) {
+                         String nfeAccessKey, String search, int page, int size, String sort, String source) {
+
+        public Filter(String companyId, LocalDate issuedFrom, LocalDate issuedTo, List<String> roles, String status,
+                      String nfeAccessKey, String search, int page, int size, String sort) {
+            this(companyId, issuedFrom, issuedTo, roles, status, nfeAccessKey, search, page, size, sort, null);
+        }
     }
+
+    /** CTD-RN-15: the origins a CT-e list can be filtered by. */
+    static final List<DocumentSourceKey> FILTER_SOURCES = List.of(DocumentSourceKey.SIEG, DocumentSourceKey.SEFAZ_DFE,
+            DocumentSourceKey.UPLOAD);
 
     @Transactional(readOnly = true)
     public Page<TransportDocumentDTOs.Summary> list(Filter filter) {
@@ -106,6 +126,7 @@ public class TransportDocumentQueryService {
             throw invalid("nfeAccessKey");
         }
         Sort sort = sort(filter.sort());
+        DocumentSourceKey source = source(filter.source());
         Company company = companyValidation.checkExist(companyId);
 
         List<UUID> carrying = key == null ? NO_IDS : referenceRepository.ctesCarrying(company.getId(), key);
@@ -120,12 +141,13 @@ public class TransportDocumentQueryService {
                 roles.contains(CompanyDocumentRole.ISSUER), roles.contains(CompanyDocumentRole.SENDER),
                 roles.contains(CompanyDocumentRole.SHIPPER), roles.contains(CompanyDocumentRole.RECEIVER),
                 roles.contains(CompanyDocumentRole.RECIPIENT), roles.contains(CompanyDocumentRole.TAKER), like,
-                digits == null || digits.isEmpty() ? null : "%" + digits + "%", key != null, carrying,
-                PageRequest.of(filter.page(), filter.size(), sort));
+                digits == null || digits.isEmpty() ? null : "%" + digits + "%", key != null, carrying, source != null,
+                source == null ? DocumentSourceKey.UPLOAD : source, PageRequest.of(filter.page(), filter.size(), sort));
         List<UUID> ids = page.getContent().stream().map(Cte::getId).toList();
         Map<UUID, long[]> counts = referenceRepository.counts(ids);
         Set<UUID> reparsed = reparseStatus.reparsed(ids);
-        return page.map(cte -> summary(cte, counts.get(cte.getId()), reparsed));
+        Map<UUID, List<TransportDocumentDTOs.Source>> sources = sources(ids);
+        return page.map(cte -> summary(cte, counts.get(cte.getId()), reparsed, sources));
     }
 
     @Transactional(readOnly = true)
@@ -137,7 +159,7 @@ public class TransportDocumentQueryService {
         List<FiscalDocumentReferenceRepository.Reference> references = referenceRepository.ofDocument(cte.getId());
         long linked = references.stream().filter(reference -> reference.referencedDocumentId() != null).count();
         TransportDocumentDTOs.Summary summary = summary(cte, new long[]{references.size(), linked},
-                reparseStatus.reparsed(List.of(cte.getId())));
+                reparseStatus.reparsed(List.of(cte.getId())), sources(List.of(cte.getId())));
         List<TransportDocumentDTOs.NfeRef> refs = references.stream().map(reference -> new TransportDocumentDTOs.NfeRef(
                 reference.referencedAccessKey(), reference.referencedDocumentId(), reference.nfeNumber(),
                 reference.nfeIssuerName(), reference.nfeDocumentType())).toList();
@@ -162,7 +184,7 @@ public class TransportDocumentQueryService {
                 icms == null ? null : new TransportDocumentDTOs.Icms(icms.group(), icms.cst(), icms.base(), icms.rate(), icms.amount()),
                 cte.getCanceledAt(), refs, events, cte.getXmlFilePath() != null && cte.getXmlPurgedAt() == null,
                 label("cte.type.", cte.getCteType()), label("cte.service.", cte.getServiceType()), label("cte.modal.", cte.getModal()),
-                summary.takerRoleLabel());
+                summary.takerRoleLabel(), summary.sources());
     }
 
     /**
@@ -199,11 +221,13 @@ public class TransportDocumentQueryService {
         List<UUID> found = ctes.stream().map(Cte::getId).toList();
         Map<UUID, long[]> counts = referenceRepository.counts(found);
         Set<UUID> reparsed = reparseStatus.reparsed(found);
-        return ctes.stream().map(cte -> summary(cte, counts.get(cte.getId()), reparsed)).toList();
+        Map<UUID, List<TransportDocumentDTOs.Source>> sources = sources(found);
+        return ctes.stream().map(cte -> summary(cte, counts.get(cte.getId()), reparsed, sources)).toList();
     }
 
     /** {@code reparsed}: the copied CT-e re-read by the full parser that kept the old direction (still version 0). */
-    private TransportDocumentDTOs.Summary summary(Cte cte, long[] counts, Set<UUID> reparsed) {
+    private TransportDocumentDTOs.Summary summary(Cte cte, long[] counts, Set<UUID> reparsed,
+                                                  Map<UUID, List<TransportDocumentDTOs.Source>> sources) {
         CteParticipation participation = cte.getParticipation();
         List<String> roles = new ArrayList<>();
         if (participation != null) {
@@ -222,7 +246,30 @@ public class TransportDocumentQueryService {
                 cte.getRoute() == null ? null : cte.getRoute().originUf(), cte.getRoute() == null ? null : cte.getRoute().destinationUf(),
                 cte.getTotalAmount(), icms == null ? null : icms.amount(), counts == null ? 0 : counts[0], counts == null ? 0 : counts[1],
                 !cte.isUnparsedCopy() || reparsed.contains(cte.getId()),
-                cte.getTakerRole() == null ? null : label("cte.taker.", cte.getTakerRole().name()));
+                cte.getTakerRole() == null ? null : label("cte.taker.", cte.getTakerRole().name()),
+                sources.getOrDefault(cte.getId(), List.of()));
+    }
+
+    /** CTD-RN-15: the origins of the page in one query (none without a source repository - tests built without it). */
+    private Map<UUID, List<TransportDocumentDTOs.Source>> sources(List<UUID> ids) {
+        if (sourceRepository == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<TransportDocumentDTOs.Source>> sources = new HashMap<>();
+        sourceRepository.originsOf(ids).forEach((id, origins) -> sources.put(id, origins.stream()
+                .map(origin -> new TransportDocumentDTOs.Source(origin.source(), origin.mode(),
+                        origin.firstSeenAt() == null ? null : origin.firstSeenAt().atZone(ClockConfig.RECIFE).toOffsetDateTime()))
+                .toList()));
+        return sources;
+    }
+
+    private DocumentSourceKey source(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String text = value.strip().toUpperCase(Locale.ROOT);
+        return FILTER_SOURCES.stream().filter(source -> source.value().equals(text)).findFirst()
+                .orElseThrow(() -> invalid("source"));
     }
 
     private static void addIf(List<String> roles, Boolean flag, CompanyDocumentRole role) {

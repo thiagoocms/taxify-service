@@ -34,7 +34,7 @@ public class TransportDocumentResource {
         this.service = service;
     }
 
-    /** 400 {@code error.transport.filter.invalid} with {@code invalidField}. */
+    /** 400 {@code error.transport.filter.invalid} with {@code invalidField}; {@code source}: SIEG, SEFAZ_DFE or UPLOAD (CTD-RN-15). */
     @GetMapping("/transport-documents")
     public ResponseEntity<Page<TransportDocumentDTOs.Summary>> list(
             @RequestParam(required = false) String companyId,
@@ -44,11 +44,12 @@ public class TransportDocumentResource {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String nfeAccessKey,
             @RequestParam(required = false) String search,
+            @RequestParam(required = false) String source,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size,
             @RequestParam(required = false) String sort) {
         return ResponseEntity.ok(service.list(new TransportDocumentQueryService.Filter(companyId, issuedFrom, issuedTo, roles, status,
-                nfeAccessKey, search, page, size, sort)));
+                nfeAccessKey, search, page, size, sort, source)));
     }
 
     /** 404 {@code error.transport.document.not.found}. */

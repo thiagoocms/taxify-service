@@ -369,6 +369,23 @@ taxify:
     link-enabled: ${TAXIFY_CTE_LINK_ENABLED:true}
     link-cron: ${TAXIFY_CTE_LINK_CRON:0 40 5 * * *}
     reparse-enabled: ${TAXIFY_CTE_REPARSE_ENABLED:true}
+  # CT-e pela SEFAZ (spec 2026-11-29-cte-pela-sefaz, seção 8): CTeDistribuicaoDFe do Ambiente Nacional com o A1 da empresa
+  # (ou da matriz). Ligado por decisão do Tony (só lê e só grava CT-e da própria empresa); desliga sem deploy e não
+  # depende de SEFAZ_DIST_ENABLED. Só captura e mostra: nada fiscal usa o CT-e.
+  sefaz-cte:
+    enabled: ${TAXIFY_SEFAZ_CTE_ENABLED:true}
+    cron: ${TAXIFY_SEFAZ_CTE_CRON:0 45 * * * *}
+    production: ${TAXIFY_SEFAZ_CTE_PRODUCTION:true}
+    url: ${TAXIFY_SEFAZ_CTE_URL:https://www1.cte.fazenda.gov.br/CTeDistribuicaoDFe/CTeDistribuicaoDFe.asmx}
+    homologation-url: ${TAXIFY_SEFAZ_CTE_HOMOLOGATION_URL:https://hom1.cte.fazenda.gov.br/CTeDistribuicaoDFe/CTeDistribuicaoDFe.asmx}
+    max-batches: ${TAXIFY_SEFAZ_CTE_MAX_BATCHES:20}
+    manual-max-batches: ${TAXIFY_SEFAZ_CTE_MANUAL_MAX_BATCHES:5}
+    pause-millis: ${TAXIFY_SEFAZ_CTE_PAUSE_MILLIS:2000}
+    # Espera depois de "em dia" ou de 656 (NT 2015.002: mínimo de 1 hora); abaixo de 60 vale 60.
+    wait-minutes: ${TAXIFY_SEFAZ_CTE_WAIT_MINUTES:65}
+    tick-budget-minutes: ${TAXIFY_SEFAZ_CTE_TICK_BUDGET_MINUTES:50}
+    lease-minutes: ${TAXIFY_SEFAZ_CTE_LEASE_MINUTES:30}
+    timeout-seconds: ${TAXIFY_SEFAZ_CTE_TIMEOUT_SECONDS:90}
 
 # The SQL error lines of Hibernate quote the values of a duplicated key (access key, CNPJ): never logged. The callers
 # handle the error (a duplicate is "already stored") and log the class, the SQL code, the SQLState and the constraint

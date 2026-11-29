@@ -12,6 +12,8 @@ public enum CaptureStage {
     SIEG_NFSE(CaptureChannel.SIEG),
     SIEG_RECOVERY(CaptureChannel.SIEG),
     SEFAZ_DIST(CaptureChannel.SEFAZ),
+    /** CT-e pela SEFAZ (CTD-RN-20). */
+    SEFAZ_CTE_DIST(CaptureChannel.SEFAZ_CTE),
     NFSE_ADN(CaptureChannel.ADN);
 
     private final CaptureChannel channel;

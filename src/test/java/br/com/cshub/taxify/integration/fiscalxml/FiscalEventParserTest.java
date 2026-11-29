@@ -1,11 +1,12 @@
 package br.com.cshub.taxify.integration.fiscalxml;
 
+import br.com.cshub.taxify.support.CteXmls;
+import br.com.cshub.taxify.support.NsuXmls;
 import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 public class FiscalEventParserTest {
 
@@ -75,5 +76,20 @@ public class FiscalEventParserTest {
 
         assertThat(parser.parse(nfe.getBytes(StandardCharsets.UTF_8))).isEmpty();
         assertThat(parser.parse("not xml".getBytes(StandardCharsets.UTF_8))).isEmpty();
+    }
+
+    @Test
+    void readsARegisteredCteCancellationOfTheCte400Layout() {
+        // procEventoCTe = eventoCTe + retEventoCTe (TProcEvento, pacote de liberacao CT-e 4.00)
+        String key = NsuXmls.key(NsuXmls.OUTSIDER, "2611", "57", 1);
+        byte[] xml = CteXmls.cancellation(key, NsuXmls.OUTSIDER,
+                "2026-11-20T10:15:30-03:00");
+
+        FiscalEventData event = parser.parse(xml).orElseThrow();
+
+        assertThat(event.accessKey()).isEqualTo(key);
+        assertThat(event.type()).isEqualTo("110111");
+        assertThat(event.protocol()).isEqualTo("126000000000002");
+        assertThat(event.isCancellation()).isTrue();
     }
 }

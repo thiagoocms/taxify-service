@@ -68,7 +68,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         "fiscal-xml.sync.enabled=true", "fiscal-xml.sync.cron=-", "fiscal-xml.sync.batch-size=2",
         "fiscal-xml.sync.reference-date=2026-11-28",
         "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "sefaz.dist.ufs=PE", "nfse.adn.enabled=false", "audit.enabled=false",
+        "sefaz.dist.enabled=false", "taxify.sefaz-cte.enabled=false", "sefaz.dist.ufs=PE", "nfse.adn.enabled=false", "audit.enabled=false",
         "pendencies.enabled=false", "acessorias.sync-enabled=false", "billing.sync-enabled=false",
         "efisco.sync.enabled=false", "efisco.certidao.enabled=false",
         // CT-16: the NSU on (its cron off), so a firm can be in the NSU mode
