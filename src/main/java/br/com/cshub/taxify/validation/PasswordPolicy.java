@@ -30,6 +30,7 @@ public class PasswordPolicy {
     public static final String TOO_SHORT = "error.user.password.too.short";
     public static final String SAME = "error.user.password.same";
     public static final String LOGIN_INVALID_CHAR = "error.user.login.invalid.char";
+    public static final String LOGIN_WHITESPACE = "error.user.login.whitespace";
 
     private final PasswordProperties properties;
     private final PasswordEncoder passwordEncoder;
@@ -66,10 +67,20 @@ public class PasswordPolicy {
         }
     }
 
-    /** Login novo sem {@code :} (cadastro público, criação de usuário e troca do login) - 400 error.user.login.invalid.char. */
+    /**
+     * Login novo (cadastro público, criação de usuário e troca do login): sem {@code :} - 400 error.user.login.invalid.char
+     * - e sem espaço no início ou no fim - 400 error.user.login.whitespace. Um login "tony " nunca se passa por "tony" nas
+     * listas de admins e de donos da plataforma.
+     */
     public void assertLoginAllowed(String login) {
-        if (login != null && login.indexOf(':') >= 0) {
+        if (login == null) {
+            return;
+        }
+        if (login.indexOf(':') >= 0) {
             throw badRequest(LOGIN_INVALID_CHAR);
+        }
+        if (!login.equals(login.strip())) {
+            throw badRequest(LOGIN_WHITESPACE);
         }
     }
 

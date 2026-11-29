@@ -71,4 +71,16 @@ class PasswordPolicyTest {
                 .isInstanceOfSatisfying(BadRequestException.class,
                         e -> assertThat(e.getCode()).isEqualTo("error.user.login.invalid.char"));
     }
+
+    /** A new login never starts or ends with whitespace ("tony " would pass for "tony" in the platform lists). */
+    @Test
+    void aNewLoginWithSpacesAtTheEdgesIsRefused() {
+        for (String login : new String[]{"tony ", " tony", "tony\t", "\ntony"}) {
+            assertThatThrownBy(() -> policy.assertLoginAllowed(login)).as("'" + login + "'")
+                    .isInstanceOfSatisfying(BadRequestException.class,
+                            e -> assertThat(e.getCode()).isEqualTo("error.user.login.whitespace"));
+        }
+        assertThatCode(() -> policy.assertLoginAllowed("tony")).doesNotThrowAnyException();
+        assertThatCode(() -> policy.assertLoginAllowed("ana maria")).doesNotThrowAnyException();
+    }
 }

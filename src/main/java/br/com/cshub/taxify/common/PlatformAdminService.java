@@ -28,7 +28,8 @@ import java.util.stream.Collectors;
  *
  * <p>Dono da plataforma ({@code PLATFORM_OWNER}, spec 2026-11-29-rollout-funcionalidades-mvp, ROM-RN-03): papel derivado,
  * sem coluna em {@code users} - o admin da plataforma cujo login também está em {@code taxify.platform.owner-logins}
- * (TAXIFY_PLATFORM_OWNER_LOGINS). Login na lista que não é admin da plataforma não vira dono; lista vazia = ninguém é
+ * (TAXIFY_PLATFORM_OWNER_LOGINS), comparado exatamente (sem aparar nem ignorar maiúsculas no login do usuário). Login na
+ * lista que não é admin da plataforma não vira dono; lista vazia = ninguém é
  * dono (aviso {@code platform.owner.disabled} no log). Ninguém se promove pelo console: a lista é a variável.
  */
 @Component
@@ -52,7 +53,11 @@ public class PlatformAdminService {
                                 @Value("${taxify.platform.firm-id:}") String platformFirmId,
                                 CurrentUserService currentUserService) {
         this.logins = normalized(logins);
-        this.ownerLogins = normalized(ownerLogins);
+        this.ownerLogins = ownerLogins == null ? Set.of() : ownerLogins.stream()
+                .filter(Objects::nonNull)
+                .map(String::strip)
+                .filter(login -> !login.isEmpty())
+                .collect(Collectors.toUnmodifiableSet());
         this.platformFirmId = parse(platformFirmId);
         this.currentUserService = currentUserService;
         if (this.logins.isEmpty() || this.platformFirmId == null) {
@@ -99,9 +104,13 @@ public class PlatformAdminService {
                 user.getAccountingFirm() == null ? null : user.getAccountingFirm().getId());
     }
 
-    /** ROM-RN-03: admin da plataforma (F1-RN-04) e login em TAXIFY_PLATFORM_OWNER_LOGINS. */
+    /**
+     * ROM-RN-03: admin da plataforma (F1-RN-04) e login EXATAMENTE igual a uma entrada de TAXIFY_PLATFORM_OWNER_LOGINS
+     * (só a entrada da variável é aparada; o login do usuário não é aparado nem passa para minúsculas). Assim um admin do
+     * escritório da plataforma que cria "tony " ou "TONY" não vira dono.
+     */
     public boolean isPlatformOwner(User user) {
-        return isPlatformAdmin(user) && ownerLogins.contains(normalize(user.getLogin()));
+        return isPlatformAdmin(user) && user.getLogin() != null && ownerLogins.contains(user.getLogin());
     }
 
     /** Quantos logins estão na lista de donos (só para o log de subida; nunca os logins). */
