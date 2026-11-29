@@ -18,16 +18,23 @@ import java.util.Set;
  * @param reference    issue instant (or the authorization one when the document has no issue date); null = none
  * @param failure      N2-RN-29: why an {@code UNREADABLE} envelope was not read (null on a read one)
  * @param rootElement  N2-RN-30: the local name of the root element when it is a plain schema name, else null
- * @param cteOs        N2-RN-42: an {@code UNSUPPORTED} CT-e of model 67 (CT-e OS), counted apart from the other models
+ * @param rootNamespace the namespace URI of the root, truncated (identifies the municipal layout of an unread NFS-e)
+ * @param cteOs       N2-RN-42: an {@code UNSUPPORTED} CT-e of model 67 (CT-e OS), counted apart from the other models
  */
 public record FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String> participants, Instant reference,
-                                ReadFailureReason failure, String rootElement, boolean cteOs) {
+                                ReadFailureReason failure, String rootElement, String rootNamespace, boolean cteOs) {
 
     public static final FiscalXmlEnvelope UNREADABLE = unreadable(ReadFailureReason.NOT_XML, null);
 
     public FiscalXmlEnvelope {
         participants = participants == null ? Set.of() : Set.copyOf(participants);
         rootElement = ReadFailure.sanitizeRoot(rootElement);
+        rootNamespace = ReadFailure.sanitizeNamespace(rootNamespace);
+    }
+
+    public FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String> participants, Instant reference,
+                             ReadFailureReason failure, String rootElement, boolean cteOs) {
+        this(kind, accessKey, participants, reference, failure, rootElement, null, cteOs);
     }
 
     public FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String> participants, Instant reference) {
@@ -50,7 +57,12 @@ public record FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String
 
     /** The same envelope with the root element it came from. */
     public FiscalXmlEnvelope withRoot(String root) {
-        return new FiscalXmlEnvelope(kind, accessKey, participants, reference, failure, root, cteOs);
+        return new FiscalXmlEnvelope(kind, accessKey, participants, reference, failure, root, rootNamespace, cteOs);
+    }
+
+    /** The same envelope with the root element and its namespace URI. */
+    public FiscalXmlEnvelope withRoot(String root, String namespace) {
+        return new FiscalXmlEnvelope(kind, accessKey, participants, reference, failure, root, namespace, cteOs);
     }
 
     /**

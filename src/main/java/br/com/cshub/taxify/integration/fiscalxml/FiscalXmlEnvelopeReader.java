@@ -49,25 +49,23 @@ public class FiscalXmlEnvelopeReader {
         if (xml == null || xml.length == 0) {
             return FiscalXmlEnvelope.unreadable(ReadFailureReason.EMPTY_FILE, null);
         }
-        try {
-            if (NfseXml.looksLikeNfse(xml)) {
-                return nfse(xml);
-            }
-        } catch (Exception e) {
-            return FiscalXmlEnvelope.unreadable(ReadFailureReason.NFSE_UNPARSED, null);
-        }
+        boolean nfse = NfseXml.looksLikeNfse(xml);
         Document document;
         try {
             document = FiscalXmlDomParser.parse(xml);
         } catch (Exception e) {
-            return FiscalXmlEnvelope.unreadable(ReadFailureReason.NOT_XML, null);
+            // not well formed: no root to tell (N2-RN-30)
+            return FiscalXmlEnvelope.unreadable(nfse ? ReadFailureReason.NFSE_UNPARSED : ReadFailureReason.NOT_XML, null);
         }
         Element root = document.getDocumentElement();
         String rootName = root == null ? "" : localName(root);
+        String rootNamespace = root == null ? null : root.getNamespaceURI();
         try {
-            return classify(document, root, rootName).withRoot(rootName);
+            FiscalXmlEnvelope envelope = nfse ? nfse(xml) : classify(document, root, rootName);
+            return envelope.withRoot(rootName, rootNamespace);
         } catch (Exception e) {
-            return FiscalXmlEnvelope.unreadable(ReadFailureReason.UNKNOWN_ROOT, rootName);
+            return FiscalXmlEnvelope.unreadable(nfse ? ReadFailureReason.NFSE_UNPARSED : ReadFailureReason.UNKNOWN_ROOT, rootName)
+                    .withRoot(rootName, rootNamespace);
         }
     }
 

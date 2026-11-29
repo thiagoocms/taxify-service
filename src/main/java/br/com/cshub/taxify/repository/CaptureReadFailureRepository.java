@@ -31,7 +31,8 @@ public class CaptureReadFailureRepository {
 
     /** One row, as the console lists it. */
     public record Row(String id, String streamId, UUID firmId, long lotFrom, long lotTo, Long nsu, String reason,
-                      String rootElement, String status, int attempts, int readerVersion, Instant detectedAt,
+                      String rootElement, String rootNamespace, String status, int attempts, int readerVersion,
+                      Instant detectedAt,
                       Instant lastAttemptAt) {
     }
 
@@ -43,14 +44,15 @@ public class CaptureReadFailureRepository {
     }
 
     /** One line of the summary by reason. */
-    public record SummaryRow(String reason, String rootElement, String status, long count) {
+    public record SummaryRow(String reason, String rootElement, String rootNamespace, String status, long count) {
     }
 
     private static final String COLUMNS = "f.id, f.stream_id, s.scope_id, f.lot_from, f.lot_to, f.nsu, f.reason, f.root_element,"
+            + " f.root_namespace,"
             + " f.status, f.attempts, f.reader_version, f.detected_at, f.last_attempt_at";
     private static final RowMapper<Row> MAPPER = (rs, i) -> new Row(rs.getString("id"), rs.getString("stream_id"),
             UUID.fromString(rs.getString("scope_id")), rs.getLong("lot_from"), rs.getLong("lot_to"), longOrNull(rs, "nsu"),
-            rs.getString("reason"), rs.getString("root_element"), rs.getString("status"), rs.getInt("attempts"),
+            rs.getString("reason"), rs.getString("root_element"), rs.getString("root_namespace"), rs.getString("status"), rs.getInt("attempts"),
             rs.getInt("reader_version"), CaptureStreamRepository.instant(rs, "detected_at"),
             CaptureStreamRepository.instant(rs, "last_attempt_at"));
 
@@ -69,25 +71,25 @@ public class CaptureReadFailureRepository {
         for (ReadFailure failure : failures) {
             batch.add(new MapSqlParameterSource().addValue("id", UUID.randomUUID().toString()).addValue("streamId", streamId)
                     .addValue("lotFrom", lotFrom).addValue("lotTo", lotTo).addValue("nsu", failure.nsu())
-                    .addValue("reason", failure.reason().name()).addValue("root", failure.rootElement())
+                    .addValue("reason", failure.reason().name()).addValue("root", failure.rootElement()).addValue("namespace", failure.rootNamespace())
                     .addValue("ingestion", failure.ingestionReason()).addValue("status", ReadFailureStatus.PENDING.name())
                     .addValue("version", readerVersion).addValue("now", CaptureStreamRepository.utc(now)));
         }
         jdbc.batchUpdate("INSERT INTO capture_read_failures (id, stream_id, lot_from, lot_to, nsu, reason, root_element,"
-                + " ingestion_reason, status, attempts, reader_version, detected_at, created_by, created_date)"
-                + " VALUES (:id, :streamId, :lotFrom, :lotTo, :nsu, :reason, :root, :ingestion, :status, 0, :version, :now,"
+                + " root_namespace, ingestion_reason, status, attempts, reader_version, detected_at, created_by, created_date)"
+                + " VALUES (:id, :streamId, :lotFrom, :lotTo, :nsu, :reason, :root, :namespace, :ingestion, :status, 0, :version, :now,"
                 + " 'system', :now)", batch.toArray(new SqlParameterSource[0]));
     }
 
     /** A failure found again by a reprocess, one row per NSU (N2-RN-32), already {@code STILL_FAILING}. */
     public void insertStillFailing(String streamId, long lotFrom, long lotTo, ReadFailure failure, int readerVersion, Instant now) {
         jdbc.update("INSERT INTO capture_read_failures (id, stream_id, lot_from, lot_to, nsu, reason, root_element,"
-                        + " ingestion_reason, status, attempts, reader_version, detected_at, last_attempt_at, created_by, created_date)"
-                        + " VALUES (:id, :streamId, :lotFrom, :lotTo, :nsu, :reason, :root, :ingestion, 'STILL_FAILING', 1,"
+                        + " root_namespace, ingestion_reason, status, attempts, reader_version, detected_at, last_attempt_at, created_by, created_date)"
+                        + " VALUES (:id, :streamId, :lotFrom, :lotTo, :nsu, :reason, :root, :namespace, :ingestion, 'STILL_FAILING', 1,"
                         + " :version, :now, :now, 'system', :now)",
                 new MapSqlParameterSource().addValue("id", UUID.randomUUID().toString()).addValue("streamId", streamId)
                         .addValue("lotFrom", lotFrom).addValue("lotTo", lotTo).addValue("nsu", failure.nsu())
-                        .addValue("reason", failure.reason().name()).addValue("root", failure.rootElement())
+                        .addValue("reason", failure.reason().name()).addValue("root", failure.rootElement()).addValue("namespace", failure.rootNamespace())
                         .addValue("ingestion", failure.ingestionReason()).addValue("version", readerVersion)
                         .addValue("now", CaptureStreamRepository.utc(now)));
     }
@@ -188,14 +190,15 @@ public class CaptureReadFailureRepository {
         return total == null ? 0 : total;
     }
 
-    /** {@code [{reason, rootElement, status, count}]}, the biggest first. */
+    /** {@code [{reason, rootElement, rootNamespace, status, count}]}, the biggest first. */
     public List<SummaryRow> summary(UUID firmId) {
         MapSqlParameterSource params = new MapSqlParameterSource();
-        return jdbc.query("SELECT f.reason, f.root_element, f.status, COUNT(*) AS total FROM capture_read_failures f"
+        return jdbc.query("SELECT f.reason, f.root_element, f.root_namespace, f.status, COUNT(*) AS total FROM capture_read_failures f"
                         + " JOIN capture_stream s ON s.id = f.stream_id" + where(firmId, null, null, params)
-                        + " GROUP BY f.reason, f.root_element, f.status ORDER BY total DESC, f.reason, f.root_element, f.status",
-                params, (rs, i) -> new SummaryRow(rs.getString("reason"), rs.getString("root_element"), rs.getString("status"),
-                        rs.getLong("total")));
+                        + " GROUP BY f.reason, f.root_element, f.root_namespace, f.status ORDER BY total DESC, f.reason, f.root_element,"
+                        + " f.root_namespace, f.status",
+                params, (rs, i) -> new SummaryRow(rs.getString("reason"), rs.getString("root_element"), rs.getString("root_namespace"),
+                        rs.getString("status"), rs.getLong("total")));
     }
 
     /** Failures closed before {@code before} (retention, 180 days). */

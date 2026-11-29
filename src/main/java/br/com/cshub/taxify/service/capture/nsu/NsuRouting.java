@@ -42,8 +42,8 @@ public final class NsuRouting {
             return new Decision(outcome, Set.of(), null);
         }
 
-        static Decision unreadable(ReadFailureReason reason, String rootElement) {
-            return new Decision(Outcome.UNREADABLE, Set.of(), ReadFailure.of(reason, rootElement));
+        static Decision unreadable(ReadFailureReason reason, FiscalXmlEnvelope envelope) {
+            return new Decision(Outcome.UNREADABLE, Set.of(), ReadFailure.of(reason, envelope.rootElement(), envelope.rootNamespace()));
         }
     }
 
@@ -91,14 +91,14 @@ public final class NsuRouting {
                 return Decision.of(envelope.cteOs() ? Outcome.UNSUPPORTED_CTE_OS : Outcome.UNSUPPORTED);
             case UNREADABLE:
                 return Decision.unreadable(envelope.failure() == null ? ReadFailureReason.NOT_XML : envelope.failure(),
-                        envelope.rootElement());
+                        envelope);
             case EVENT:
                 return event(envelope, reach, companies, holdersOfKey);
             default:
                 break;
         }
         if (envelope.reference() == null) {
-            return Decision.unreadable(ReadFailureReason.DOCUMENT_WITHOUT_DATE, envelope.rootElement());
+            return Decision.unreadable(ReadFailureReason.DOCUMENT_WITHOUT_DATE, envelope);
         }
         if (reach.isTooOld(envelope.reference())) {
             return Decision.of(Outcome.TOO_OLD);
@@ -109,10 +109,10 @@ public final class NsuRouting {
 
     private static Decision event(FiscalXmlEnvelope envelope, NsuReach reach, FirmCompanies companies, Set<UUID> holders) {
         if (envelope.accessKey() == null) {
-            return Decision.unreadable(ReadFailureReason.EVENT_WITHOUT_KEY, envelope.rootElement());
+            return Decision.unreadable(ReadFailureReason.EVENT_WITHOUT_KEY, envelope);
         }
         if (envelope.reference() == null) {
-            return Decision.unreadable(ReadFailureReason.EVENT_WITHOUT_DATE, envelope.rootElement());
+            return Decision.unreadable(ReadFailureReason.EVENT_WITHOUT_DATE, envelope);
         }
         if (reach.isTooOld(envelope.reference())) {
             return holders.isEmpty() ? Decision.of(Outcome.TOO_OLD) : new Decision(Outcome.OLD_EVENT, holders);
