@@ -19,7 +19,7 @@ import java.util.UUID;
 
 /**
  * O direito de cada empresa aos canais de captura (CP-RN-05), com a <b>mesma regra</b> dos agendadores
- * (FiscalXmlSyncScheduler#hasFiscalXmlImportEntitlement, SefazDistScheduler#entitled, NfseAdnScheduler#entitled): a
+ * (FiscalXmlSyncScheduler, SefazDistScheduler e NfseAdnScheduler, em lote via {@code CurrentPlans}, com o mesmo desempate): a
  * assinatura vigente no dia ({@code start_date <= dia <= end_date}, não excluída) de {@code start_date} mais recente, e
  * o plano dela com {@code FISCAL_XML_IMPORT} + a integração do canal ({@link PlanServiceEnum#importsFrom}). Aqui em
  * lote - duas consultas para todas as empresas - em vez de uma por empresa.

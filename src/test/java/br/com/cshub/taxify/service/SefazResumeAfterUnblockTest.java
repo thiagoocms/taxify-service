@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.support.CurrentPlanStubs;
 import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
 import br.com.cshub.taxify.domain.certificate.CompanyCertificate;
 import br.com.cshub.taxify.domain.company.Company;
@@ -64,13 +65,14 @@ class SefazResumeAfterUnblockTest {
         certificateRow.setCompany(company);
         certificateRow.setValidUntil(LocalDateTime.now().plusYears(1));
         when(certificateRepository.findAllWithCompany()).thenReturn(List.of(certificateRow));
-        when(companyRepository.findByAccountingFirm_IdAndDeletedIsFalseOrderByNameAsc(firm.getId())).thenReturn(List.of(company));
+        when(companyRepository.findByAccountingFirm_IdInAndDeletedIsFalseOrderByNameAsc(any())).thenReturn(List.of(company));
         Plan plan = new Plan(UUID.randomUUID());
         plan.setServices(Set.of(PlanServiceEnum.FISCAL_XML_IMPORT, PlanServiceEnum.SEFAZ_INTEGRATION));
         Subscription subscription = new Subscription(UUID.randomUUID());
         subscription.setPlan(plan);
         when(subscriptionRepository.findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
                 eq(company.getId()), any(), any())).thenReturn(Optional.of(subscription));
+        CurrentPlanStubs.fromPerCompanyStubs(subscriptionRepository, company.getId());
 
         // the control row as it was when the firm was blocked
         SefazDistControl control = new SefazDistControl();

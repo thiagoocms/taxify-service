@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.support.CurrentPlanStubs;
 import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
 import br.com.cshub.taxify.domain.billing.FirmIntegration;
 import br.com.cshub.taxify.domain.certificate.CompanyCertificate;
@@ -27,10 +28,12 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -88,8 +91,10 @@ class RoutinesStopWhenBlockedTest {
         certificateB.setCompany(companyB);
         when(certificates.findAllWithCompany()).thenReturn(List.of(certificateA, certificateB));
         CompanyRepository companies = mock(CompanyRepository.class);
-        when(companies.findByAccountingFirm_IdAndDeletedIsFalseOrderByNameAsc(firmA.getId())).thenReturn(List.of(companyA));
-        when(companies.findByAccountingFirm_IdAndDeletedIsFalseOrderByNameAsc(firmB.getId())).thenReturn(List.of(companyB));
+        when(companies.findByAccountingFirm_IdInAndDeletedIsFalseOrderByNameAsc(any())).thenAnswer(invocation -> {
+            Collection<UUID> firmIds = invocation.getArgument(0);
+            return Stream.of(companyA, companyB).filter(company -> firmIds.contains(company.getAccountingFirm().getId())).toList();
+        });
         SubscriptionRepository subscriptions = mock(SubscriptionRepository.class);
         Plan plan = new Plan(UUID.randomUUID());
         plan.setServices(Set.of(PlanServiceEnum.FISCAL_XML_IMPORT, PlanServiceEnum.NFSE_NATIONAL_INTEGRATION));
@@ -97,6 +102,7 @@ class RoutinesStopWhenBlockedTest {
         subscription.setPlan(plan);
         when(subscriptions.findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
                 any(), any(), any())).thenReturn(Optional.of(subscription));
+        CurrentPlanStubs.fromPerCompanyStubs(subscriptions, companyA.getId(), companyB.getId());
         NfseAdnScheduler scheduler = new NfseAdnScheduler(certificates, companies, subscriptions, mock(NfseAdnService.class),
                 new AdnProperties(), access);
 

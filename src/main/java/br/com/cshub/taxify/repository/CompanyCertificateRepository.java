@@ -19,6 +19,7 @@ public interface CompanyCertificateRepository extends AbstractJpaRepository<Comp
     @Query("select c from CompanyCertificate c join fetch c.company co where co.accountingFirm.id = :firmId and c.deleted = false")
     List<CompanyCertificate> findAllOfFirm(@Param("firmId") UUID firmId);
 
-    @Query("select c from CompanyCertificate c join fetch c.company where c.deleted = false")
+    /** Every certificate, company and CNPJ in the same query (the SEFAZ and ADN schedulers, every tick). */
+    @Query("select c from CompanyCertificate c join fetch c.company co join fetch co.document where c.deleted = false")
     List<CompanyCertificate> findAllWithCompany();
 }
