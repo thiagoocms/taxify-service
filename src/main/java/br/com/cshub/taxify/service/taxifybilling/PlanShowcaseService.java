@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.service.taxifybilling;
 
 import br.com.cshub.taxify.common.MessageService;
+import br.com.cshub.taxify.domain.platformplan.FirmPlanAssignment;
 import br.com.cshub.taxify.domain.platformplan.PlanQuote;
 import br.com.cshub.taxify.domain.platformplan.PlanQuoteCalculator;
 import br.com.cshub.taxify.domain.platformplan.PlanVersionTerms;
@@ -16,6 +17,7 @@ import br.com.cshub.taxify.exception.ResourceNotFoundException;
 import br.com.cshub.taxify.mapper.PlatformPlanMapper;
 import br.com.cshub.taxify.repository.AccountingFirmRepository;
 import br.com.cshub.taxify.repository.CompanyRepository;
+import br.com.cshub.taxify.repository.FirmPlanAssignmentRepository;
 import br.com.cshub.taxify.repository.PlatformPlanFirmRepository;
 import br.com.cshub.taxify.repository.PlatformPlanRepository;
 import br.com.cshub.taxify.repository.PlatformPlanVersionRepository;
@@ -66,11 +68,13 @@ public class PlanShowcaseService {
     private final UserRepository userRepository;
     private final PlanQuoteTexts texts;
     private final MessageService messageService;
+    private final FirmPlanAssignmentRepository assignmentRepository;
 
     public PlanShowcaseService(PlatformPlanRepository planRepository, PlatformPlanVersionRepository versionRepository,
                                PlatformPlanFirmRepository planFirmRepository, AccountingFirmRepository firmRepository,
                                CompanyRepository companyRepository, UserRepository userRepository, PlanQuoteTexts texts,
-                               MessageService messageService) {
+                               MessageService messageService, FirmPlanAssignmentRepository assignmentRepository) {
+        this.assignmentRepository = assignmentRepository;
         this.planRepository = planRepository;
         this.versionRepository = versionRepository;
         this.planFirmRepository = planFirmRepository;
@@ -86,7 +90,7 @@ public class PlanShowcaseService {
     public PlanShowcaseDTO forFirm(UUID firmId, Integer companies) {
         Integer simulated = checkCompanies(companies);
         PlanShowcaseDTO.Usage usage = usageOf(firmId, simulated);
-        return new PlanShowcaseDTO(usage, cards(offers(firmId, false), usage, false));
+        return new PlanShowcaseDTO(usage, cards(offers(firmId, false), usage, false, currentPlanOf(firmId)));
     }
 
     /** {@code GET /platform/plans/preview}: as that firm would see it (any firm without {@code firmId}). */
@@ -101,7 +105,7 @@ public class PlanShowcaseService {
         PlanShowcaseDTO.Usage usage = firmId == null
                 ? new PlanShowcaseDTO.Usage(simulated == null ? 0 : simulated, 0)
                 : usageOf(firmId, simulated);
-        return new PlanShowcaseDTO(usage, cards(offers(firmId, includeDrafts), usage, true));
+        return new PlanShowcaseDTO(usage, cards(offers(firmId, includeDrafts), usage, true, currentPlanOf(firmId)));
     }
 
     /**
@@ -158,11 +162,17 @@ public class PlanShowcaseService {
                 .toList();
     }
 
-    private List<PlanCardDTO> cards(List<Offer> offers, PlanShowcaseDTO.Usage usage, boolean preview) {
-        return offers.stream().map(offer -> card(offer, usage, preview)).toList();
+    /** VP-RN-15: the plan assigned to the firm now (its card gets the "Seu plano" seal); null without one or firm. */
+    private UUID currentPlanOf(UUID firmId) {
+        return firmId == null ? null
+                : assignmentRepository.findCurrent(firmId).map(FirmPlanAssignment::getPlanId).orElse(null);
     }
 
-    private PlanCardDTO card(Offer offer, PlanShowcaseDTO.Usage usage, boolean preview) {
+    private List<PlanCardDTO> cards(List<Offer> offers, PlanShowcaseDTO.Usage usage, boolean preview, UUID currentPlanId) {
+        return offers.stream().map(offer -> card(offer, usage, preview, currentPlanId)).toList();
+    }
+
+    private PlanCardDTO card(Offer offer, PlanShowcaseDTO.Usage usage, boolean preview, UUID currentPlanId) {
         PlatformPlan plan = offer.plan();
         PlatformPlanVersion version = offer.version();
         PlanVersionTerms terms = version.terms();
@@ -179,7 +189,8 @@ public class PlanShowcaseService {
                 terms.priceStatus(), terms.pricingModel(), new PlanLimitsDTO(terms.maxCompanies(), terms.maxUsers()), modules,
                 terms.tiered() ? PlatformPlanMapper.tiers(terms) : null, terms.annualEnabled(), terms.annualDiscountPercent(),
                 terms.fitsUsage(usage.companiesInUse(), usage.usersInUse()), quote,
-                preview ? plan.getVisibility() : null, preview ? version.getStatus() : null);
+                preview ? plan.getVisibility() : null, preview ? version.getStatus() : null,
+                plan.getId().equals(currentPlanId));
     }
 
     private String label(PlanFeature feature) {

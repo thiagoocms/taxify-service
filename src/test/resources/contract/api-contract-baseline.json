@@ -458,6 +458,51 @@
       },
       "canSubscribe" : "boolean",
       "checkoutEnabled" : "boolean",
+      "currentPlan" : {
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "cycleAmount" : "BigDecimal",
+        "limits" : {
+          "maxCompanies" : "Integer",
+          "maxUsers" : "Integer"
+        },
+        "limitsEnforced" : "boolean",
+        "memory" : {
+          "array" : "String"
+        },
+        "modules" : {
+          "array" : {
+            "code" : "String",
+            "label" : "String"
+          }
+        },
+        "monthlyAmount" : "BigDecimal",
+        "monthlyEquivalent" : "BigDecimal",
+        "overLimit" : {
+          "companies" : "boolean",
+          "users" : "boolean"
+        },
+        "planName" : "String",
+        "priceStatus" : {
+          "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+        },
+        "startsOn" : "LocalDate",
+        "tier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "tierMismatch" : {
+          "from" : "int",
+          "monthlyAmount" : "BigDecimal",
+          "to" : "Integer"
+        },
+        "usage" : {
+          "companiesInUse" : "long",
+          "usersInUse" : "long"
+        },
+        "versionNumber" : "int"
+      },
       "firmStatus" : {
         "enum" : [ "\"PENDING_VERIFICATION\"", "\"TRIAL\"", "\"ACTIVE\"", "\"PAST_DUE\"", "\"BLOCKED\"", "\"SUSPENDED\"", "\"CANCELED\"" ]
       },
@@ -502,6 +547,7 @@
           "annualDiscountPercent" : "BigDecimal",
           "annualEnabled" : "boolean",
           "code" : "String",
+          "current" : "boolean",
           "description" : "String",
           "fitsUsage" : "boolean",
           "id" : "java.util.UUID",
@@ -1843,8 +1889,12 @@
       "exempt" : "boolean",
       "limits" : {
         "companiesInUse" : "long",
-        "maxCompanies" : "int",
-        "maxUsers" : "int",
+        "limitSource" : {
+          "enum" : [ "\"TRIAL\"", "\"PLAN\"" ]
+        },
+        "limitsEnforced" : "boolean",
+        "maxCompanies" : "Integer",
+        "maxUsers" : "Integer",
         "planName" : "String",
         "usersInUse" : "long"
       },
@@ -3959,6 +4009,10 @@
         "type" : "String",
         "required" : false
       },
+      "query:plan" : {
+        "type" : "String",
+        "required" : false
+      },
       "query:page" : {
         "type" : "int",
         "required" : false,
@@ -3986,11 +4040,101 @@
           "companiesInactive" : "long",
           "contactPhone" : "String",
           "createdDate" : "LocalDateTime",
+          "currentPlan" : {
+            "cycle" : {
+              "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+            },
+            "overLimit" : "boolean",
+            "planName" : "String",
+            "versionNumber" : "int"
+          },
           "documentNumber" : "String",
           "exempt" : "boolean",
           "id" : "String",
           "migrated" : "boolean",
           "name" : "String",
+          "plan" : {
+            "assignable" : "boolean",
+            "current" : {
+              "annualDiscountPercent" : "BigDecimal",
+              "annualGross" : "BigDecimal",
+              "calculatedTier" : {
+                "from" : "int",
+                "to" : "Integer"
+              },
+              "companiesCounted" : "long",
+              "contactRequestId" : "java.util.UUID",
+              "createdBy" : "String",
+              "currentPlanName" : "String",
+              "cycle" : {
+                "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+              },
+              "cycleAmount" : "BigDecimal",
+              "direction" : {
+                "enum" : [ "\"UP\"", "\"DOWN\"", "\"LATERAL\"" ]
+              },
+              "endReason" : {
+                "enum" : [ "\"REPLACED\"", "\"ENDED\"", "\"CONVERTED_TO_TRIAL\"", "\"CANCELED\"" ]
+              },
+              "endedAt" : "OffsetDateTime",
+              "endsOn" : "LocalDate",
+              "id" : "java.util.UUID",
+              "kind" : {
+                "enum" : [ "\"INITIAL\"", "\"PLAN_CHANGE\"", "\"VERSION_MIGRATION\"", "\"TIER_CHANGE\"", "\"CYCLE_CHANGE\"" ]
+              },
+              "limits" : {
+                "maxCompanies" : "Integer",
+                "maxUsers" : "Integer"
+              },
+              "memory" : {
+                "array" : "String"
+              },
+              "modules" : {
+                "array" : {
+                  "code" : "String",
+                  "label" : "String"
+                }
+              },
+              "monthlyAmount" : "BigDecimal",
+              "note" : "String",
+              "overLimitAtAssignment" : "boolean",
+              "planCode" : "String",
+              "planId" : "java.util.UUID",
+              "planName" : "String",
+              "priceStatus" : {
+                "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+              },
+              "pricingModel" : {
+                "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+              },
+              "reason" : "String",
+              "recordedAt" : "OffsetDateTime",
+              "startsOn" : "LocalDate",
+              "tier" : {
+                "from" : "int",
+                "to" : "Integer"
+              },
+              "tierChosen" : "boolean",
+              "usersCounted" : "long",
+              "versionId" : "java.util.UUID",
+              "versionNumber" : "int"
+            },
+            "limitsEnforced" : "boolean",
+            "notAssignableReason" : "String",
+            "overLimit" : {
+              "companies" : "boolean",
+              "users" : "boolean"
+            },
+            "tierMismatch" : {
+              "from" : "int",
+              "monthlyAmount" : "BigDecimal",
+              "to" : "Integer"
+            },
+            "usage" : {
+              "companiesInUse" : "long",
+              "usersInUse" : "long"
+            }
+          },
           "readOnly" : "boolean",
           "reason" : "String",
           "reviewed" : "boolean",
@@ -4146,6 +4290,207 @@
       }
     }
   },
+  "GET /api/v1/platform/firms/{id}/plan" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : {
+      "assignable" : "boolean",
+      "current" : {
+        "annualDiscountPercent" : "BigDecimal",
+        "annualGross" : "BigDecimal",
+        "calculatedTier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "companiesCounted" : "long",
+        "contactRequestId" : "java.util.UUID",
+        "createdBy" : "String",
+        "currentPlanName" : "String",
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "cycleAmount" : "BigDecimal",
+        "direction" : {
+          "enum" : [ "\"UP\"", "\"DOWN\"", "\"LATERAL\"" ]
+        },
+        "endReason" : {
+          "enum" : [ "\"REPLACED\"", "\"ENDED\"", "\"CONVERTED_TO_TRIAL\"", "\"CANCELED\"" ]
+        },
+        "endedAt" : "OffsetDateTime",
+        "endsOn" : "LocalDate",
+        "id" : "java.util.UUID",
+        "kind" : {
+          "enum" : [ "\"INITIAL\"", "\"PLAN_CHANGE\"", "\"VERSION_MIGRATION\"", "\"TIER_CHANGE\"", "\"CYCLE_CHANGE\"" ]
+        },
+        "limits" : {
+          "maxCompanies" : "Integer",
+          "maxUsers" : "Integer"
+        },
+        "memory" : {
+          "array" : "String"
+        },
+        "modules" : {
+          "array" : {
+            "code" : "String",
+            "label" : "String"
+          }
+        },
+        "monthlyAmount" : "BigDecimal",
+        "note" : "String",
+        "overLimitAtAssignment" : "boolean",
+        "planCode" : "String",
+        "planId" : "java.util.UUID",
+        "planName" : "String",
+        "priceStatus" : {
+          "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+        },
+        "pricingModel" : {
+          "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+        },
+        "reason" : "String",
+        "recordedAt" : "OffsetDateTime",
+        "startsOn" : "LocalDate",
+        "tier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "tierChosen" : "boolean",
+        "usersCounted" : "long",
+        "versionId" : "java.util.UUID",
+        "versionNumber" : "int"
+      },
+      "limitsEnforced" : "boolean",
+      "notAssignableReason" : "String",
+      "overLimit" : {
+        "companies" : "boolean",
+        "users" : "boolean"
+      },
+      "tierMismatch" : {
+        "from" : "int",
+        "monthlyAmount" : "BigDecimal",
+        "to" : "Integer"
+      },
+      "usage" : {
+        "companiesInUse" : "long",
+        "usersInUse" : "long"
+      }
+    }
+  },
+  "GET /api/v1/platform/firms/{id}/plan/history" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "20"
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "annualDiscountPercent" : "BigDecimal",
+          "annualGross" : "BigDecimal",
+          "calculatedTier" : {
+            "from" : "int",
+            "to" : "Integer"
+          },
+          "companiesCounted" : "long",
+          "contactRequestId" : "java.util.UUID",
+          "createdBy" : "String",
+          "currentPlanName" : "String",
+          "cycle" : {
+            "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+          },
+          "cycleAmount" : "BigDecimal",
+          "direction" : {
+            "enum" : [ "\"UP\"", "\"DOWN\"", "\"LATERAL\"" ]
+          },
+          "endReason" : {
+            "enum" : [ "\"REPLACED\"", "\"ENDED\"", "\"CONVERTED_TO_TRIAL\"", "\"CANCELED\"" ]
+          },
+          "endedAt" : "OffsetDateTime",
+          "endsOn" : "LocalDate",
+          "id" : "java.util.UUID",
+          "kind" : {
+            "enum" : [ "\"INITIAL\"", "\"PLAN_CHANGE\"", "\"VERSION_MIGRATION\"", "\"TIER_CHANGE\"", "\"CYCLE_CHANGE\"" ]
+          },
+          "limits" : {
+            "maxCompanies" : "Integer",
+            "maxUsers" : "Integer"
+          },
+          "memory" : {
+            "array" : "String"
+          },
+          "modules" : {
+            "array" : {
+              "code" : "String",
+              "label" : "String"
+            }
+          },
+          "monthlyAmount" : "BigDecimal",
+          "note" : "String",
+          "overLimitAtAssignment" : "boolean",
+          "planCode" : "String",
+          "planId" : "java.util.UUID",
+          "planName" : "String",
+          "priceStatus" : {
+            "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+          },
+          "pricingModel" : {
+            "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+          },
+          "reason" : "String",
+          "recordedAt" : "OffsetDateTime",
+          "startsOn" : "LocalDate",
+          "tier" : {
+            "from" : "int",
+            "to" : "Integer"
+          },
+          "tierChosen" : "boolean",
+          "usersCounted" : "long",
+          "versionId" : "java.util.UUID",
+          "versionNumber" : "int"
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "pageable" : {
+        "offset" : "long",
+        "pageNumber" : "int",
+        "pageSize" : "int",
+        "paged" : "boolean",
+        "sort" : {
+          "empty" : "boolean",
+          "sorted" : "boolean",
+          "unsorted" : "boolean"
+        },
+        "unpaged" : "boolean"
+      },
+      "size" : "int",
+      "sort" : {
+        "empty" : "boolean",
+        "sorted" : "boolean",
+        "unsorted" : "boolean"
+      },
+      "totalElements" : "long",
+      "totalPages" : "int"
+    }
+  },
   "GET /api/v1/platform/ibs-cbs-rates" : {
     "params" : { },
     "response" : {
@@ -4269,6 +4614,7 @@
           "annualDiscountPercent" : "BigDecimal",
           "annualEnabled" : "boolean",
           "code" : "String",
+          "current" : "boolean",
           "description" : "String",
           "fitsUsage" : "boolean",
           "id" : "java.util.UUID",
@@ -8648,6 +8994,20 @@
       },
       "body" : {
         "accessUntil" : "LocalDate",
+        "plan" : {
+          "acknowledgeOverLimit" : "Boolean",
+          "contactRequestId" : "java.util.UUID",
+          "cycle" : {
+            "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+          },
+          "expectedCurrentAssignmentId" : "java.util.UUID",
+          "note" : "String",
+          "planId" : "java.util.UUID",
+          "planVersionId" : "java.util.UUID",
+          "reason" : "String",
+          "startsOn" : "LocalDate",
+          "tierFromCompanies" : "Integer"
+        },
         "reason" : "String",
         "trialEndsOn" : "LocalDate"
       }
@@ -8666,11 +9026,101 @@
       "companiesInactive" : "long",
       "contactPhone" : "String",
       "createdDate" : "LocalDateTime",
+      "currentPlan" : {
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "overLimit" : "boolean",
+        "planName" : "String",
+        "versionNumber" : "int"
+      },
       "documentNumber" : "String",
       "exempt" : "boolean",
       "id" : "String",
       "migrated" : "boolean",
       "name" : "String",
+      "plan" : {
+        "assignable" : "boolean",
+        "current" : {
+          "annualDiscountPercent" : "BigDecimal",
+          "annualGross" : "BigDecimal",
+          "calculatedTier" : {
+            "from" : "int",
+            "to" : "Integer"
+          },
+          "companiesCounted" : "long",
+          "contactRequestId" : "java.util.UUID",
+          "createdBy" : "String",
+          "currentPlanName" : "String",
+          "cycle" : {
+            "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+          },
+          "cycleAmount" : "BigDecimal",
+          "direction" : {
+            "enum" : [ "\"UP\"", "\"DOWN\"", "\"LATERAL\"" ]
+          },
+          "endReason" : {
+            "enum" : [ "\"REPLACED\"", "\"ENDED\"", "\"CONVERTED_TO_TRIAL\"", "\"CANCELED\"" ]
+          },
+          "endedAt" : "OffsetDateTime",
+          "endsOn" : "LocalDate",
+          "id" : "java.util.UUID",
+          "kind" : {
+            "enum" : [ "\"INITIAL\"", "\"PLAN_CHANGE\"", "\"VERSION_MIGRATION\"", "\"TIER_CHANGE\"", "\"CYCLE_CHANGE\"" ]
+          },
+          "limits" : {
+            "maxCompanies" : "Integer",
+            "maxUsers" : "Integer"
+          },
+          "memory" : {
+            "array" : "String"
+          },
+          "modules" : {
+            "array" : {
+              "code" : "String",
+              "label" : "String"
+            }
+          },
+          "monthlyAmount" : "BigDecimal",
+          "note" : "String",
+          "overLimitAtAssignment" : "boolean",
+          "planCode" : "String",
+          "planId" : "java.util.UUID",
+          "planName" : "String",
+          "priceStatus" : {
+            "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+          },
+          "pricingModel" : {
+            "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+          },
+          "reason" : "String",
+          "recordedAt" : "OffsetDateTime",
+          "startsOn" : "LocalDate",
+          "tier" : {
+            "from" : "int",
+            "to" : "Integer"
+          },
+          "tierChosen" : "boolean",
+          "usersCounted" : "long",
+          "versionId" : "java.util.UUID",
+          "versionNumber" : "int"
+        },
+        "limitsEnforced" : "boolean",
+        "notAssignableReason" : "String",
+        "overLimit" : {
+          "companies" : "boolean",
+          "users" : "boolean"
+        },
+        "tierMismatch" : {
+          "from" : "int",
+          "monthlyAmount" : "BigDecimal",
+          "to" : "Integer"
+        },
+        "usage" : {
+          "companiesInUse" : "long",
+          "usersInUse" : "long"
+        }
+      },
       "readOnly" : "boolean",
       "reason" : "String",
       "reviewed" : "boolean",
@@ -8679,6 +9129,181 @@
       "status" : "String",
       "trialEndsOn" : "LocalDate",
       "usersInUse" : "long"
+    }
+  },
+  "POST /api/v1/platform/firms/{id}/plan/end" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "expectedCurrentAssignmentId" : "java.util.UUID",
+        "reason" : "String"
+      }
+    },
+    "response" : {
+      "ended" : {
+        "annualDiscountPercent" : "BigDecimal",
+        "annualGross" : "BigDecimal",
+        "calculatedTier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "companiesCounted" : "long",
+        "contactRequestId" : "java.util.UUID",
+        "createdBy" : "String",
+        "currentPlanName" : "String",
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "cycleAmount" : "BigDecimal",
+        "direction" : {
+          "enum" : [ "\"UP\"", "\"DOWN\"", "\"LATERAL\"" ]
+        },
+        "endReason" : {
+          "enum" : [ "\"REPLACED\"", "\"ENDED\"", "\"CONVERTED_TO_TRIAL\"", "\"CANCELED\"" ]
+        },
+        "endedAt" : "OffsetDateTime",
+        "endsOn" : "LocalDate",
+        "id" : "java.util.UUID",
+        "kind" : {
+          "enum" : [ "\"INITIAL\"", "\"PLAN_CHANGE\"", "\"VERSION_MIGRATION\"", "\"TIER_CHANGE\"", "\"CYCLE_CHANGE\"" ]
+        },
+        "limits" : {
+          "maxCompanies" : "Integer",
+          "maxUsers" : "Integer"
+        },
+        "memory" : {
+          "array" : "String"
+        },
+        "modules" : {
+          "array" : {
+            "code" : "String",
+            "label" : "String"
+          }
+        },
+        "monthlyAmount" : "BigDecimal",
+        "note" : "String",
+        "overLimitAtAssignment" : "boolean",
+        "planCode" : "String",
+        "planId" : "java.util.UUID",
+        "planName" : "String",
+        "priceStatus" : {
+          "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+        },
+        "pricingModel" : {
+          "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+        },
+        "reason" : "String",
+        "recordedAt" : "OffsetDateTime",
+        "startsOn" : "LocalDate",
+        "tier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "tierChosen" : "boolean",
+        "usersCounted" : "long",
+        "versionId" : "java.util.UUID",
+        "versionNumber" : "int"
+      }
+    }
+  },
+  "POST /api/v1/platform/firms/{id}/plan/quote" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "acknowledgeOverLimit" : "Boolean",
+        "contactRequestId" : "java.util.UUID",
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "expectedCurrentAssignmentId" : "java.util.UUID",
+        "note" : "String",
+        "planId" : "java.util.UUID",
+        "planVersionId" : "java.util.UUID",
+        "reason" : "String",
+        "startsOn" : "LocalDate",
+        "tierFromCompanies" : "Integer"
+      }
+    },
+    "response" : {
+      "quote" : {
+        "annualDiscountPercent" : "BigDecimal",
+        "annualGross" : "BigDecimal",
+        "calculatedTier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "companiesCounted" : "long",
+        "contactRequestId" : "java.util.UUID",
+        "createdBy" : "String",
+        "currentPlanName" : "String",
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "cycleAmount" : "BigDecimal",
+        "direction" : {
+          "enum" : [ "\"UP\"", "\"DOWN\"", "\"LATERAL\"" ]
+        },
+        "endReason" : {
+          "enum" : [ "\"REPLACED\"", "\"ENDED\"", "\"CONVERTED_TO_TRIAL\"", "\"CANCELED\"" ]
+        },
+        "endedAt" : "OffsetDateTime",
+        "endsOn" : "LocalDate",
+        "id" : "java.util.UUID",
+        "kind" : {
+          "enum" : [ "\"INITIAL\"", "\"PLAN_CHANGE\"", "\"VERSION_MIGRATION\"", "\"TIER_CHANGE\"", "\"CYCLE_CHANGE\"" ]
+        },
+        "limits" : {
+          "maxCompanies" : "Integer",
+          "maxUsers" : "Integer"
+        },
+        "memory" : {
+          "array" : "String"
+        },
+        "modules" : {
+          "array" : {
+            "code" : "String",
+            "label" : "String"
+          }
+        },
+        "monthlyAmount" : "BigDecimal",
+        "note" : "String",
+        "overLimitAtAssignment" : "boolean",
+        "planCode" : "String",
+        "planId" : "java.util.UUID",
+        "planName" : "String",
+        "priceStatus" : {
+          "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+        },
+        "pricingModel" : {
+          "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+        },
+        "reason" : "String",
+        "recordedAt" : "OffsetDateTime",
+        "startsOn" : "LocalDate",
+        "tier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "tierChosen" : "boolean",
+        "usersCounted" : "long",
+        "versionId" : "java.util.UUID",
+        "versionNumber" : "int"
+      },
+      "warnings" : {
+        "overLimit" : {
+          "companiesInUse" : "long",
+          "maxCompanies" : "Integer",
+          "maxUsers" : "Integer",
+          "usersInUse" : "long"
+        },
+        "versionChanged" : "boolean"
+      }
     }
   },
   "POST /api/v1/platform/plans" : {
@@ -9922,11 +10547,101 @@
       "companiesInactive" : "long",
       "contactPhone" : "String",
       "createdDate" : "LocalDateTime",
+      "currentPlan" : {
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "overLimit" : "boolean",
+        "planName" : "String",
+        "versionNumber" : "int"
+      },
       "documentNumber" : "String",
       "exempt" : "boolean",
       "id" : "String",
       "migrated" : "boolean",
       "name" : "String",
+      "plan" : {
+        "assignable" : "boolean",
+        "current" : {
+          "annualDiscountPercent" : "BigDecimal",
+          "annualGross" : "BigDecimal",
+          "calculatedTier" : {
+            "from" : "int",
+            "to" : "Integer"
+          },
+          "companiesCounted" : "long",
+          "contactRequestId" : "java.util.UUID",
+          "createdBy" : "String",
+          "currentPlanName" : "String",
+          "cycle" : {
+            "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+          },
+          "cycleAmount" : "BigDecimal",
+          "direction" : {
+            "enum" : [ "\"UP\"", "\"DOWN\"", "\"LATERAL\"" ]
+          },
+          "endReason" : {
+            "enum" : [ "\"REPLACED\"", "\"ENDED\"", "\"CONVERTED_TO_TRIAL\"", "\"CANCELED\"" ]
+          },
+          "endedAt" : "OffsetDateTime",
+          "endsOn" : "LocalDate",
+          "id" : "java.util.UUID",
+          "kind" : {
+            "enum" : [ "\"INITIAL\"", "\"PLAN_CHANGE\"", "\"VERSION_MIGRATION\"", "\"TIER_CHANGE\"", "\"CYCLE_CHANGE\"" ]
+          },
+          "limits" : {
+            "maxCompanies" : "Integer",
+            "maxUsers" : "Integer"
+          },
+          "memory" : {
+            "array" : "String"
+          },
+          "modules" : {
+            "array" : {
+              "code" : "String",
+              "label" : "String"
+            }
+          },
+          "monthlyAmount" : "BigDecimal",
+          "note" : "String",
+          "overLimitAtAssignment" : "boolean",
+          "planCode" : "String",
+          "planId" : "java.util.UUID",
+          "planName" : "String",
+          "priceStatus" : {
+            "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+          },
+          "pricingModel" : {
+            "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+          },
+          "reason" : "String",
+          "recordedAt" : "OffsetDateTime",
+          "startsOn" : "LocalDate",
+          "tier" : {
+            "from" : "int",
+            "to" : "Integer"
+          },
+          "tierChosen" : "boolean",
+          "usersCounted" : "long",
+          "versionId" : "java.util.UUID",
+          "versionNumber" : "int"
+        },
+        "limitsEnforced" : "boolean",
+        "notAssignableReason" : "String",
+        "overLimit" : {
+          "companies" : "boolean",
+          "users" : "boolean"
+        },
+        "tierMismatch" : {
+          "from" : "int",
+          "monthlyAmount" : "BigDecimal",
+          "to" : "Integer"
+        },
+        "usage" : {
+          "companiesInUse" : "long",
+          "usersInUse" : "long"
+        }
+      },
       "readOnly" : "boolean",
       "reason" : "String",
       "reviewed" : "boolean",
@@ -9935,6 +10650,158 @@
       "status" : "String",
       "trialEndsOn" : "LocalDate",
       "usersInUse" : "long"
+    }
+  },
+  "PUT /api/v1/platform/firms/{id}/plan" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "acknowledgeOverLimit" : "Boolean",
+        "contactRequestId" : "java.util.UUID",
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "expectedCurrentAssignmentId" : "java.util.UUID",
+        "note" : "String",
+        "planId" : "java.util.UUID",
+        "planVersionId" : "java.util.UUID",
+        "reason" : "String",
+        "startsOn" : "LocalDate",
+        "tierFromCompanies" : "Integer"
+      }
+    },
+    "response" : {
+      "current" : {
+        "annualDiscountPercent" : "BigDecimal",
+        "annualGross" : "BigDecimal",
+        "calculatedTier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "companiesCounted" : "long",
+        "contactRequestId" : "java.util.UUID",
+        "createdBy" : "String",
+        "currentPlanName" : "String",
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "cycleAmount" : "BigDecimal",
+        "direction" : {
+          "enum" : [ "\"UP\"", "\"DOWN\"", "\"LATERAL\"" ]
+        },
+        "endReason" : {
+          "enum" : [ "\"REPLACED\"", "\"ENDED\"", "\"CONVERTED_TO_TRIAL\"", "\"CANCELED\"" ]
+        },
+        "endedAt" : "OffsetDateTime",
+        "endsOn" : "LocalDate",
+        "id" : "java.util.UUID",
+        "kind" : {
+          "enum" : [ "\"INITIAL\"", "\"PLAN_CHANGE\"", "\"VERSION_MIGRATION\"", "\"TIER_CHANGE\"", "\"CYCLE_CHANGE\"" ]
+        },
+        "limits" : {
+          "maxCompanies" : "Integer",
+          "maxUsers" : "Integer"
+        },
+        "memory" : {
+          "array" : "String"
+        },
+        "modules" : {
+          "array" : {
+            "code" : "String",
+            "label" : "String"
+          }
+        },
+        "monthlyAmount" : "BigDecimal",
+        "note" : "String",
+        "overLimitAtAssignment" : "boolean",
+        "planCode" : "String",
+        "planId" : "java.util.UUID",
+        "planName" : "String",
+        "priceStatus" : {
+          "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+        },
+        "pricingModel" : {
+          "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+        },
+        "reason" : "String",
+        "recordedAt" : "OffsetDateTime",
+        "startsOn" : "LocalDate",
+        "tier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "tierChosen" : "boolean",
+        "usersCounted" : "long",
+        "versionId" : "java.util.UUID",
+        "versionNumber" : "int"
+      },
+      "previous" : {
+        "annualDiscountPercent" : "BigDecimal",
+        "annualGross" : "BigDecimal",
+        "calculatedTier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "companiesCounted" : "long",
+        "contactRequestId" : "java.util.UUID",
+        "createdBy" : "String",
+        "currentPlanName" : "String",
+        "cycle" : {
+          "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
+        },
+        "cycleAmount" : "BigDecimal",
+        "direction" : {
+          "enum" : [ "\"UP\"", "\"DOWN\"", "\"LATERAL\"" ]
+        },
+        "endReason" : {
+          "enum" : [ "\"REPLACED\"", "\"ENDED\"", "\"CONVERTED_TO_TRIAL\"", "\"CANCELED\"" ]
+        },
+        "endedAt" : "OffsetDateTime",
+        "endsOn" : "LocalDate",
+        "id" : "java.util.UUID",
+        "kind" : {
+          "enum" : [ "\"INITIAL\"", "\"PLAN_CHANGE\"", "\"VERSION_MIGRATION\"", "\"TIER_CHANGE\"", "\"CYCLE_CHANGE\"" ]
+        },
+        "limits" : {
+          "maxCompanies" : "Integer",
+          "maxUsers" : "Integer"
+        },
+        "memory" : {
+          "array" : "String"
+        },
+        "modules" : {
+          "array" : {
+            "code" : "String",
+            "label" : "String"
+          }
+        },
+        "monthlyAmount" : "BigDecimal",
+        "note" : "String",
+        "overLimitAtAssignment" : "boolean",
+        "planCode" : "String",
+        "planId" : "java.util.UUID",
+        "planName" : "String",
+        "priceStatus" : {
+          "enum" : [ "\"TO_DEFINE\"", "\"PROVISIONAL\"", "\"FINAL\"" ]
+        },
+        "pricingModel" : {
+          "enum" : [ "\"FIXED\"", "\"TIERED_BY_COMPANIES\"" ]
+        },
+        "reason" : "String",
+        "recordedAt" : "OffsetDateTime",
+        "startsOn" : "LocalDate",
+        "tier" : {
+          "from" : "int",
+          "to" : "Integer"
+        },
+        "tierChosen" : "boolean",
+        "usersCounted" : "long",
+        "versionId" : "java.util.UUID",
+        "versionNumber" : "int"
+      }
     }
   },
   "PUT /api/v1/platform/ibs-cbs-rates/{year}" : {
