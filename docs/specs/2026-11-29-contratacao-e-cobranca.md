@@ -710,3 +710,13 @@ deploy só com aprovação do Tony); Q-CC-04 ponta a ponta no sandbox do provedo
 | P-CC-17 | Mudar limite ou módulo numa versão nova vale para quem já assina? | Recomendação: a mesma regra da P-CC-16 (o assinante fica na versão dele). Não bloqueia |
 
 - **Decisões de 2026-11-29 (2):** P-CC-16 e P-CC-17 → na renovação o assinante fica na versão dele (preço, limites e módulos), salvo migração explícita da plataforma. Avisos internos (pedido de contratação) vão para o e-mail do admin da plataforma, configurado por variável no servidor (nunca no código).
+
+## Catálogo inicial decidido pelo Tony (2026-11-29, preços provisórios)
+Base: mini pesquisa de mercado (Fiscal.io Básico R$ 255 / Avançado R$ 479; Qive R$ 169–426; HubStrom R$ 527 / R$ 957; SIEG, e-Auditoria, Kolossus e Acessórias sob consulta).
+| Plano | Visibilidade | Empresas | Usuários | Módulos | Mensal | Anual |
+|---|---|---|---|---|---|---|
+| Essencial | Público | até 10 (fixo) | 2 | FISCAL_XML_IMPORT, SEFAZ_INTEGRATION, SEFAZ_MANIFESTATION, NFSE_NATIONAL_INTEGRATION | R$ 197,00 | 10% |
+| Escritório | Público | até 30 (fixo) | 5 | os do Essencial + INVOICE_AUDIT | R$ 397,00 | 10% |
+| Profissional | Público | faixas 1–50 / 51–100 / 101–200 | 10 | todos, inclusive SIEG_INTEGRATION | R$ 697 / 997 / 1.497 | 15% |
+| Corporativo | Privado (negociado) | 201+ | 25 | todos | a partir de R$ 1.997 | 15% |
+Todos com status de preço "Provisório". Fronteira PE, Reforma, Pendências e Certidões não são módulos do catálogo e valem em todos.
