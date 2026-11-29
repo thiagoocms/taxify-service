@@ -7,9 +7,9 @@ package db.migration;
  * do leitor que falhou (o reprocesso automático tenta de novo as de versão menor). Tabela nova e vazia; as linhas
  * fechadas há mais de 180 dias são apagadas pela limpeza do NSU.
  */
-public class V90_12__CaptureReadFailures extends TableMigration {
+public class V91_8__CaptureReadFailures extends TableMigration {
 
-    public V90_12__CaptureReadFailures() {
+    public V91_8__CaptureReadFailures() {
         super("capture_read_failures");
 
         column("id", "varchar(36) not null");
