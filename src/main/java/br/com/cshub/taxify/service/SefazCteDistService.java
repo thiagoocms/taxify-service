@@ -23,6 +23,7 @@ import br.com.cshub.taxify.repository.CaptureRunRepository;
 import br.com.cshub.taxify.repository.SefazCteDistControlRepository;
 import br.com.cshub.taxify.service.capture.CaptureFailureClassifier;
 import br.com.cshub.taxify.service.capture.CaptureStageRecorder;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -66,6 +67,8 @@ public class SefazCteDistService {
         NOT_RESERVED,
         /** "Capturar agora" for a company outside CTD-RN-01 (UF not covered, no certificate of the root): skipped. */
         NOT_ELIGIBLE,
+        /** The database failed before the run (certificate, row or reservation): INTERNAL_ERROR, nothing asked. */
+        FAILED,
         /** The run happened (it may have failed: see the status). */
         RAN
     }
@@ -129,10 +132,21 @@ public class SefazCteDistService {
         if (!properties.isEnabled()) {
             return Outcome.skipped(Result.DISABLED);
         }
-        if (!sefazProperties.coversUf(company.getUf()) || certificateService.resolve(company).isEmpty()) {
-            return Outcome.skipped(Result.NOT_ELIGIBLE);
+        try {
+            if (!sefazProperties.coversUf(company.getUf()) || certificateService.resolve(company).isEmpty()) {
+                return Outcome.skipped(Result.NOT_ELIGIBLE);
+            }
+        } catch (RuntimeException e) {
+            return failedBeforeRun(company.getId(), e);
         }
         return capture(company, properties.getManualMaxBatches());
+    }
+
+    /** The NF-e of the button is already stored: a database failure here is the CT-e stage's, never a 500. */
+    private Outcome failedBeforeRun(UUID companyId, RuntimeException e) {
+        log.warn("sefaz.cte.not.started company={} error={}", companyId, e.getClass().getSimpleName());
+        stageRecorder.failure(companyId, CaptureStage.SEFAZ_CTE_DIST, CaptureFailureCode.INTERNAL_ERROR, null);
+        return new Outcome(Result.FAILED, SefazCteDistControl.Status.ERRO, CteRunCounters.NONE, CaptureFailureCode.INTERNAL_ERROR);
     }
 
     /**
@@ -145,10 +159,14 @@ public class SefazCteDistService {
         }
         UUID companyId = company.getId();
         Instant now = clock.instant();
-        controlRepository.ensure(companyId, now);
         String owner = "cte-" + UUID.randomUUID();
-        if (controlRepository.reserve(companyId, owner, now, now.plus(Duration.ofMinutes(properties.getLeaseMinutes()))) != 1) {
-            return Outcome.skipped(Result.NOT_RESERVED);
+        try {
+            controlRepository.ensure(companyId, now);
+            if (controlRepository.reserve(companyId, owner, now, leaseUntil(now)) != 1) {
+                return Outcome.skipped(Result.NOT_RESERVED);
+            }
+        } catch (RuntimeException e) {
+            return failedBeforeRun(companyId, e);
         }
         LocalDateTime startedAt = jvmNow();
         long started = System.nanoTime();
@@ -212,8 +230,10 @@ public class SefazCteDistService {
             if (!store(company, owner, nsu, next, response, run)) {
                 return;
             }
+            boolean moved = next.isAfter(nsu);
             nsu = next;
-            if (response.caughtUp()) {
+            if (response.caughtUp() || !moved) {
+                // NT 2015.002 2.5/2.11: never ask the same NSU again in the loop - a 138 without a later ultNSU waits too
                 run.nextQueryAt = waitUntil();
                 return;
             }
@@ -264,16 +284,29 @@ public class SefazCteDistService {
             run.counters = run.counters.withLostLease();
             log.info("sefaz.cte.batch.reverted company={} reason=LEASE_LOST", company.getId());
             return false;
-        } catch (DataIntegrityViolationException e) {
-            // CTD-RN-12: the same key stored meanwhile by another source - the next run finds it as known
-            run.counters = run.counters.withLostLease();
-            log.info("sefaz.cte.batch.reverted company={} reason=UNIQUE_CONFLICT", company.getId());
+        } catch (RuntimeException e) {
+            if (!alreadyKnown(e)) {
+                throw e;
+            }
+            // CTD-RN-12: the same key stored meanwhile by another source - rolled back, the next run finds it as known
+            log.info("sefaz.cte.batch.reverted company={} reason=ALREADY_KNOWN", company.getId());
             return false;
         }
     }
 
+    /** The unique key of the company's document, translated by Spring or straight from Hibernate's flush. */
+    static boolean alreadyKnown(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
+            if (cause instanceof DataIntegrityViolationException || cause instanceof ConstraintViolationException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void advance(UUID companyId, String owner, CteNsu read, CteNsu next, CteNsu maxNsu) {
-        if (controlRepository.advance(companyId, owner, read, next, maxNsu, clock.instant()) != 1) {
+        Instant now = clock.instant();
+        if (controlRepository.advance(companyId, owner, read, next, maxNsu, now, leaseUntil(now)) != 1) {
             throw new LeaseLost();
         }
     }
@@ -331,6 +364,10 @@ public class SefazCteDistService {
         } else {
             stageRecorder.success(companyId, CaptureStage.SEFAZ_CTE_DIST, run.warning, null);
         }
+    }
+
+    private Instant leaseUntil(Instant from) {
+        return from.plus(Duration.ofMinutes(properties.getLeaseMinutes()));
     }
 
     private Instant waitUntil() {

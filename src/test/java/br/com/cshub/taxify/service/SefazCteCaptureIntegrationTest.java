@@ -276,6 +276,9 @@ class SefazCteCaptureIntegrationTest {
         assertThat(outcome.counters().events()).isEqualTo(2);
         Map<String, Object> first = cteRow(e1, key1);
         assertThat(first.get("status")).isEqualTo("CANCELED");
+        // CTD-RN-22: the CT-e cancellation never enters the notes' audit trail
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM invoice_audit_log WHERE company_id = ?", Integer.class, e1.toString()))
+                .isZero();
         assertThat(first.get("company_role")).isEqualTo("TAKER");
         Map<String, Object> second = cteRow(e1, key2);
         assertThat(second.get("cte_is_sender")).isEqualTo(true);

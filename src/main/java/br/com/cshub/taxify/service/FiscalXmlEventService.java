@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.domain.fiscaldocument.Cte;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocument;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocumentEvent;
@@ -76,6 +77,10 @@ public class FiscalXmlEventService {
     private void link(FiscalDocument document, FiscalDocumentEvent event) {
         if (event.linkTo(document)) {
             documentRepository.save(document);
+            if (document instanceof Cte) {
+                // CTD-RN-22: a CT-e never enters the audit trail of the notes
+                return;
+            }
             auditTrail.record(document.getCompany(), event.getAccessKey(), InvoiceAuditStatus.CANCELED,
                     "Cancelada na SEFAZ" + (event.getText() == null ? "" : ": " + event.getText()));
         }

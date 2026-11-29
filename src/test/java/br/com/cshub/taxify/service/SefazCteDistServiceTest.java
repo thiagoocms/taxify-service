@@ -26,6 +26,7 @@ import br.com.cshub.taxify.support.NsuXmls;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -111,7 +112,7 @@ class SefazCteDistServiceTest {
             return 1;
         });
         when(repository.find(company.getId())).thenAnswer(invocation -> Optional.of(control()));
-        when(repository.advance(eq(company.getId()), anyString(), any(), any(), any(), any())).thenAnswer(invocation -> {
+        when(repository.advance(eq(company.getId()), anyString(), any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             if (!invocation.getArgument(1).equals(owner.get()) || !invocation.getArgument(2).equals(nsu.get())) {
                 return 0;
             }
@@ -341,8 +342,57 @@ class SefazCteDistServiceTest {
         SefazCteDistService.Outcome outcome = service.capture(company, 20);
 
         assertThat(outcome.failure()).isNull();
-        assertThat(outcome.counters().lostLease()).isEqualTo(1);
+        assertThat(outcome.counters().lostLease()).isZero();
         assertThat(nsu.get()).isEqualTo(CteNsu.ZERO);
+    }
+
+    @Test
+    void aUniqueKeyStraightFromTheFlushIsAlreadyKnown() throws Exception {
+        when(client.fetch(certificate, "PE", CNPJ, CteNsu.ZERO)).thenReturn(response("138", 50, 120, ctes(1, 1)));
+        when(ingestion.ingestCaptured(eq(company), any(), any(), any())).thenThrow(new jakarta.persistence.PersistenceException(
+                new ConstraintViolationException("dup", null, "uk_fiscal_documents_company_key")));
+
+        SefazCteDistService.Outcome outcome = service.capture(company, 20);
+
+        assertThat(outcome.failure()).isNull();
+        assertThat(nsu.get()).isEqualTo(CteNsu.ZERO);
+        verify(client, times(1)).fetch(any(), any(), any(), any());
+    }
+
+    @Test
+    void aFoundAnswerWithoutALaterNsuEndsTheRunAndWaits() throws Exception {
+        // never the same query twice in the loop (656 risk): 138 with ultNSU equal to the stored one, or missing
+        nsu.set(new CteNsu(100));
+        when(client.fetch(certificate, "PE", CNPJ, new CteNsu(100))).thenReturn(response("138", 100, 500, ctes(1, 1)));
+
+        service.capture(company, 20);
+
+        verify(client, times(1)).fetch(any(), any(), any(), any());
+        ArgumentCaptor<CteRunCounters> counters = ArgumentCaptor.captor();
+        ArgumentCaptor<Instant> next = ArgumentCaptor.captor();
+        finishedStatus(counters, next);
+        assertThat(next.getValue()).isEqualTo(NOW.plus(Duration.ofMinutes(65)));
+
+        org.mockito.Mockito.clearInvocations(client, repository);
+        nsu.set(new CteNsu(100));
+        when(client.fetch(certificate, "PE", CNPJ, new CteNsu(100))).thenReturn(new SefazCteDistResponse("138", null, null, List.of()));
+        service.capture(company, 20);
+        verify(client, times(1)).fetch(any(), any(), any(), any());
+    }
+
+    @Test
+    void aDatabaseFailureBeforeTheRunIsAnInternalErrorOfTheStage() throws Exception {
+        // the button's NF-e is already stored: never a 500 because of the CT-e
+        doThrow(new org.springframework.dao.QueryTimeoutException("timeout")).when(repository).reserve(any(), any(), any(), any());
+        SefazCteDistService.Outcome outcome = service.captureNow(company);
+        assertThat(outcome.result()).isEqualTo(SefazCteDistService.Result.FAILED);
+        assertThat(outcome.failure()).isEqualTo(CaptureFailureCode.INTERNAL_ERROR);
+
+        when(certificateService.resolve(company)).thenThrow(new org.springframework.dao.QueryTimeoutException("timeout"));
+        assertThat(service.captureNow(company).failure()).isEqualTo(CaptureFailureCode.INTERNAL_ERROR);
+
+        verify(stages, times(2)).failure(company.getId(), CaptureStage.SEFAZ_CTE_DIST, CaptureFailureCode.INTERNAL_ERROR, null);
+        verify(client, never()).fetch(any(), any(), any(), any());
     }
 
     @Test

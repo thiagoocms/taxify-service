@@ -119,12 +119,15 @@ class SefazCteDistControlRepositoryIntegrationTest {
         Instant later = NOW.plus(Duration.ofMinutes(31));
         assertThat(repository.reserve(company, "b", NOW.plus(Duration.ofMinutes(10)), later)).isZero();
         assertThat(repository.reserve(company, "b", later, later.plus(Duration.ofMinutes(30)))).isEqualTo(1);
-        assertThat(repository.advance(company, "b", CteNsu.ZERO, new CteNsu(50), new CteNsu(120), later)).isEqualTo(1);
+        assertThat(repository.advance(company, "b", CteNsu.ZERO, new CteNsu(50), new CteNsu(120), later,
+                later.plus(Duration.ofMinutes(30)))).isEqualTo(1);
 
-        assertThat(repository.advance(company, "a", CteNsu.ZERO, new CteNsu(50), new CteNsu(120), later)).isZero();
-        assertThat(repository.advance(company, "b", CteNsu.ZERO, new CteNsu(100), new CteNsu(120), later)).isZero();
+        assertThat(repository.advance(company, "a", CteNsu.ZERO, new CteNsu(50), new CteNsu(120), later, later)).isZero();
+        assertThat(repository.advance(company, "b", CteNsu.ZERO, new CteNsu(100), new CteNsu(120), later, later)).isZero();
         SefazCteDistControl control = repository.find(company).orElseThrow();
         assertThat(control.ultNsu()).isEqualTo(new CteNsu(50));
+        // the advance renews the reservation (long runs keep it)
+        assertThat(control.leaseUntil()).isEqualTo(later.plus(Duration.ofMinutes(30)));
         assertThat(control.maxNsu()).isEqualTo(new CteNsu(120));
     }
 

@@ -76,15 +76,18 @@ public class SefazCteDistControlRepository {
 
     /**
      * CTD-RN-11: the NSU after a batch, in the caller's transaction - only while the NSU is still the one read and this
-     * run still holds the company. 0 = the caller rolls the batch back.
+     * run still holds the company; the reservation is renewed up to {@code leaseUntil}, so a long run keeps it. 0 = the
+     * caller rolls the batch back.
      */
-    public int advance(UUID companyId, String owner, CteNsu expected, CteNsu ultNsu, CteNsu maxNsu, Instant now) {
+    public int advance(UUID companyId, String owner, CteNsu expected, CteNsu ultNsu, CteNsu maxNsu, Instant now,
+                       Instant leaseUntil) {
         return jdbc.update("UPDATE sefaz_cte_dist_control SET ult_nsu = :ult, max_nsu = COALESCE(:max, max_nsu),"
-                        + " last_modified_by = 'system', last_modified_date = :now"
+                        + " lease_until = :until, last_modified_by = 'system', last_modified_date = :now"
                         + " WHERE company_id = :company AND ult_nsu = :expected AND lease_owner = :owner",
                 params().addValue("company", companyId.toString()).addValue("owner", owner)
                         .addValue("expected", expected.text()).addValue("ult", ultNsu.text())
-                        .addValue("max", maxNsu == null ? null : maxNsu.text()).addValue("now", utc(now)));
+                        .addValue("max", maxNsu == null ? null : maxNsu.text()).addValue("now", utc(now))
+                        .addValue("until", utc(leaseUntil)));
     }
 
     /**
