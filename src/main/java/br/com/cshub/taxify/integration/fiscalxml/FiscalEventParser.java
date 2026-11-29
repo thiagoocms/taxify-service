@@ -41,7 +41,8 @@ public class FiscalEventParser {
             return Optional.empty();
         }
 
-        Element evento = first(doc.getDocumentElement(), "evento");
+        // NF-e: procEventoNFe/evento + retEvento; CT-e: procEventoCTe/eventoCTe + retEventoCTe (TProcEvento, CT-e 4.00)
+        Element evento = firstOf(root, "evento", "eventoCTe");
         Element infEvento = first(evento != null ? evento : root, "infEvento");
         if (infEvento == null) {
             log.warn("Event XML without infEvento - ignored");
@@ -52,7 +53,7 @@ public class FiscalEventParser {
             return Optional.empty();
         }
         Element detEvento = first(infEvento, "detEvento");
-        Element retInfEvento = first(first(root, "retEvento"), "infEvento");
+        Element retInfEvento = first(firstOf(root, "retEvento", "retEventoCTe"), "infEvento");
         String status = retInfEvento == null ? null : text(retInfEvento, "cStat");
 
         return Optional.of(new FiscalEventData(
@@ -65,6 +66,16 @@ public class FiscalEventParser {
                 firstText(detEvento, "xJust", "xCorrecao"),
                 // no retEvento (a bare evento) = can't tell it was accepted - treat as not registered
                 status != null && REGISTERED.contains(status.strip())));
+    }
+
+    private static Element firstOf(Element parent, String... localNames) {
+        for (String name : localNames) {
+            Element found = first(parent, name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     private static String firstText(Element parent, String... localNames) {

@@ -146,7 +146,8 @@ public class FiscalXmlMetadataParser {
             NodeList keys = infDoc.getElementsByTagNameNS("*", "chave");
             for (int i = 0; i < keys.getLength(); i++) {
                 String key = keys.item(i).getTextContent() == null ? "" : keys.item(i).getTextContent().replaceAll("\\D", "");
-                if (key.length() == 44 && !carried.contains(key)) {
+                // CTD-RN-14: the 44 nines of the autXML mask (NT 2015.002) are no key
+                if (key.length() == 44 && !key.chars().allMatch(c -> c == '9') && !carried.contains(key)) {
                     carried.add(key);
                 }
             }

@@ -42,7 +42,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
+import java.util.stream.Stream;
 import br.com.cshub.taxify.support.IntegrationTest;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
@@ -62,7 +62,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false",
         "fiscal-xml.sync.storage-path=target/nsu-qa-leak-xml",
         "fiscal-xml.sync.enabled=false", "fiscal-xml.rectification.enabled=false", "fiscal-xml.purge.enabled=false",
-        "sefaz.dist.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
+        "sefaz.dist.enabled=false", "taxify.sefaz-cte.enabled=false", "nfse.adn.enabled=false", "audit.enabled=false", "pendencies.enabled=false",
         "acessorias.sync-enabled=false", "billing.sync-enabled=false", "efisco.sync.enabled=false",
         "efisco.certidao.enabled=false", "taxify.cte.link-enabled=false", "taxify.cte.reparse-enabled=false",
         "taxify.sieg-nsu.enabled=true", "taxify.sieg-nsu.cron=-", "taxify.sieg-nsu.max-retries=2",

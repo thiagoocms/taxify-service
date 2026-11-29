@@ -415,6 +415,7 @@ public class CapturePanelQueryService {
                 case SIEG -> item.siegVerdict.situation();
                 case SEFAZ -> item.sefazVerdict.situation();
                 case ADN -> item.adnVerdict.situation();
+                case SEFAZ_CTE -> item.sefazVerdict.situation();
             };
             if (!filter.situations().contains(situation)) {
                 return false;
@@ -435,6 +436,7 @@ public class CapturePanelQueryService {
             case SIEG -> null;
             case SEFAZ -> item.sefazVerdict;
             case ADN -> item.adnVerdict;
+            case SEFAZ_CTE -> null;
         };
         return verdict != null && verdict.situation() == CaptureSituation.NOT_CONFIGURED;
     }

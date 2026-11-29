@@ -1,7 +1,6 @@
 package br.com.cshub.taxify.service;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import br.com.cshub.taxify.domain.certificate.CompanyCertificate;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.xml.SefazDistControl;
 import br.com.cshub.taxify.domain.xml.SefazDistControl.Status;
@@ -24,9 +23,7 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Captures one company's documents from the SEFAZ distribution (NFeDistribuicaoDFe), from
@@ -46,10 +43,9 @@ public class SefazDistService {
     private static final Logger log = LoggerFactory.getLogger(SefazDistService.class);
     /** SEFAZ asks for one hour; a few minutes more so the next query never lands early. */
     static final long WAIT_MINUTES = 65;
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final SefazDistControlRepository controlRepository;
-    private final CompanyCertificateService certificateService;
+    private final SefazCertificatePreconditions preconditions;
     private final FiscalXmlIntegrationService integrationService;
     private final SefazDistClient client;
     private final SefazProperties properties;
@@ -70,7 +66,7 @@ public class SefazDistService {
         this.manifestService = manifestService;
         this.captureRunRepository = captureRunRepository;
         this.controlRepository = controlRepository;
-        this.certificateService = certificateService;
+        this.preconditions = new SefazCertificatePreconditions(certificateService);
         this.integrationService = integrationService;
         this.client = client;
         this.properties = properties;
@@ -158,41 +154,13 @@ public class SefazDistService {
 
     /** @return the opened certificate when the distribution could be asked (the ciência step uses it too) */
     private A1Certificate runBatches(Company company, SefazDistControl control, Run run) throws IOException {
-        String cnpj = CompanyCertificateService.cnpjOf(company);
-        if (cnpj == null) {
-            run.error("A empresa não tem CNPJ.", CaptureFailureCode.COMPANY_WITHOUT_CNPJ, null);
+        SefazCertificatePreconditions.Outcome ready = preconditions.check(company, LocalDateTime.now());
+        if (!ready.ready()) {
+            run.error(ready.message(), ready.code(), null);
             return null;
         }
-        if (SefazDistClient.ufCode(company.getUf()) == null) {
-            run.error("UF da empresa não informada.", CaptureFailureCode.COMPANY_WITHOUT_UF, null);
-            return null;
-        }
-        Optional<CompanyCertificate> stored = certificateService.resolve(company);
-        if (stored.isEmpty()) {
-            run.error("Sem certificado A1.", CaptureFailureCode.CERT_MISSING, null);
-            return null;
-        }
-        if (stored.get().getValidUntil().isBefore(LocalDateTime.now())) {
-            run.error("Certificado vencido em " + stored.get().getValidUntil().format(DATE) + ".", CaptureFailureCode.CERT_EXPIRED, null);
-            return null;
-        }
-        A1Certificate certificate;
-        try {
-            certificate = certificateService.open(stored.get());
-        } catch (java.nio.file.NoSuchFileException e) {
-            // e.g. uploaded by a backend with another storage (a local run on disk) - not a SEFAZ problem
-            log.warn("Certificate file of company {} not found in the storage: {}", company.getId(), e.getMessage());
-            run.error("Arquivo do certificado não encontrado no armazenamento - envie o certificado novamente.",
-                    CaptureFailureCode.CERT_FILE_MISSING, null);
-            return null;
-        } catch (IOException e) {
-            log.warn("Could not read the certificate file of company {}", company.getId(), e);
-            run.error("Não foi possível ler o arquivo do certificado: " + e.getMessage(), CaptureFailureCode.INTERNAL_ERROR, null);
-            return null;
-        } catch (GeneralSecurityException | IllegalStateException e) {
-            run.error("Não foi possível abrir o certificado: " + e.getMessage(), CaptureFailureCode.CERT_INVALID, null);
-            return null;
-        }
+        A1Certificate certificate = ready.certificate();
+        String cnpj = ready.cnpj();
 
         for (int batch = 0; batch < properties.getMaxBatchesPerCompany(); batch++) {
             SefazDistResponse response;

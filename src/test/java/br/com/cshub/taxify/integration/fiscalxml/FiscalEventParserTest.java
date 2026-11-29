@@ -76,4 +76,19 @@ public class FiscalEventParserTest {
         assertThat(parser.parse(nfe.getBytes(StandardCharsets.UTF_8))).isEmpty();
         assertThat(parser.parse("not xml".getBytes(StandardCharsets.UTF_8))).isEmpty();
     }
+
+    @Test
+    void readsARegisteredCteCancellationOfTheCte400Layout() {
+        // procEventoCTe = eventoCTe + retEventoCTe (TProcEvento, pacote de liberacao CT-e 4.00)
+        String key = br.com.cshub.taxify.support.NsuXmls.key(br.com.cshub.taxify.support.NsuXmls.OUTSIDER, "2611", "57", 1);
+        byte[] xml = br.com.cshub.taxify.support.CteXmls.cancellation(key, br.com.cshub.taxify.support.NsuXmls.OUTSIDER,
+                "2026-11-20T10:15:30-03:00");
+
+        FiscalEventData event = parser.parse(xml).orElseThrow();
+
+        assertThat(event.accessKey()).isEqualTo(key);
+        assertThat(event.type()).isEqualTo("110111");
+        assertThat(event.protocol()).isEqualTo("126000000000002");
+        assertThat(event.isCancellation()).isTrue();
+    }
 }
