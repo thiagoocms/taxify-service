@@ -31,7 +31,8 @@ e 3 em especificação.**
     é admin da plataforma (F1-RN-04), o console fica inacessível e a isenção da CS Hub (F1-RN-12) não vale.
   - Os itens que a implementação criou e a revisão aceitou estão nas seções 6, 7, 10 e 11; os riscos conhecidos, em
     "Riscos conhecidos da implementação da fase 1".
-- **Fase 2:** depende de P2-01 a P2-06 e da conta no gateway.
+- **Fase 2:** **substituída** por [Contratação e cobrança (agnóstica de gateway)](2026-11-29-contratacao-e-cobranca.md)
+  em 2026-11-29. A seção 8 abaixo fica só como histórico e pelo comparativo Asaas × Iugu. As P2-xx viraram P-CC-xx.
 - **Fase 3:** depende de P3-02 a P3-08.
 
 ---
