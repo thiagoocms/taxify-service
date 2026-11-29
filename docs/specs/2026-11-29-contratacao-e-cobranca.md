@@ -708,3 +708,5 @@ deploy só com aprovação do Tony); Q-CC-04 ponta a ponta no sandbox do provedo
 | P-CC-15 | Seed do catálogo | Nenhum seed; o admin cadastra os planos pelo console (assim nenhum preço ou faixa é inventado) |
 | P-CC-16 | Na renovação, o assinante passa para a versão publicada mais nova? | Recomendação: **mantém a versão dele** em toda renovação. A troca só acontece por migração explícita da plataforma (`SUBSCRIBERS_MIGRATED`, com motivo), aplicada a partir do próximo período e avisada por e-mail com antecedência configurável. Assim não há reajuste surpresa. Não bloqueia a Entrega 1, porque ainda não há assinantes; entra na Entrega 3 |
 | P-CC-17 | Mudar limite ou módulo numa versão nova vale para quem já assina? | Recomendação: a mesma regra da P-CC-16 (o assinante fica na versão dele). Não bloqueia |
+
+- **Decisões de 2026-11-29 (2):** P-CC-16 e P-CC-17 → na renovação o assinante fica na versão dele (preço, limites e módulos), salvo migração explícita da plataforma. Avisos internos (pedido de contratação) vão para o e-mail do admin da plataforma, configurado por variável no servidor (nunca no código).

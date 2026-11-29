@@ -284,3 +284,4 @@ Nenhuma bloqueia o início. A P-CTX-01 precisa de resposta antes do merge da F-C
 
 ## Decisões do Tony (2026-11-29)
 - **P-CTX-01:** período que cruza meses numa tela mensal → a tela usa o próprio padrão e mostra um aviso (recomendação aceita). As demais perguntas seguem a recomendação.
+- **P-CTX-02 a 05:** seguem a recomendação do PO (decisão do Tony de 2026-11-29).

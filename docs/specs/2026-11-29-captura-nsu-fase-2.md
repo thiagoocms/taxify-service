@@ -477,3 +477,4 @@ começar junto com o backend) → QA. B-N2-10 só depois da medição.
 - **P-N2-02:** o console da plataforma mostra a saúde do NSU por escritório, sem dado de empresa (recomendação aceita).
 - **P-N2-03:** rollout dos outros escritórios depois de 14 dias aprovados do CS Hub, com paralelo de 15 dias para os demais (recomendação aceita).
 - P-N2-04 a P-N2-13: seguem a recomendação.
+- **Decisões de 2026-11-29 (2):** troca da chave do SIEG com NSU ligado → zera o fluxo e volta ao paralelo, com confirmação na tela (recomendação). Alertas por e-mail da B-N2-05 nascem **ligados só para CRITICAL** (mais resumo diário só quando houver problema), enviados ao e-mail do admin da plataforma configurado por variável no servidor.
