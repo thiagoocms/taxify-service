@@ -18,9 +18,11 @@ import java.util.UUID;
 public interface BillingContactRequestRepository extends AbstractJpaRepository<BillingContactRequest, UUID> {
 
     String ROW = "select new br.com.cshub.taxify.repository.ContactRequestRow(r.id, r.accountingFirmId, f.name, p.name,"
-            + " r.cycle, r.firmStatus, u.name, r.requestedAt, r.status, r.handledBy, r.handledAt, r.note)"
+            + " r.cycle, r.firmStatus, u.name, r.requestedAt, r.status, r.handledBy, r.handledAt, r.note,"
+            + " r.planId, r.planVersionId, v.number, r.quotedAmount)"
             + " from BillingContactRequest r join AccountingFirm f on f.id = r.accountingFirmId"
-            + " left join PlatformPlan p on p.id = r.planId left join User u on u.id = r.userId";
+            + " left join PlatformPlan p on p.id = r.planId left join PlatformPlanVersion v on v.id = r.planVersionId"
+            + " left join User u on u.id = r.userId";
 
     /** The firm of a request (never changes): read before taking the firm's lock. */
     @Query("select r.accountingFirmId from BillingContactRequest r where r.id = :id and r.deleted = false")

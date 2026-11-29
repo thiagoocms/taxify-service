@@ -17,7 +17,8 @@ import java.util.UUID;
  * modules (labels defined in the code, CC-RN-01a), tiers ({@code null} for FIXED), whether the usage fits and the quote
  * with its memory ({@code null} with the price TO_DEFINE or above the company limit). {@code visibility} and
  * {@code versionStatus} only in the platform's preview. {@code current}: the plan assigned to the firm now (VP-RN-15,
- * the "Seu plano" seal).
+ * the "Seu plano" seal). {@code versionId}: the version the card shows (the one an assignment would take, the
+ * {@code planVersionId} of {@code PUT /platform/firms/{id}/plan}).
  */
 public record PlanCardDTO(UUID id,
                           String code,
@@ -35,7 +36,8 @@ public record PlanCardDTO(UUID id,
                           Quote quote,
                           @JsonInclude(JsonInclude.Include.NON_NULL) PlanVisibility visibility,
                           @JsonInclude(JsonInclude.Include.NON_NULL) PlanVersionStatus versionStatus,
-                          boolean current) {
+                          boolean current,
+                          UUID versionId) {
 
     public record Module(String code, String label) {
     }

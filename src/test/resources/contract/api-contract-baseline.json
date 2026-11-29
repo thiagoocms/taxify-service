@@ -587,6 +587,7 @@
               "toCompanies" : "Integer"
             }
           },
+          "versionId" : "java.util.UUID",
           "versionNumber" : "int",
           "versionStatus" : {
             "enum" : [ "\"DRAFT\"", "\"PUBLISHED\"", "\"SUPERSEDED\"" ]
@@ -1898,6 +1899,7 @@
         "planName" : "String",
         "usersInUse" : "long"
       },
+      "planLimitsEnforced" : "boolean",
       "platformAdmin" : "boolean",
       "readOnly" : "boolean",
       "reason" : "String",
@@ -3258,7 +3260,11 @@
           "handledBy" : "String",
           "id" : "java.util.UUID",
           "note" : "String",
+          "planId" : "java.util.UUID",
           "planName" : "String",
+          "planVersionId" : "java.util.UUID",
+          "planVersionNumber" : "Integer",
+          "quotedAmount" : "BigDecimal",
           "requestedBy" : "String",
           "status" : {
             "enum" : [ "\"OPEN\"", "\"HANDLED\"" ]
@@ -4654,6 +4660,7 @@
               "toCompanies" : "Integer"
             }
           },
+          "versionId" : "java.util.UUID",
           "versionNumber" : "int",
           "versionStatus" : {
             "enum" : [ "\"DRAFT\"", "\"PUBLISHED\"", "\"SUPERSEDED\"" ]
@@ -8868,7 +8875,11 @@
       "handledBy" : "String",
       "id" : "java.util.UUID",
       "note" : "String",
+      "planId" : "java.util.UUID",
       "planName" : "String",
+      "planVersionId" : "java.util.UUID",
+      "planVersionNumber" : "Integer",
+      "quotedAmount" : "BigDecimal",
       "requestedBy" : "String",
       "status" : {
         "enum" : [ "\"OPEN\"", "\"HANDLED\"" ]

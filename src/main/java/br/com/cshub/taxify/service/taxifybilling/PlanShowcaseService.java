@@ -190,7 +190,7 @@ public class PlanShowcaseService {
                 terms.tiered() ? PlatformPlanMapper.tiers(terms) : null, terms.annualEnabled(), terms.annualDiscountPercent(),
                 terms.fitsUsage(usage.companiesInUse(), usage.usersInUse()), quote,
                 preview ? plan.getVisibility() : null, preview ? version.getStatus() : null,
-                plan.getId().equals(currentPlanId));
+                plan.getId().equals(currentPlanId), version.getId());
     }
 
     private String label(PlanFeature feature) {

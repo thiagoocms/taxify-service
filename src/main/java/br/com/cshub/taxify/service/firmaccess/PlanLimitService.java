@@ -104,6 +104,11 @@ public class PlanLimitService {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
+    /** TAXIFY_PLAN_LIMITS_ENFORCED (VP-RN-09): the plan's limits refuse, or only warn. */
+    public boolean planLimitsEnforced() {
+        return properties.isPlanLimitsEnforced();
+    }
+
     /** The firm is subject to a company limit now (the trial's, or its plan's MAX_COMPANIES). */
     public boolean isLimited(UUID firmId) {
         if (firmId == null) {

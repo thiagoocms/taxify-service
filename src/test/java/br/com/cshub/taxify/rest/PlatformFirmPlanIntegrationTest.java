@@ -212,6 +212,7 @@ class PlatformFirmPlanIntegrationTest {
         assertThat(released.get("currentPlan").get("planName").asText()).isEqualTo("Fixo Teste");
         assertThat(released.get("currentPlan").get("cycle").asText()).isEqualTo("ANNUAL");
         assertThat(new BigDecimal(released.get("plan").get("current").get("cycleAmount").asText())).isEqualByComparingTo("1333.26");
+        assertThat(released.get("plan").get("current").get("id").asText()).isEqualTo(currentId(firmTrial));
         assertThat(jdbc.queryForList("SELECT type FROM firm_subscription_events WHERE accounting_firm_id = ?"
                 + " ORDER BY created_date", String.class, firmTrial)).contains("RELEASED", "PLAN_ASSIGNED");
     }
@@ -396,6 +397,10 @@ class PlatformFirmPlanIntegrationTest {
     void noPlanNoLimitAndTheExemptFirm() throws Exception {
         saasProperties.setPlanLimitsEnforced(true);
         slot(firmA);
+        // no plan: no limits object, and the key comes anyway
+        JsonNode access = it.ok(get(BASE + "/firm-access"), adminA);
+        assertThat(access.get("limits").isNull()).isTrue();
+        assertThat(access.get("planLimitsEnforced").asBoolean()).isTrue();
         expectError(assign(PlanCatalogItConfig.PLATFORM_FIRM, body(fixoTeste, fixoTesteV1, null, null, null, null)), csadmin,
                 409, "error.platform.plan.assignment.exempt");
         assertThat(it.ok(get(FIRMS + "/" + PlanCatalogItConfig.PLATFORM_FIRM + "/plan"), csadmin)
@@ -466,7 +471,10 @@ class PlatformFirmPlanIntegrationTest {
         JsonNode cards = it.ok(get(BASE + "/billing-taxify/plans"), adminA).get("plans");
         for (JsonNode card : cards) {
             assertThat(card.get("current").asBoolean()).isEqualTo(card.get("id").asText().equals(fixoTeste));
+            assertThat(card.get("versionId").asText()).isEqualTo(card.get("id").asText().equals(fixoTeste) ? fixoTesteV1 : fixoMaiorV1);
         }
+        JsonNode preview = it.ok(get(PLANS + "/preview").param("firmId", firmA), csadmin).get("plans");
+        assertThat(preview.findValuesAsString("versionId")).contains(fixoTesteV1, fixoMaiorV1);
 
         for (String route : List.of("/plan", "/plan/history")) {
             MvcResult denied = it.call(get(FIRMS + "/" + firmA + route), adminA);
@@ -481,6 +489,12 @@ class PlatformFirmPlanIntegrationTest {
     void fromAContractingRequest() throws Exception {
         String requestId = it.ok(post(BASE + "/billing-taxify/contact-request").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"planId\":\"" + fixoTeste + "\",\"cycle\":\"ANNUAL\"}"), adminA).get("id").asText();
+        // the console's row has the plan, the version and the amount quoted when it was asked (VP-RN-17)
+        JsonNode row = it.ok(get(BASE + "/platform/billing/contact-requests"), csadmin).get("content").get(0);
+        assertThat(row.get("planId").asText()).isEqualTo(fixoTeste);
+        assertThat(row.get("planVersionId").asText()).isEqualTo(fixoTesteV1);
+        assertThat(row.get("planVersionNumber").asInt()).isEqualTo(1);
+        assertThat(new BigDecimal(row.get("quotedAmount").asText())).isEqualByComparingTo("1333.26");
         String otherFirm = it.firm("Contábil Exemplo B", "ACTIVE");
         expectError(assign(otherFirm, body(fixoTeste, fixoTesteV1, null, null, null, null).replace("}",
                 ",\"contactRequestId\":\"" + requestId + "\"}")), csadmin, 400, "error.platform.plan.assignment.request.invalid");
