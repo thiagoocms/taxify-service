@@ -128,6 +128,13 @@ public class CaptureStreamRepository {
                 params().addValue("id", id).addValue("owner", owner));
     }
 
+    /** Every lease whose owner starts with {@code ownerPrefix} (one instance's own) given back. @return how many */
+    public int releaseOwnedBy(String ownerPrefix) {
+        String pattern = ownerPrefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        return jdbc.update("UPDATE capture_stream SET lease_owner = NULL, lease_until = NULL WHERE lease_owner LIKE :pattern",
+                params().addValue("pattern", pattern));
+    }
+
     /** Whether this instance still holds the stream at {@code now} (a lost lease stops the tick). */
     public boolean holds(String id, String owner, Instant now) {
         Integer held = jdbc.queryForObject("SELECT COUNT(*) FROM capture_stream WHERE id = :id AND lease_owner = :owner"

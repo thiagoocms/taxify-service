@@ -209,6 +209,22 @@ class NsuTickIntegrationTest {
     }
 
     @Test
+    void aShutdownGivesBackOnlyThisInstancesLeases() {
+        Timestamp until = Timestamp.valueOf(LocalDateTime.ofInstant(clock.now.plusSeconds(300), ZoneOffset.UTC));
+        jdbc.update("UPDATE capture_stream SET lease_owner = ?, lease_until = ? WHERE scope_id = ?",
+                captureService.leaseOwnerPrefix() + UUID.randomUUID(), until, f1.toString());
+        jdbc.update("UPDATE capture_stream SET lease_owner = ?, lease_until = ? WHERE scope_id = ?",
+                "outra-instancia-1234567#" + UUID.randomUUID(), until, f2.toString());
+
+        captureService.releaseOwnLeases();
+
+        assertThat(stream(f1).leaseOwner()).isNull();
+        assertThat(stream(f1).leaseUntil()).isNull();
+        assertThat(stream(f2).leaseOwner()).as("the other instance keeps its own").startsWith("outra-instancia");
+        assertThat(captureService.leaseOwnerPrefix()).hasSizeLessThanOrEqualTo(24);
+    }
+
+    @Test
     void theHardDeadlineEndsTheCycleBeforeItsBudget() {
         sieg.last = 1_214_885;
         Instant reached = clock.now;

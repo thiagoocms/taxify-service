@@ -37,6 +37,8 @@ import br.com.cshub.taxify.service.capture.period.PeriodRequestService;
 import br.com.cshub.taxify.service.routine.RoutineRunReservation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -136,8 +138,9 @@ public class NsuCaptureService {
         this.periodRequests = periodRequests;
         this.properties = properties;
         this.clock = clock;
+        // the JVM's name cut short plus a random part: unique per run, so a shutdown only lets go of its own leases
         String id = reservation.instanceId();
-        this.instance = id.length() > 23 ? id.substring(0, 23) : id;
+        this.instance = (id.length() > 14 ? id.substring(0, 14) : id) + "-" + UUID.randomUUID().toString().substring(0, 8);
     }
 
     /**
@@ -146,6 +149,29 @@ public class NsuCaptureService {
      */
     private String newOwner() {
         return instance + "#" + UUID.randomUUID();
+    }
+
+    /**
+     * On a graceful shutdown, the leases this instance still holds are given back (only its own, by the owner's prefix):
+     * the next tick - of the new process or of the other instance - does not wait for them to expire. A cycle still
+     * running here loses its lease and stops at its next batch (the cursor only moves with the lease, NSU-RN-08). Never
+     * fails the shutdown.
+     */
+    /** The prefix of every lease owner of this instance (tests). */
+    String leaseOwnerPrefix() {
+        return instance + "#";
+    }
+
+    @EventListener(ContextClosedEvent.class)
+    public void releaseOwnLeases() {
+        try {
+            int released = streamRepository.releaseOwnedBy(instance + "#");
+            if (released > 0) {
+                log.info("capture.nsu.lease.released streams={}", released);
+            }
+        } catch (RuntimeException e) {
+            log.warn("capture.nsu.lease.release.failed error={}", SqlErrors.describe(e));
+        }
     }
 
     public String providerKey() {
