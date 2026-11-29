@@ -11,5 +11,7 @@ public class V90_11__CaptureStreamConsecutiveFailures extends TableMigration {
         lockWaitSeconds(5);
 
         column("consecutive_failures", "int not null default 0");
+        // cycles in a row whose batches waited on a row lock without moving the cursor (N of them = a failure)
+        column("lock_wait_cycles", "int not null default 0");
     }
 }

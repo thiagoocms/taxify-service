@@ -139,42 +139,49 @@ public class NsuCaptureService {
 
     /** One cycle of the firm's stream. Never throws: a failure is recorded on the stream and returned. */
     public CycleResult runCycle(UUID firmId, Trigger trigger) {
-        CycleResult result = cycle(firmId, trigger);
-        recordOutcome(firmId, trigger, result);
-        return result;
+        Ran ran = cycle(firmId, trigger);
+        return ran == null ? CycleResult.busy() : recordEnd(firmId, trigger, ran);
+    }
+
+    /** A cycle that ran (not busy): its result, the stream as it started, the NSUs it moved and its lock waits. */
+    private record Ran(CycleResult result, Stream stream, int movedNsus, int lockWaits) {
     }
 
     /**
-     * N2-RN-36 and 42: the failures in a row of the stream (and the day's highest, C4) and the scheduled ticks of the day,
-     * up to date or not (C5). A busy cycle did nothing and counts nothing. Never fails the cycle.
+     * N2-RN-27, 36 and 42, in two writes: the stream's pace, first load, failures in a row and cycles stuck on row locks
+     * (one UPDATE), and the day's ticks and highest failures in a row (one upsert). A cycle whose batches waited on a row
+     * lock without moving the cursor {@code TAXIFY_SIEG_NSU_LOCK_WAIT_CYCLES_TO_FAIL} times in a row becomes a failure
+     * ({@code STORE_FAILED}, counted in {@code consecutive_failures}). Never fails the cycle.
      */
-    private void recordOutcome(UUID firmId, Trigger trigger, CycleResult result) {
-        if (result.status() == Status.BUSY) {
-            return;
+    private CycleResult recordEnd(UUID firmId, Trigger trigger, Ran ran) {
+        CycleResult result = ran.result();
+        Stream stream = ran.stream();
+        boolean lockStuck = ran.lockWaits() > 0 && ran.movedNsus() == 0;
+        boolean escalate = lockStuck && stream.lockWaitCycles() + 1 >= Math.max(1, properties.getLockWaitCyclesToFail());
+        if (escalate && result.status() != Status.FAILED) {
+            log.warn("capture.nsu.lock.wait.stuck streamId={} cycles={}", stream.id(), stream.lockWaitCycles() + 1);
+            result = new CycleResult(Status.FAILED, result.fetched(), result.storedNew(), result.eventsStored(), result.cursorFrom(),
+                    result.cursorTo(), result.upToDate(), result.durationMs(), CaptureStreamCode.STORE_FAILED);
         }
+        boolean failed = result.status() == Status.FAILED;
         try {
-            Stream stream = streamRepository.findFirmStream(firmId, provider.providerKey(), RetrievalMode.NSU.name()).orElse(null);
-            if (stream == null) {
-                return;
-            }
-            LocalDate today = LocalDate.now(clock);
-            LocalDateTime now = LocalDateTime.now(clock);
-            int failures = streamRepository.recordOutcome(stream.id(), result.status() == Status.FAILED);
-            if (failures > 0) {
-                statsRepository.recordConsecutiveFailures(stream.id(), today, failures, now);
-            }
-            if (trigger == Trigger.SCHEDULED) {
-                NsuCounters ticks = new NsuCounters();
-                ticks.ticks = 1;
-                ticks.ticksUpToDate = result.status() == Status.DONE && result.upToDate() ? 1 : 0;
-                statsRepository.add(stream.id(), today, ticks, now);
+            Instant at = clock.instant();
+            streamRepository.recordCycleEnd(stream.id(), ran.movedNsus(), (int) Math.min(Integer.MAX_VALUE, result.durationMs()),
+                    result.status() == Status.DONE && result.upToDate(), failed, lockStuck, escalate, at);
+            int failuresInARow = failed ? stream.consecutiveFailures() + 1 : 0;
+            if (trigger == Trigger.SCHEDULED || failuresInARow > 0) {
+                statsRepository.recordTick(stream.id(), LocalDate.now(clock), trigger == Trigger.SCHEDULED ? 1 : 0,
+                        trigger == Trigger.SCHEDULED && result.status() == Status.DONE && result.upToDate() ? 1 : 0,
+                        failuresInARow, LocalDateTime.now(clock));
             }
         } catch (RuntimeException e) {
             log.warn("capture.nsu.outcome.failed firmId={} error={}", firmId, SqlErrors.describe(e));
         }
+        return result;
     }
 
-    private CycleResult cycle(UUID firmId, Trigger trigger) {
+    /** @return null when another cycle holds the stream (busy) */
+    private Ran cycle(UUID firmId, Trigger trigger) {
         long started = System.nanoTime();
         Instant deadline = clock.instant().plusSeconds(trigger == Trigger.SYNC_NOW
                 ? properties.getSyncNowBudgetSeconds() : properties.getTickBudgetSeconds());
@@ -182,33 +189,33 @@ public class NsuCaptureService {
         String credential = firmIntegrationService.getApiKey(firmId, IntegrationType.SIEG);
         if (credential == null) {
             streamRepository.recordFailure(stream.id(), CaptureStreamCode.CREDENTIAL_MISSING, clock.instant());
-            return new CycleResult(Status.FAILED, 0, 0, 0, stream.cursor(), stream.cursor(), false, elapsed(started),
-                    CaptureStreamCode.CREDENTIAL_MISSING);
+            return new Ran(new CycleResult(Status.FAILED, 0, 0, 0, stream.cursor(), stream.cursor(), false, elapsed(started),
+                    CaptureStreamCode.CREDENTIAL_MISSING), stream, 0, 0);
         }
         Instant now = clock.instant();
         String owner = newOwner();
         if (streamRepository.reserve(stream.id(), owner, now, now.plusSeconds(properties.getLeaseSeconds())) != 1) {
-            return CycleResult.busy();
+            return null;
         }
         Cycle cycle = new Cycle(firmId, stream, credential, deadline, trigger, owner);
         try {
-            return cycle.run(started);
+            return cycle.ran(stream, cycle.run(started));
         } catch (CursorProviderException e) {
             cycle.flushPending();
             streamRepository.recordFailure(stream.id(), e.code(), clock.instant());
             log.info("capture.nsu.failed streamId={} code={}", stream.id(), e.code());
-            return cycle.result(Status.FAILED, started, e.code());
+            return cycle.ran(stream, cycle.result(Status.FAILED, started, e.code()));
         } catch (NsuStartSearch.SearchFailed e) {
             cycle.pending.searchRequests += e.probes();
             cycle.flushPending();
             streamRepository.recordFailure(stream.id(), CaptureStreamCode.NSU_SEARCH_FAILED, clock.instant());
             log.info("capture.nsu.search.failed streamId={} probes={}", stream.id(), e.probes());
-            return cycle.result(Status.FAILED, started, CaptureStreamCode.NSU_SEARCH_FAILED);
+            return cycle.ran(stream, cycle.result(Status.FAILED, started, CaptureStreamCode.NSU_SEARCH_FAILED));
         } catch (RuntimeException e) {
             cycle.flushPending();
             streamRepository.recordFailure(stream.id(), CaptureStreamCode.STORE_FAILED, clock.instant());
             log.warn("capture.nsu.cycle.failed streamId={} error={}", stream.id(), SqlErrors.describe(e));
-            return cycle.result(Status.FAILED, started, CaptureStreamCode.STORE_FAILED);
+            return cycle.ran(stream, cycle.result(Status.FAILED, started, CaptureStreamCode.STORE_FAILED));
         } finally {
             streamRepository.release(stream.id(), owner);
         }
@@ -302,7 +309,6 @@ public class NsuCaptureService {
                 streamRepository.clearWarning(streamId, owner);
             }
             long ms = elapsed(started);
-            recordCycle(ms);
             if (total.fetched == 0 && total.searchRequests == 0 && lockWaits == 0) {
                 // nothing to do (up to date): the line every 5 min only in DEBUG
                 log.debug("capture.nsu.tick streamId={} scope=FIRM trigger={} cursor={} ms={}", streamId, trigger, cursor, ms);
@@ -314,15 +320,10 @@ public class NsuCaptureService {
             return result(Status.DONE, started, null);
         }
 
-        /** N2-RN-27/36: the cycle's pace (only when it moved the cursor) and the end of the first load. Never fails the cycle. */
-        private void recordCycle(long ms) {
+        /** N2-RN-27: the NSUs the batches moved the cursor (0 without a batch stored) - the pace of the cycle. */
+        Ran ran(Stream stream, CycleResult result) {
             long moved = lots == 0 || cursor == null ? 0 : cursor - (cursorFrom == null ? cursor : cursorFrom);
-            try {
-                streamRepository.recordCycle(streamId, owner, (int) Math.min(Integer.MAX_VALUE, Math.max(0, moved)),
-                        (int) Math.min(Integer.MAX_VALUE, ms), upToDate, clock.instant());
-            } catch (RuntimeException e) {
-                log.warn("capture.nsu.cycle.measure.failed streamId={} error={}", streamId, SqlErrors.describe(e));
-            }
+            return new Ran(result, stream, (int) Math.min(Integer.MAX_VALUE, Math.max(0, moved)), lockWaits);
         }
 
         private <T> T timed(Supplier<T> call, boolean download) {

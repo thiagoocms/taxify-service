@@ -3,7 +3,8 @@ package db.migration;
 /**
  * N2-RN-04 a 09: o critério de saída do paralelo do NSU, uma linha por escritório e dia (Recife) da rodada
  * {@code nsu-parallel-check}. Só contagens: nenhum documento, empresa ou chave. {@code result}: {@code PASSED},
- * {@code FAILED}, {@code SKIPPED} ou {@code QUEUED} (a plataforma pediu a rodada; a rotina do minuto a faz).
+ * {@code FAILED}, {@code SKIPPED} ou {@code QUEUED} (dia ainda sem resultado: a plataforma pediu a rodada). O pedido
+ * fica em {@code run_requested_at} (e {@code run_claimed_at}, a instância que o pegou), sem apagar o resultado do dia.
  * {@code failing_checks}: os códigos C1..C5 que reprovaram, separados por vírgula. Tabela nova e vazia; retenção de 400
  * dias.
  */
@@ -30,6 +31,9 @@ public class V90_9__NsuParallelChecks extends TableMigration {
         column("up_to_date_ratio", "decimal(5,4)");
         column("pending_read_failures", "int not null default 0");
         column("failing_checks", "varchar(40)");
+        // the platform's request of a run (parallel-check/run), apart from the result: the day's result is never lost
+        column("run_requested_at", "datetime(6)");
+        column("run_claimed_at", "datetime(6)");
         column("created_by", "varchar(50) not null");
         column("created_date", "datetime(6) not null");
         column("last_modified_by", "varchar(50)");

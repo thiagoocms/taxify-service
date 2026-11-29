@@ -143,31 +143,44 @@ public class NsuParallelCheckRepository {
                 new MapSqlParameterSource().addValue("firm", firmId.toString()).addValue("from", Date.valueOf(from)), MAPPER);
     }
 
-    /** N2-RN-09: the platform asks for the firm's run of the day; the minute routine does it. */
+    /**
+     * N2-RN-09: the platform asks for the firm's run of the day; the minute routine does it. The request is kept apart
+     * ({@code run_requested_at}): a day already evaluated keeps its result until the new run replaces it; a day without
+     * a row gets one {@code QUEUED} (no result yet).
+     */
     public void queue(UUID firmId, LocalDate day, String actor, LocalDateTime now) {
-        jdbc.update("INSERT INTO nsu_parallel_checks (id, firm_id, check_date, result, created_by, created_date)"
-                        + " VALUES (:id, :firm, :date, 'QUEUED', :actor, :now)"
-                        + " ON DUPLICATE KEY UPDATE result = 'QUEUED', last_modified_by = :actor, last_modified_date = :now",
+        jdbc.update("INSERT INTO nsu_parallel_checks (id, firm_id, check_date, result, run_requested_at, created_by, created_date)"
+                        + " VALUES (:id, :firm, :date, 'QUEUED', :now, :actor, :now)"
+                        + " ON DUPLICATE KEY UPDATE run_requested_at = :now, last_modified_by = :actor, last_modified_date = :now",
                 new MapSqlParameterSource().addValue("id", UUID.randomUUID().toString()).addValue("firm", firmId.toString())
                         .addValue("date", Date.valueOf(day)).addValue("actor", actor).addValue("now", Timestamp.valueOf(now)));
     }
 
-    public List<Queued> findQueued() {
-        return jdbc.query("SELECT id, firm_id, check_date FROM nsu_parallel_checks WHERE result = 'QUEUED'",
-                new MapSqlParameterSource(), (rs, i) -> new Queued(rs.getString("id"), UUID.fromString(rs.getString("firm_id")),
+    /** The requests not taken, or taken before {@code staleBefore} by an instance that never finished them. */
+    public List<Queued> findQueued(LocalDateTime staleBefore) {
+        return jdbc.query("SELECT id, firm_id, check_date FROM nsu_parallel_checks WHERE run_requested_at IS NOT NULL"
+                        + " AND (run_claimed_at IS NULL OR run_claimed_at < :stale)",
+                new MapSqlParameterSource().addValue("stale", Timestamp.valueOf(staleBefore)),
+                (rs, i) -> new Queued(rs.getString("id"), UUID.fromString(rs.getString("firm_id")),
                         rs.getDate("check_date").toLocalDate()));
     }
 
-    /** Takes a queued day for this instance: 1 = this one runs it, 0 = another instance took it. */
-    public int claim(String id) {
-        return jdbc.update("UPDATE nsu_parallel_checks SET result = 'RUNNING' WHERE id = :id AND result = 'QUEUED'",
-                new MapSqlParameterSource().addValue("id", id));
+    /** Takes a request for this instance (the same stale rule): 1 = this one runs it, 0 = another instance took it. */
+    public int claim(String id, LocalDateTime now, LocalDateTime staleBefore) {
+        return jdbc.update("UPDATE nsu_parallel_checks SET run_claimed_at = :now WHERE id = :id AND run_requested_at IS NOT NULL"
+                        + " AND (run_claimed_at IS NULL OR run_claimed_at < :stale)",
+                new MapSqlParameterSource().addValue("id", id).addValue("now", Timestamp.valueOf(now))
+                        .addValue("stale", Timestamp.valueOf(staleBefore)));
     }
 
-    /** A taken request that produced no day (the firm left the parallel, an old date, a failure): the row goes away. */
-    public int deleteRunning(String id) {
-        return jdbc.update("DELETE FROM nsu_parallel_checks WHERE id = :id AND result = 'RUNNING'",
-                new MapSqlParameterSource().addValue("id", id));
+    /**
+     * The request is over (done, refused or failed): it leaves the row; a row that never got a result ({@code QUEUED})
+     * goes away, a day already evaluated keeps its result.
+     */
+    public void finishRequest(String id) {
+        MapSqlParameterSource params = new MapSqlParameterSource().addValue("id", id);
+        jdbc.update("DELETE FROM nsu_parallel_checks WHERE id = :id AND result = 'QUEUED'", params);
+        jdbc.update("UPDATE nsu_parallel_checks SET run_requested_at = NULL, run_claimed_at = NULL WHERE id = :id", params);
     }
 
     /** Retention (400 days). */

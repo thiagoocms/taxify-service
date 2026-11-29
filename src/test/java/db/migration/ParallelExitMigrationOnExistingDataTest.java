@@ -11,7 +11,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -77,12 +76,13 @@ class ParallelExitMigrationOnExistingDataTest {
     void v90_7MigratesTheExistingRowsByTheirState() {
         flyway("90.6").migrate();
         JdbcTemplate jdbc = jdbc(SCRATCH);
-        LocalDate today = LocalDate.now(ZoneId.of("America/Recife"));
-        LocalDate validFrom = today.minusDays(40);
+        // a deploy on 05/01/2027, after the CS Hub's target date: the cutoff is fixed (29/11/2026), not the deploy day
+        LocalDate validFrom = LocalDate.of(2026, 10, 1);
         row(jdbc, "direct", "NSU", true, validFrom, null);
-        row(jdbc, "ended", "NSU", true, validFrom, today.minusDays(5));
-        row(jdbc, "cshub", "NSU", true, today.minusDays(1), today.plusDays(31));
-        row(jdbc, "targettoday", "NSU", true, validFrom, today);
+        row(jdbc, "ended", "NSU", true, validFrom, LocalDate.of(2026, 11, 20));
+        row(jdbc, "cshub", "NSU", true, LocalDate.of(2026, 11, 28), LocalDate.of(2026, 12, 29));
+        row(jdbc, "endedafterthecutoff", "NSU", true, validFrom, LocalDate.of(2026, 12, 28));
+        row(jdbc, "targetonthecutoff", "NSU", true, validFrom, LocalDate.of(2026, 11, 29));
         row(jdbc, "off", "PERIOD", false, validFrom, null);
 
         flyway("90.7").migrate();
@@ -96,15 +96,15 @@ class ParallelExitMigrationOnExistingDataTest {
         Map<String, Object> ended = exit(jdbc, "ended");
         assertThat(ended.get("kind")).isEqualTo("DIRECT");
         assertThat(ended.get("at")).as("the day after the end, 00:00 Recife")
-                .isEqualTo(LocalDateTime.of(today.minusDays(4), LocalTime.of(3, 0)));
+                .isEqualTo(LocalDateTime.of(LocalDate.of(2026, 11, 21), LocalTime.of(3, 0)));
 
-        for (String inParallel : new String[]{"cshub", "targettoday", "off"}) {
+        for (String inParallel : new String[]{"cshub", "endedafterthecutoff", "targetonthecutoff", "off"}) {
             Map<String, Object> row = exit(jdbc, inParallel);
             assertThat(row.get("at")).as(inParallel).isNull();
             assertThat(row.get("kind")).as(inParallel).isNull();
             assertThat(row.get("streak")).as(inParallel).isNull();
         }
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM firm_capture_providers", Integer.class)).isEqualTo(5);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM firm_capture_providers", Integer.class)).isEqualTo(6);
         assertThat(flyway("90.7").validateWithResult().validationSuccessful).isTrue();
     }
 }

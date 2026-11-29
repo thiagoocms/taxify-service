@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -41,7 +42,9 @@ public class NsuParallelCheckScheduler {
     private final RoutineRunReservation reservation;
     private final Clock clock;
     private final boolean enabled;
-    private final AtomicBoolean running = new AtomicBoolean(false);
+    /** One guard per routine: the minute queue never waits for (nor skips) the daily run, and the other way round. */
+    private final AtomicBoolean dailyRunning = new AtomicBoolean(false);
+    private final AtomicBoolean queueRunning = new AtomicBoolean(false);
 
     public NsuParallelCheckScheduler(NsuParallelCheckService checkService, NsuParallelCheckRepository checkRepository,
                                      NsuModeService modeService, FirmAccessService firmAccessService,
@@ -58,7 +61,7 @@ public class NsuParallelCheckScheduler {
 
     @Scheduled(cron = "${taxify.sieg-nsu.parallel-check.cron:0 30 6 * * *}", zone = "America/Recife")
     public void daily() {
-        if (!enabled || !modeService.globallyEnabled() || !running.compareAndSet(false, true)) {
+        if (!enabled || !modeService.globallyEnabled() || !dailyRunning.compareAndSet(false, true)) {
             return;
         }
         try {
@@ -66,7 +69,7 @@ public class NsuParallelCheckScheduler {
         } catch (RuntimeException e) {
             log.warn("capture.nsu.parallel.check.run.failed error={}", SqlErrors.describe(e));
         } finally {
-            running.set(false);
+            dailyRunning.set(false);
         }
     }
 
@@ -101,7 +104,7 @@ public class NsuParallelCheckScheduler {
     /** The runs the platform asked for (N2-RN-09), once a minute. */
     @Scheduled(cron = "${taxify.sieg-nsu.parallel-check.queue-cron:15 * * * * *}", zone = "America/Recife")
     public void queued() {
-        if (!enabled || !modeService.globallyEnabled() || !running.compareAndSet(false, true)) {
+        if (!enabled || !modeService.globallyEnabled() || !queueRunning.compareAndSet(false, true)) {
             return;
         }
         try {
@@ -109,27 +112,32 @@ public class NsuParallelCheckScheduler {
         } catch (RuntimeException e) {
             log.warn("capture.nsu.parallel.check.queue.failed error={}", SqlErrors.describe(e));
         } finally {
-            running.set(false);
+            queueRunning.set(false);
         }
     }
 
-    /** @return the queued runs this instance did */
+    /**
+     * @return the queued runs this instance did. A request taken by an instance that never finished it is taken again
+     * after {@code STALE_MINUTES}, like the daily reservation. Whatever happens, the day keeps its last result.
+     */
     public int runQueued() {
         int done = 0;
-        LocalDate today = LocalDate.now(clock);
-        for (NsuParallelCheckRepository.Queued queued : checkRepository.findQueued()) {
-            if (checkRepository.claim(queued.id()) != 1) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime staleBefore = now.minusMinutes(STALE_MINUTES);
+        for (NsuParallelCheckRepository.Queued queued : checkRepository.findQueued(staleBefore)) {
+            if (checkRepository.claim(queued.id(), now, staleBefore) != 1) {
                 continue; // another instance took it
             }
             try {
-                if (!queued.checkDate().equals(today) || checkService.run(queued.firmId(),
-                        !firmAccessService.routineGate(ROUTINE).allowsFirm(queued.firmId())).isEmpty()) {
-                    checkRepository.deleteRunning(queued.id()); // an old request, or the firm left the parallel
+                if (queued.checkDate().equals(now.toLocalDate())) {
+                    // empty = the firm left the parallel: nothing to evaluate
+                    checkService.run(queued.firmId(), !firmAccessService.routineGate(ROUTINE).allowsFirm(queued.firmId()));
+                    done++;
                 }
-                done++;
             } catch (RuntimeException e) {
-                checkRepository.deleteRunning(queued.id());
                 log.warn("capture.nsu.parallel.check.failed firmId={} error={}", queued.firmId(), SqlErrors.describe(e));
+            } finally {
+                checkRepository.finishRequest(queued.id());
             }
         }
         return done;

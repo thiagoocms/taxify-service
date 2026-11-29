@@ -12,11 +12,11 @@ import java.util.List;
 public final class ParallelCheck {
 
     /**
-     * The day's result. {@code QUEUED} = the platform asked for the run and it did not happen yet, {@code RUNNING} = an
-     * instance took it - neither is a result (never shown, never in the streak).
+     * The day's result. {@code QUEUED} = a day without a result yet, only the platform's request of the run - no result
+     * (never shown, never in the streak).
      */
     public enum Result {
-        PASSED, FAILED, SKIPPED, QUEUED, RUNNING;
+        PASSED, FAILED, SKIPPED, QUEUED;
 
         public boolean evaluated() {
             return this == PASSED || this == FAILED || this == SKIPPED;

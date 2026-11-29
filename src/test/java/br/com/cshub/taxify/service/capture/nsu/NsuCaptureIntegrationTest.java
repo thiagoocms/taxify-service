@@ -6,6 +6,7 @@ import br.com.cshub.taxify.domain.capture.nsu.NsuAdvance;
 import br.com.cshub.taxify.domain.capture.nsu.NsuCounters;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.enumerated.CaptureLane;
+import br.com.cshub.taxify.enumerated.CaptureStreamCode;
 import br.com.cshub.taxify.enumerated.IntegrationType;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
 import br.com.cshub.taxify.domain.company.Company;
@@ -653,16 +654,29 @@ class NsuCaptureIntegrationTest {
                 upsert.executeUpdate();
             }
             waited = captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+            assertThat(waited.status()).isEqualTo(NsuCaptureService.Status.DONE);
+            assertThat(waited.cursorTo()).as("the batch was given back").isEqualTo(400);
+            assertThat(jdbc.queryForMap("SELECT failure_code FROM capture_stream WHERE scope_id = ?", firmId.toString()))
+                    .containsEntry("failure_code", null);
+            assertThat(stream().lockWaitCycles()).isEqualTo(1);
+            assertThat(stream().consecutiveFailures()).isZero();
+
+            // the 3rd cycle in a row stuck on the lock (TAXIFY_SIEG_NSU_LOCK_WAIT_CYCLES_TO_FAIL = 3) is a failure
+            assertThat(captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED).status())
+                    .isEqualTo(NsuCaptureService.Status.DONE);
+            NsuCaptureService.CycleResult third = captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+            assertThat(third.status()).isEqualTo(NsuCaptureService.Status.FAILED);
+            assertThat(third.failure()).isEqualTo(CaptureStreamCode.STORE_FAILED);
+            assertThat(stream().failureCode()).isEqualTo("STORE_FAILED");
+            assertThat(stream().consecutiveFailures()).isEqualTo(1);
+            assertThat(stats()).containsEntry("max_consecutive_failures", 1);
             holder.rollback();
         }
 
-        assertThat(waited.status()).isEqualTo(NsuCaptureService.Status.DONE);
-        assertThat(waited.cursorTo()).as("the batch was given back").isEqualTo(400);
-        assertThat(jdbc.queryForMap("SELECT failure_code FROM capture_stream WHERE scope_id = ?", firmId.toString()))
-                .containsEntry("failure_code", null);
-
         NsuCaptureService.CycleResult next = captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
         assertThat(next.cursorTo()).isEqualTo(401);
+        assertThat(stream().lockWaitCycles()).isZero();
+        assertThat(stream().consecutiveFailures()).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_document_sources WHERE document_id = ? AND source = 'SIEG'"
                 + " AND retrieval_mode = 'NSU'", Integer.class, document)).isEqualTo(1);
     }

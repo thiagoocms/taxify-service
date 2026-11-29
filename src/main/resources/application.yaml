@@ -303,6 +303,8 @@ taxify:
     parallel-days: ${TAXIFY_SIEG_NSU_PARALLEL_DAYS:30}
     # Dias seguidos aprovados no critério de saída do paralelo para os escritórios fora o da plataforma (o CS Hub usa 30).
     exit-required-days: ${TAXIFY_SIEG_NSU_EXIT_REQUIRED_DAYS:30}
+    # Ciclos seguidos com lote esperando lock de linha, sem o cursor andar, até virar falha (STORE_FAILED).
+    lock-wait-cycles-to-fail: ${TAXIFY_SIEG_NSU_LOCK_WAIT_CYCLES_TO_FAIL:3}
     # Critério de saída do paralelo (uma rodada por dia, reservada entre instâncias; só lê o Taxify, não chama o SIEG).
     parallel-check:
       enabled: ${TAXIFY_SIEG_NSU_PARALLEL_CHECK_ENABLED:true}

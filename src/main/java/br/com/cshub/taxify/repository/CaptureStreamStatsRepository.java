@@ -47,14 +47,19 @@ public class CaptureStreamStatsRepository {
                 + " ON DUPLICATE KEY UPDATE " + updates + ", last_modified_date = :now", params);
     }
 
-    /** N2-RN-07a (C4): the most consecutive failures the stream had on the day - only grows. */
-    public void recordConsecutiveFailures(String streamId, LocalDate day, int consecutiveFailures, LocalDateTime now) {
-        jdbc.update("INSERT INTO capture_stream_daily_stats (id, stream_id, stat_date, max_consecutive_failures, created_date)"
-                        + " VALUES (:id, :streamId, :day, :value, :now) ON DUPLICATE KEY UPDATE"
-                        + " max_consecutive_failures = GREATEST(max_consecutive_failures, :value), last_modified_date = :now",
+    /**
+     * N2-RN-42 and 07a, one upsert per cycle: the day's scheduled ticks, those that ended up to date (C5) and the most
+     * failures in a row the stream had (C4, only grows).
+     */
+    public void recordTick(String streamId, LocalDate day, int ticks, int ticksUpToDate, int consecutiveFailures,
+                           LocalDateTime now) {
+        jdbc.update("INSERT INTO capture_stream_daily_stats (id, stream_id, stat_date, ticks, ticks_up_to_date,"
+                        + " max_consecutive_failures, created_date) VALUES (:id, :streamId, :day, :ticks, :upToDate, :failures, :now)"
+                        + " ON DUPLICATE KEY UPDATE ticks = ticks + :ticks, ticks_up_to_date = ticks_up_to_date + :upToDate,"
+                        + " max_consecutive_failures = GREATEST(max_consecutive_failures, :failures), last_modified_date = :now",
                 new MapSqlParameterSource().addValue("id", UUID.randomUUID().toString()).addValue("streamId", streamId)
-                        .addValue("day", java.sql.Date.valueOf(day)).addValue("value", consecutiveFailures)
-                        .addValue("now", Timestamp.valueOf(now)));
+                        .addValue("day", java.sql.Date.valueOf(day)).addValue("ticks", ticks).addValue("upToDate", ticksUpToDate)
+                        .addValue("failures", consecutiveFailures).addValue("now", Timestamp.valueOf(now)));
     }
 
     /** The criterion's counters of one stream on a day (all 0 without a row). */

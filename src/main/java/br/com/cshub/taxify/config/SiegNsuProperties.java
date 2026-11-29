@@ -52,6 +52,11 @@ public class SiegNsuProperties {
      * platform's (N2-RN-08, N2-RN-24); the platform firm (CS Hub) always needs 30 (NSU-RN-14).
      */
     private int exitRequiredDays = 30;
+    /**
+     * TAXIFY_SIEG_NSU_LOCK_WAIT_CYCLES_TO_FAIL: cycles in a row whose batches waited on a row lock without moving the
+     * cursor before the stream is a failure (STORE_FAILED, consecutive failures).
+     */
+    private int lockWaitCyclesToFail = 3;
 
     public boolean isEnabled() {
         return enabled;
@@ -203,5 +208,13 @@ public class SiegNsuProperties {
 
     public void setExitRequiredDays(int exitRequiredDays) {
         this.exitRequiredDays = exitRequiredDays;
+    }
+
+    public int getLockWaitCyclesToFail() {
+        return lockWaitCyclesToFail;
+    }
+
+    public void setLockWaitCyclesToFail(int lockWaitCyclesToFail) {
+        this.lockWaitCyclesToFail = lockWaitCyclesToFail;
     }
 }

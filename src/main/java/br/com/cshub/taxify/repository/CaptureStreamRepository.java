@@ -37,14 +37,15 @@ public class CaptureStreamRepository {
                          Long missingCursor, int missingAttempts, Long gapFrom, Long gapTo, Long startSearchPoint,
                          Long startSearchCursor, LocalDate startSearchLimitDate, Instant startSearchAt, String failureCode,
                          String warningCode, Instant lastSuccessAt, Instant lastFailureAt, Instant lastAttemptAt,
-                         Integer lastCycleNsus, Integer lastCycleMs, Instant firstLoadDoneAt, int consecutiveFailures) {
+                         Integer lastCycleNsus, Integer lastCycleMs, Instant firstLoadDoneAt, int consecutiveFailures,
+                         int lockWaitCycles) {
     }
 
     private static final String COLUMNS = "id, scope_type, scope_id, provider_key, retrieval_mode, cursor_value,"
             + " provider_first_cursor, provider_last_cursor, provider_range_checked_at, lease_owner, lease_until, missing_cursor,"
             + " missing_attempts, gap_from, gap_to, start_search_point, start_search_cursor, start_search_limit_date,"
             + " start_search_at, failure_code, warning_code, last_success_at, last_failure_at, last_attempt_at,"
-            + " last_cycle_nsus, last_cycle_ms, first_load_done_at, consecutive_failures";
+            + " last_cycle_nsus, last_cycle_ms, first_load_done_at, consecutive_failures, lock_wait_cycles";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -184,28 +185,24 @@ public class CaptureStreamRepository {
     }
 
     /**
-     * N2-RN-27 and 36: the measure of a cycle that moved the cursor ({@code nsus} &gt; 0; otherwise the last measure is
-     * kept) and, when it ended up to date, the first time the stream got there. Only by the lease owner.
+     * The end of a cycle in one write (N2-RN-27, 36): the pace of a cycle that moved the cursor ({@code nsus} &gt; 0;
+     * otherwise the last measure is kept), the first time the stream got up to date, one more failure in a row or back
+     * to 0, one more cycle stuck on row locks ({@code lockStuck}) or back to 0 and, when those became a failure
+     * ({@code escalate}), the code {@code STORE_FAILED}. Auto-commit, after the cycle.
      */
-    public int recordCycle(String id, String owner, int nsus, int ms, boolean upToDate, Instant at) {
+    public int recordCycleEnd(String id, int nsus, int ms, boolean upToDate, boolean failed, boolean lockStuck, boolean escalate,
+                              Instant at) {
         return jdbc.update("UPDATE capture_stream SET last_cycle_nsus = IF(:nsus > 0, :nsus, last_cycle_nsus),"
                         + " last_cycle_ms = IF(:nsus > 0, :ms, last_cycle_ms),"
-                        + " first_load_done_at = IF(:upToDate AND first_load_done_at IS NULL, :at, first_load_done_at)"
-                        + " WHERE id = :id AND lease_owner = :owner",
-                params().addValue("id", id).addValue("owner", owner).addValue("nsus", nsus).addValue("ms", ms)
-                        .addValue("upToDate", upToDate).addValue("at", utc(at)));
-    }
-
-    /**
-     * N2-RN-36: one more failure in a row ({@code failed}) or back to 0 (a cycle that ended well). Auto-commit, after the
-     * cycle. @return the consecutive failures now
-     */
-    public int recordOutcome(String id, boolean failed) {
-        jdbc.update("UPDATE capture_stream SET consecutive_failures = IF(:failed, consecutive_failures + 1, 0) WHERE id = :id",
-                params().addValue("id", id).addValue("failed", failed));
-        Integer value = jdbc.queryForObject("SELECT consecutive_failures FROM capture_stream WHERE id = :id",
-                params().addValue("id", id), Integer.class);
-        return value == null ? 0 : value;
+                        + " first_load_done_at = IF(:upToDate AND first_load_done_at IS NULL, :at, first_load_done_at),"
+                        + " consecutive_failures = IF(:failed, consecutive_failures + 1, 0),"
+                        + " lock_wait_cycles = IF(:lockStuck, lock_wait_cycles + 1, 0),"
+                        + " failure_code = IF(:escalate, :storeFailed, failure_code),"
+                        + " last_failure_at = IF(:escalate, :at, last_failure_at)"
+                        + " WHERE id = :id",
+                params().addValue("id", id).addValue("nsus", nsus).addValue("ms", ms).addValue("upToDate", upToDate)
+                        .addValue("failed", failed).addValue("lockStuck", lockStuck).addValue("escalate", escalate)
+                        .addValue("storeFailed", CaptureStreamCode.STORE_FAILED.name()).addValue("at", utc(at)));
     }
 
     private static MapSqlParameterSource params() {
@@ -236,7 +233,7 @@ public class CaptureStreamRepository {
             instant(rs, "start_search_at"), rs.getString("failure_code"), rs.getString("warning_code"),
             instant(rs, "last_success_at"), instant(rs, "last_failure_at"), instant(rs, "last_attempt_at"),
             intOrNull(rs, "last_cycle_nsus"), intOrNull(rs, "last_cycle_ms"), instant(rs, "first_load_done_at"),
-            rs.getInt("consecutive_failures"));
+            rs.getInt("consecutive_failures"), rs.getInt("lock_wait_cycles"));
 
     private static Integer intOrNull(ResultSet rs, String column) throws SQLException {
         int value = rs.getInt(column);

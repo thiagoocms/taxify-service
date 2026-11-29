@@ -267,6 +267,31 @@ class ParallelCheckIntegrationTest {
         assertThat(reportService.platformReport(firmId, null).days()).as("a queued day is no result").isEmpty();
 
         assertThat(scheduler.runQueued()).isGreaterThanOrEqualTo(1);
+        assertThat(jdbc.queryForMap("SELECT result, run_requested_at FROM nsu_parallel_checks WHERE firm_id = ?",
+                firmId.toString())).containsEntry("result", "PASSED").containsEntry("run_requested_at", null);
+
+        // asked again: the day keeps its result while the request waits, and a request that fails keeps it too
+        reportService.queueRun(firmId, "tony.plataforma");
+        assertThat(jdbc.queryForObject("SELECT result FROM nsu_parallel_checks WHERE firm_id = ?", String.class,
+                firmId.toString())).isEqualTo("PASSED");
+        assertThat(reportService.platformReport(firmId, null).days()).hasSize(1);
+        jdbc.update("UPDATE firm_capture_providers SET enabled = 0 WHERE accounting_firm_id = ?", firmId.toString());
+        scheduler.runQueued(); // the firm left the parallel: nothing evaluated
+        assertThat(jdbc.queryForMap("SELECT result, run_requested_at FROM nsu_parallel_checks WHERE firm_id = ?",
+                firmId.toString())).containsEntry("result", "PASSED").containsEntry("run_requested_at", null);
+    }
+
+    @Test
+    void aRequestTakenByAnInstanceThatDiedIsTakenAgainAfterTheStaleTime() {
+        reportService.queueRun(firmId, "tony.plataforma");
+        jdbc.update("UPDATE nsu_parallel_checks SET run_claimed_at = ? WHERE firm_id = ?",
+                Timestamp.valueOf(LocalDateTime.now(clock).minusMinutes(5)), firmId.toString());
+        scheduler.runQueued();
+        assertThat(jdbc.queryForObject("SELECT result FROM nsu_parallel_checks WHERE firm_id = ?", String.class,
+                firmId.toString())).as("taken 5 min ago: still the other instance's").isEqualTo("QUEUED");
+        jdbc.update("UPDATE nsu_parallel_checks SET run_claimed_at = ? WHERE firm_id = ?",
+                Timestamp.valueOf(LocalDateTime.now(clock).minusMinutes(61)), firmId.toString());
+        scheduler.runQueued();
         assertThat(jdbc.queryForObject("SELECT result FROM nsu_parallel_checks WHERE firm_id = ?", String.class,
                 firmId.toString())).isEqualTo("PASSED");
     }
