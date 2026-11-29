@@ -558,3 +558,9 @@ primeiro vínculo real** em produção.
 | P-VP-06 | Escritórios ACTIVE legados: vincular um a um ou em massa? | um a um / em massa | **Um a um**, pelo filtro "Sem plano": cada um tem a sua negociação | Em massa: rota de lote e conferência prévia de faixa e limite por escritório |
 | P-VP-07 | FISCAL vê o valor do plano? | sim / não | **Não**: valor é assunto do contrato do escritório com a CS Hub; o FISCAL precisa só do limite | Sim: tirar o filtro de campos na API |
 | P-VP-08 | Módulos bloqueiam funcionalidade? | agora / fase 3b | **Fase 3b** (VP-RN-12): risco de parar captura e perder a janela de 90 dias da SEFAZ | Agora: spec própria de gating, paralelo e chave |
+
+## Decisões do Tony (2026-11-29)
+- **P-VP-01:** a CS Hub pode escolher faixa ACIMA da calculada pelo uso, nunca abaixo (recomendação aceita).
+- **P-VP-02:** pode vincular escritório acima do limite do plano, com confirmação explícita (recomendação aceita).
+- **Trava de limites:** `TAXIFY_PLAN_LIMITS_ENFORCED=true` **junto com o deploy** desta entrega (vale só para escritórios com plano vinculado; sem vínculo segue como hoje).
+- **NSU perdido (NOT_DELIVERED expirado):** só aviso "buraco não recuperado" no painel por 24 h, sem contar contra a saída do paralelo (como a spec).
