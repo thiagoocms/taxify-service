@@ -141,6 +141,9 @@ Há mais duas diferenças que a spec trata:
 
 ### 5.5 Componente `chips-input` (genérico)
 
+> **Revisão pedida pelo Tony (2026-11-28), já implementada no front:** (1) o botão "Adicionar" de fora do campo saiu; o gatilho clicável virou um ícone "+" discreto DENTRO do campo, à direita, com nome acessível "Adicionar" (`aria-label`), oculto em `readonly` e `disabled` quando o controle está desabilitado. Enter, separadores ao colar e escolha na sugestão continuam. Onde a CI-RN-04, o CI-RN-07, o CI-RN-08, o CI-RN-09 e os CA-01, CA-08 e CA-09 dizem "botão Adicionar", leia "ícone Adicionar dentro do campo". (2) O visual passa a ser o do `app-input`: caixa com borda e label flutuante (o placeholder anima para label ao focar ou quando há texto ou chips; o placeholder só aparece com o label no alto). Os chips continuam abaixo do campo. Na tela de Notas fiscais, os botões de período ficam numa linha própria abaixo dos campos de filtro.
+
+
 | Regra | Descrição |
 |---|---|
 | **CI-RN-01 Valor** | `ControlValueAccessor` com valor `string[]` (nunca `null` para fora: vazio é `[]`; `writeValue(null)` vira `[]`). Funciona com `formControlName`, `[formControl]` e `[(ngModel)]` |
