@@ -41,6 +41,18 @@ class IntegrationKeyVaultTest {
     }
 
     @Test
+    void onTheWayBackNothingIsEncrypted() {
+        IntegrationKeyProperties properties = new IntegrationKeyProperties();
+        properties.setEncryptionEnabled(true);
+        properties.setDecryptOnStartup(true);
+        IntegrationKeyVault vault = new IntegrationKeyVault(new SecretCipher(secret(3)), properties);
+
+        assertThat(vault.encryptionActive()).isFalse();
+        assertThat(vault.seal(KEY)).isEqualTo(KEY);
+        assertThat(vault.fingerprint(KEY)).hasSize(64);
+    }
+
+    @Test
     void aValueWithoutThePrefixIsReadAsTextEitherWay() {
         assertThat(vault(secret(3), true).open(KEY)).isEqualTo(KEY);
         assertThat(vault(null, false).open(KEY)).isEqualTo(KEY);

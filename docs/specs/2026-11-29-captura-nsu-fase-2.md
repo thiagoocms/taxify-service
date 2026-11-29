@@ -449,6 +449,18 @@ começar junto com o backend) → QA. B-N2-10 só depois da medição.
 - B-N2-01, B-N2-07 e B-N2-08 em produção.
 - SES: para o e-mail de alerta, os endereços da plataforma na allowlist do sandbox.
 
+**Rollback da cifra da chave (N2-RN-13, implementado na onda 3)**
+
+Uma imagem anterior à onda 3 lê `enc:v1:...` como se fosse a chave e o SIEG recusa tudo. Antes de voltar a ela:
+1. Com a imagem atual e a `CERT_ENCRYPTION_KEY` presente, ligar `TAXIFY_INTEGRATION_KEY_DECRYPT_ON_STARTUP=true` (pode
+   manter `TAXIFY_INTEGRATION_KEY_ENCRYPTION_ENABLED`: com o decrypt ligado nada é cifrado) e subir.
+2. A subida decifra todas as chaves `enc:v1:` de volta para texto (rotina `firm-integration-decrypt`, uma instância por
+   dia; log `integration.key.decrypt decrypted=N unreadable=M`).
+3. Conferir: `SELECT COUNT(*) FROM firm_integrations WHERE api_key LIKE 'enc:v1:%'` = 0 e `unreadable=0` no log.
+4. Só então voltar a imagem antiga (a coluna `api_key_fingerprint` fica; a imagem antiga não a lê).
+Se a rotina do dia já tiver rodado antes da subida com o decrypt, apagar a linha do dia de `routine_runs`
+(`firm-integration-decrypt`) e subir de novo.
+
 ## 14. Fora do escopo
 
 | Item | Situação | Recomendação |

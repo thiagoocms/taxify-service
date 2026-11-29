@@ -163,6 +163,13 @@ public class NsuCaptureService {
     }
 
     @EventListener(ContextClosedEvent.class)
+    public void onContextClosed(ContextClosedEvent event) {
+        // only the application's own context: a child context (a Feign client's) closing is no shutdown
+        if (event.getApplicationContext().getParent() == null) {
+            releaseOwnLeases();
+        }
+    }
+
     public void releaseOwnLeases() {
         try {
             int released = streamRepository.releaseOwnedBy(instance + "#");

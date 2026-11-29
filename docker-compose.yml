@@ -97,6 +97,7 @@ services:
       TAXIFY_INTEGRATION_KEY_VALIDATION_ENABLED: ${TAXIFY_INTEGRATION_KEY_VALIDATION_ENABLED:-false}
       TAXIFY_INTEGRATION_KEY_VALIDATION_TIMEOUT_SECONDS: ${TAXIFY_INTEGRATION_KEY_VALIDATION_TIMEOUT_SECONDS:-10}
       TAXIFY_INTEGRATION_KEY_BACKFILL_CRON: ${TAXIFY_INTEGRATION_KEY_BACKFILL_CRON:-0 20 4 * * *}
+      TAXIFY_INTEGRATION_KEY_DECRYPT_ON_STARTUP: ${TAXIFY_INTEGRATION_KEY_DECRYPT_ON_STARTUP:-false}
       # Logins da CS Hub (vírgula, perfil ADMIN) que alteram as regras gerais - tabela de ICMS do Fronteira e regras
       # da auditoria, que valem para todos os escritórios - e usam o console da plataforma. Só valem para usuários do
       # escritório PLATFORM_FIRM_ID (F1-RN-04). Sem padrão: vazio = ninguém é admin da plataforma (aviso no log).

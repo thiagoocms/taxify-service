@@ -46,9 +46,9 @@ public class IntegrationKeyVault {
         }
     }
 
-    /** New keys are written encrypted. */
+    /** New keys are written encrypted (never on the way back, {@code TAXIFY_INTEGRATION_KEY_DECRYPT_ON_STARTUP}). */
     public boolean encryptionActive() {
-        return properties.isEncryptionEnabled() && cipher.isConfigured();
+        return properties.isEncryptionEnabled() && cipher.isConfigured() && !properties.isDecryptOnStartup();
     }
 
     /** Fingerprints can be made (the key is configured). */

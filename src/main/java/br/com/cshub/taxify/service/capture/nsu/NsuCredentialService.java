@@ -13,6 +13,7 @@ import br.com.cshub.taxify.service.FirmIntegrationService;
 import br.com.cshub.taxify.service.capture.CaptureEntitlement;
 import br.com.cshub.taxify.service.firmaccess.FirmAccessService;
 import br.com.cshub.taxify.service.firmaccess.TermsAcceptanceService;
+import br.com.cshub.taxify.service.integration.IntegrationKeyVault;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -34,10 +35,11 @@ public class NsuCredentialService {
 
     static final String MISSING = "error.capture.nsu.credential.missing";
     static final String INVALID = "error.capture.nsu.credential.invalid";
+    static final String ENCRYPTION_KEY_MISSING = "error.capture.nsu.encryption.key.missing";
     public static final String UNVERIFIED_WARNING = ApiKeyValidation.UNVERIFIED.name();
 
     /** The checklist codes (N2-RN-21). */
-    public enum PreconditionCode { CREDENTIAL_OK, NOT_BLOCKED, TERMS_ACCEPTED, HAS_SIEG_COMPANIES }
+    public enum PreconditionCode { CREDENTIAL_OK, NOT_BLOCKED, TERMS_ACCEPTED, HAS_SIEG_COMPANIES, ENCRYPTION_KEY_PRESENT }
 
     private final FirmIntegrationService integrations;
     private final FirmAccessService firmAccessService;
@@ -45,10 +47,12 @@ public class NsuCredentialService {
     private final CompanyRepository companyRepository;
     private final CaptureEntitlement entitlement;
     private final MessageService messageService;
+    private final IntegrationKeyVault vault;
 
     public NsuCredentialService(FirmIntegrationService integrations, FirmAccessService firmAccessService,
                                 TermsAcceptanceService termsService, CompanyRepository companyRepository,
-                                CaptureEntitlement entitlement, MessageService messageService) {
+                                CaptureEntitlement entitlement, MessageService messageService, IntegrationKeyVault vault) {
+        this.vault = vault;
         this.integrations = integrations;
         this.firmAccessService = firmAccessService;
         this.termsService = termsService;
@@ -70,12 +74,16 @@ public class NsuCredentialService {
     }
 
     /**
-     * N2-RN-18 (a), before the NSU is turned on.
+     * N2-RN-18 (a), before the NSU is turned on. Without CERT_ENCRYPTION_KEY there is no fingerprint and a changed key
+     * would not be seen (N2-RN-17): a firm being turned on for the first time is refused (409
+     * {@code error.capture.nsu.encryption.key.missing}); one already on (the CS Hub pilot) is never turned off by it -
+     * the checklist shows it ({@code ENCRYPTION_KEY_PRESENT}).
      *
+     * @param alreadyOn the firm's NSU row is on now
      * @return the warning for the answer ({@code UNVERIFIED} when the SIEG never confirmed the key), or null
      */
     @Transactional(readOnly = true)
-    public String requireUsable(UUID firmId) {
+    public String requireUsable(UUID firmId, boolean alreadyOn) {
         Optional<FirmIntegration> integration = integrations.find(firmId, IntegrationType.SIEG);
         if (integration.isEmpty() || !StringUtils.hasText(integration.get().getApiKey())) {
             throw new ConflictException(MISSING, messageService.getMessage(MISSING));
@@ -83,6 +91,9 @@ public class NsuCredentialService {
         ApiKeyValidation validation = integration.get().getApiKeyValidation();
         if (validation == ApiKeyValidation.INVALID) {
             throw new ConflictException(INVALID, messageService.getMessage(INVALID));
+        }
+        if (!alreadyOn && !vault.fingerprintAvailable()) {
+            throw new ConflictException(ENCRYPTION_KEY_MISSING, messageService.getMessage(ENCRYPTION_KEY_MISSING));
         }
         return validation == ApiKeyValidation.VALID ? null : UNVERIFIED_WARNING;
     }
@@ -97,7 +108,8 @@ public class NsuCredentialService {
         return List.of(new NsuDTOs.Precondition(PreconditionCode.CREDENTIAL_OK.name(), credentialOk),
                 new NsuDTOs.Precondition(PreconditionCode.NOT_BLOCKED.name(), notBlocked),
                 new NsuDTOs.Precondition(PreconditionCode.TERMS_ACCEPTED.name(), termsAccepted),
-                new NsuDTOs.Precondition(PreconditionCode.HAS_SIEG_COMPANIES.name(), hasSiegCompanies(firmId)));
+                new NsuDTOs.Precondition(PreconditionCode.HAS_SIEG_COMPANIES.name(), hasSiegCompanies(firmId)),
+                new NsuDTOs.Precondition(PreconditionCode.ENCRYPTION_KEY_PRESENT.name(), vault.fingerprintAvailable()));
     }
 
     /** At least one active company of the firm with {@code SIEG_INTEGRATION} in its current plan (N2-RN-19). */

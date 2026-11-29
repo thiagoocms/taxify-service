@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -30,6 +31,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * that does not exist on the GET as on the PUT. Fictitious firm, deleted at the end.
  */
 @TaxifySpringBootTest
+// N2-RN-17: the NSU is only turned on for a new firm with CERT_ENCRYPTION_KEY (fictitious here)
+@TestPropertySource(properties = {"taxify.secrets.key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", "taxify.integration-key.backfill-on-startup=false"})
 class CaptureProviderContractIntegrationTest {
 
     @Autowired

@@ -271,6 +271,33 @@ class SiegCredentialIntegrationTest {
         }
     }
 
+    @Test
+    void aKeyWrittenByAnOlderImageGetsItsFingerprintAgainAndTheWayBackDecryptsEverything() throws Exception {
+        Map<String, String> others = otherRows();
+        try {
+            assertThat(saveKey(token("admin1"), KEY_1).getResponse().getStatus()).isEqualTo(200);
+            // an older image pasted another key in text, leaving the old fingerprint behind
+            jdbc.update("UPDATE firm_integrations SET api_key = ? WHERE accounting_firm_id = ?", KEY_2, firm1);
+
+            backfill.run();
+
+            String stored = (String) stored(firm1).get("api_key");
+            assertThat(stored).startsWith("enc:v1:");
+            assertThat(vault.open(stored)).isEqualTo(KEY_2);
+            assertThat(stored(firm1).get("api_key_fingerprint")).isEqualTo(vault.fingerprint(KEY_2));
+
+            int decrypted = backfill.decryptAll();
+
+            assertThat(decrypted).isPositive();
+            assertThat(stored(firm1).get("api_key")).isEqualTo(KEY_2);
+            assertThat(stored(firm1).get("api_key_fingerprint")).isEqualTo(vault.fingerprint(KEY_2));
+            assertThat(backfill.decryptAll()).as("nothing left to decrypt").isZero();
+        } finally {
+            others.forEach((id, value) -> jdbc.update("UPDATE firm_integrations SET api_key = ?, api_key_fingerprint = NULL"
+                    + " WHERE id = ?", value, id));
+        }
+    }
+
     /** The other tests' rows, given back as they were (the backfill goes over the whole table). */
     Map<String, String> otherRows() {
         Map<String, String> rows = new java.util.HashMap<>();
@@ -398,8 +425,8 @@ class SiegCredentialIntegrationTest {
         assertThat(none.credential()).isNull();
         assertThat(none.credentialWarning()).isNull();
         assertThat(none.preconditions()).extracting(NsuDTOs.Precondition::code)
-                .containsExactly("CREDENTIAL_OK", "NOT_BLOCKED", "TERMS_ACCEPTED", "HAS_SIEG_COMPANIES");
-        assertThat(none.preconditions()).extracting(NsuDTOs.Precondition::ok).containsExactly(false, true, true, false);
+                .containsExactly("CREDENTIAL_OK", "NOT_BLOCKED", "TERMS_ACCEPTED", "HAS_SIEG_COMPANIES", "ENCRYPTION_KEY_PRESENT");
+        assertThat(none.preconditions()).extracting(NsuDTOs.Precondition::ok).containsExactly(false, true, true, false, true);
 
         sieg.first = 1;
         sieg.last = 400;

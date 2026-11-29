@@ -168,6 +168,9 @@ taxify:
     # Backfill diário (cifra e impressão digital das chaves antigas), uma instância por dia (routine_runs); roda também na subida.
     backfill-cron: ${TAXIFY_INTEGRATION_KEY_BACKFILL_CRON:0 20 4 * * *}
     backfill-on-startup: ${TAXIFY_INTEGRATION_KEY_BACKFILL_ON_STARTUP:true}
+    # Caminho de volta da cifra: true (com a CERT_ENCRYPTION_KEY) decifra na subida todas as chaves enc:v1: para texto e
+    # não cifra nada enquanto ligada. Usar antes de voltar a uma imagem sem a cifra (procedimento na spec NSU fase 2).
+    decrypt-on-startup: ${TAXIFY_INTEGRATION_KEY_DECRYPT_ON_STARTUP:false}
   platform:
     # Logins (vírgula) da CS Hub que alteram as regras gerais (tabela de ICMS do Fronteira, regras da auditoria),
     # que valem para todos os escritórios, e usam o console da plataforma (/platform). Precisa ter o perfil ADMIN e

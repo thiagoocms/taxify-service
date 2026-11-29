@@ -87,6 +87,7 @@ class NsuCredentialChangeIntegrationTest {
     private MutableClock clock;
 
     private UUID firmId;
+    private UUID company;
 
     @BeforeEach
     void fixture() {
@@ -119,10 +120,92 @@ class NsuCredentialChangeIntegrationTest {
         jdbc.update("DELETE FROM provider_rate_slots WHERE scope_key = ?", firm);
         jdbc.update("DELETE FROM firm_capture_providers WHERE accounting_firm_id = ?", firm);
         jdbc.update("DELETE FROM recovery_tasks WHERE accounting_firm_id = ?", firm);
+        if (company != null) {
+            deleteCompany(company.toString());
+            company = null;
+        }
+        for (String plan : jdbc.queryForList("SELECT id FROM plans WHERE accounting_firm_id = ?", String.class, firm)) {
+            jdbc.update("DELETE FROM plan_services WHERE plan_id = ?", plan);
+            jdbc.update("DELETE FROM plans WHERE id = ?", plan);
+        }
         jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firm);
         jdbc.update("DELETE FROM firm_subscriptions WHERE accounting_firm_id = ?", firm);
         jdbc.update("DELETE FROM accounting_firms WHERE id = ?", firm);
         firmId = null;
+    }
+
+    /** A company of the firm (E1) with the SIEG in its plan - the NSU stores its documents. */
+    private UUID company() {
+        Timestamp created = Timestamp.valueOf(NOW.minusDays(60));
+        String plan = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO plans (id, deleted, created_date, created_by, name, accounting_firm_id) VALUES (?, 0, ?, 'it', 'Plano', ?)",
+                plan, created, firmId.toString());
+        jdbc.update("INSERT INTO plan_services (plan_id, service) VALUES (?, 'FISCAL_XML_IMPORT')", plan);
+        jdbc.update("INSERT INTO plan_services (plan_id, service) VALUES (?, 'SIEG_INTEGRATION')", plan);
+        UUID id = UUID.randomUUID();
+        String document = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO documents (id, deleted, created_date, created_by, number, type) VALUES (?, 0, ?, 'it', ?, 'CNPJ')",
+                document, created, E1);
+        jdbc.update("INSERT INTO companies (id, deleted, created_date, created_by, accounting_firm_id, document_id, name, active, uf)"
+                + " VALUES (?, 0, ?, 'it', ?, ?, 'Empresa Ficticia Troca', 1, 'PE')", id.toString(), created, firmId.toString(), document);
+        jdbc.update("INSERT INTO subscriptions (id, deleted, created_date, created_by, start_date, end_date, company_id, plan_id)"
+                + " VALUES (?, 0, ?, 'it', '2026-01-01', '2027-12-31', ?, ?)", UUID.randomUUID().toString(), created, id.toString(), plan);
+        return id;
+    }
+
+    private void deleteCompany(String id) {
+        jdbc.update("DELETE r FROM fiscal_document_references r JOIN fiscal_documents d ON d.id = r.document_id WHERE d.company_id = ?", id);
+        jdbc.update("DELETE i FROM fiscal_document_items i JOIN fiscal_documents d ON d.id = i.document_id WHERE d.company_id = ?", id);
+        for (int pass = 0; pass < 3; pass++) {
+            for (String table : jdbc.queryForList("SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = DATABASE()"
+                    + " AND column_name = 'company_id' AND table_name NOT IN ('companies')", String.class)) {
+                try {
+                    jdbc.update("DELETE FROM `" + table + "` WHERE company_id = ?", id);
+                } catch (org.springframework.dao.DataAccessException ignored) {
+                    // a child table first - the next pass
+                }
+            }
+        }
+        String document = jdbc.queryForObject("SELECT document_id FROM companies WHERE id = ?", String.class, id);
+        jdbc.update("DELETE FROM companies WHERE id = ?", id);
+        jdbc.update("DELETE FROM documents WHERE id = ?", document);
+    }
+
+    private int documents() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_documents WHERE company_id = ?", Integer.class, company.toString());
+    }
+
+    private int sources() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_document_sources WHERE company_id = ?", Integer.class,
+                company.toString());
+    }
+
+    @Test
+    void theDocumentsAlreadyStoredStayAndNothingIsDuplicatedWhenTheKeyChanges() {
+        company = company();
+        modeService.configure(firmId, RetrievalMode.NSU, NOW.toLocalDate().plusDays(30), "it");
+        for (int nsu = 1; nsu <= 10; nsu++) {
+            sieg.documents.put((long) nsu, NsuXmls.nfe(E1, OUTSIDER, "2026-11-20T10:00:00-03:00", nsu));
+        }
+        sieg.first = 1;
+        sieg.last = 10;
+        String id = stream().id();
+        jdbc.update("UPDATE capture_stream SET cursor_value = 0, credential_fingerprint = ? WHERE id = ?", vault.fingerprint(KEY_1), id);
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        int stored = documents();
+        int origins = sources();
+        assertThat(stored).isEqualTo(10);
+
+        // the new account delivers the same notes again (another NSU order would change nothing either)
+        key(KEY_2);
+        clock.set(NOW.plusMinutes(5));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+
+        assertThat(stream().credentialChangedAt()).isNotNull();
+        assertThat(documents()).as("nothing lost, nothing doubled").isEqualTo(stored);
+        assertThat(sources()).isEqualTo(origins);
+        assertThat(jdbc.queryForObject("SELECT COUNT(DISTINCT access_key) FROM fiscal_documents WHERE company_id = ?", Integer.class,
+                company.toString())).isEqualTo(stored);
     }
 
     /** The firm's SIEG key as the screen stores it (sealed only when the encryption is on; fingerprinted here). */

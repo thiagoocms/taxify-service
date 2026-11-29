@@ -21,6 +21,19 @@ public class IntegrationKeyProperties {
     private String backfillCron = "0 20 4 * * *";
     /** TAXIFY_INTEGRATION_KEY_BACKFILL_ON_STARTUP: the backfill also runs when the application starts. */
     private boolean backfillOnStartup = true;
+    /**
+     * TAXIFY_INTEGRATION_KEY_DECRYPT_ON_STARTUP: the way back - with CERT_ENCRYPTION_KEY, the startup decrypts every
+     * {@code enc:v1:} key back to text and nothing is encrypted while on (before rolling back to an older image).
+     */
+    private boolean decryptOnStartup = false;
+
+    public boolean isDecryptOnStartup() {
+        return decryptOnStartup;
+    }
+
+    public void setDecryptOnStartup(boolean decryptOnStartup) {
+        this.decryptOnStartup = decryptOnStartup;
+    }
 
     public boolean isBackfillOnStartup() {
         return backfillOnStartup;

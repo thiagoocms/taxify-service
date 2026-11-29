@@ -314,7 +314,9 @@ public class NsuPanelService {
         }
         checkFirmExists(firmId);
         // N2-RN-18 (a): never on without a usable SIEG key (409); a key the SIEG never confirmed goes on with a warning
-        String credentialWarning = mode == RetrievalMode.NSU ? credentialService.requireUsable(firmId) : null;
+        boolean alreadyOn = providerRepository.find(firmId, ProviderKey.SIEG.value())
+                .filter(FirmCaptureProviderRepository.Row::enabled).isPresent();
+        String credentialWarning = mode == RetrievalMode.NSU ? credentialService.requireUsable(firmId, alreadyOn) : null;
         FirmCaptureProviderRepository.Row row = withoutParallel ? modeService.configureNsuWithoutParallel(firmId, actor)
                 : modeService.configure(firmId, mode, request.parallelUntil(), actor);
         return toDto(row).withCredentialWarning(credentialWarning);

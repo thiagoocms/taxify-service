@@ -53,7 +53,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * queued run; the NFC-e/CT-e counts kept (CA-N2-07) and the sweep's old events counted (C3). Fictitious data only.
  */
 @TaxifySpringBootTest
-@TestPropertySource(properties = {"taxify.sieg-nsu.enabled=true", "taxify.sieg-nsu.cron=-"})
+@TestPropertySource(properties = {"taxify.sieg-nsu.enabled=true", "taxify.sieg-nsu.cron=-",
+        // N2-RN-17: the NSU is only turned on for a new firm with CERT_ENCRYPTION_KEY (fictitious here)
+        "taxify.secrets.key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", "taxify.integration-key.backfill-on-startup=false"})
 class ParallelCheckIntegrationTest {
 
     @Autowired
