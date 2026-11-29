@@ -38,6 +38,7 @@ public class CaptureStreamRepository {
                          Long startSearchCursor, LocalDate startSearchLimitDate, Instant startSearchAt, String failureCode,
                          String warningCode, Instant lastSuccessAt, Instant lastFailureAt, Instant lastAttemptAt,
                          Integer lastCycleNsus, Integer lastCycleMs, Instant firstLoadDoneAt, int consecutiveFailures,
+                         Instant lastUpToDateAt,
                          int lockWaitCycles) {
     }
 
@@ -45,7 +46,7 @@ public class CaptureStreamRepository {
             + " provider_first_cursor, provider_last_cursor, provider_range_checked_at, lease_owner, lease_until, missing_cursor,"
             + " missing_attempts, gap_from, gap_to, start_search_point, start_search_cursor, start_search_limit_date,"
             + " start_search_at, failure_code, warning_code, last_success_at, last_failure_at, last_attempt_at,"
-            + " last_cycle_nsus, last_cycle_ms, first_load_done_at, consecutive_failures, lock_wait_cycles";
+            + " last_cycle_nsus, last_cycle_ms, first_load_done_at, consecutive_failures, last_up_to_date_at, lock_wait_cycles";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -195,6 +196,7 @@ public class CaptureStreamRepository {
         return jdbc.update("UPDATE capture_stream SET last_cycle_nsus = IF(:nsus > 0, :nsus, last_cycle_nsus),"
                         + " last_cycle_ms = IF(:nsus > 0, :ms, last_cycle_ms),"
                         + " first_load_done_at = IF(:upToDate AND first_load_done_at IS NULL, :at, first_load_done_at),"
+                        + " last_up_to_date_at = IF(:upToDate, :at, last_up_to_date_at),"
                         + " consecutive_failures = IF(:failed, consecutive_failures + 1, 0),"
                         + " lock_wait_cycles = IF(:lockStuck, lock_wait_cycles + 1, 0),"
                         + " failure_code = IF(:escalate, :storeFailed, failure_code),"
@@ -233,7 +235,7 @@ public class CaptureStreamRepository {
             instant(rs, "start_search_at"), rs.getString("failure_code"), rs.getString("warning_code"),
             instant(rs, "last_success_at"), instant(rs, "last_failure_at"), instant(rs, "last_attempt_at"),
             intOrNull(rs, "last_cycle_nsus"), intOrNull(rs, "last_cycle_ms"), instant(rs, "first_load_done_at"),
-            rs.getInt("consecutive_failures"), rs.getInt("lock_wait_cycles"));
+            rs.getInt("consecutive_failures"), instant(rs, "last_up_to_date_at"), rs.getInt("lock_wait_cycles"));
 
     private static Integer intOrNull(ResultSet rs, String column) throws SQLException {
         int value = rs.getInt(column);

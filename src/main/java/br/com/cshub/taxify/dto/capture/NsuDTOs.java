@@ -33,7 +33,8 @@ public final class NsuDTOs {
     /** The platform's aggregate of a day - no firm, no company (NSU-RN-12). */
     public record PlatformSummary(LocalDate date, int firmsOnNsu, int firmsInParallel, long requests, long fetched,
                                   long storedNew, long unmatched, long unsupportedCfe, long skippedNsu, long discardedTooOld,
-                                  long parseErrors, int gaps) {
+                                  long parseErrors, int gaps, int firmsCritical, int firmsAttention, int firmsFirstLoad,
+                                  long readFailuresPending) {
     }
 
     /**
@@ -86,6 +87,25 @@ public final class NsuDTOs {
     }
 
     /**
+     * One firm's NSU stream in the platform console (N2-RN-39, spec 6.3): the firm's name, never a company, a CNPJ of a
+     * client or a key. {@code firstLoad} null once the first load is over; {@code parallel} null outside the parallel.
+     */
+    public record FirmHealthView(UUID firmId, String firmName, String effectiveMode, String health, List<String> reasons,
+                                 Long lagNsu, OffsetDateTime lastUpToDateAt, OffsetDateTime lastSuccessAt,
+                                 int consecutiveFailures, String failureCode, String warningCode, FirstLoad firstLoad,
+                                 FirmToday today, int readFailuresPending, ParallelSummary parallel) {
+    }
+
+    /** What the stream did today (counts only). */
+    public record FirmToday(int requests, int fetched, int storedNew, int unmatched, int parseErrors, int skippedNsu,
+                            int discardedTooOld) {
+    }
+
+    /** The exit criterion in one line, for the firm's row. */
+    public record ParallelSummary(int streakDays, int requiredDays, boolean ready, boolean overdue) {
+    }
+
+    /**
      * One document of the NSU that was not read (N2-RN-29 to 33, spec 6.3): the firm's name (no company), the lot and
      * the NSU when known, the reason of the closed list and the root element (a schema name). Never any content.
      */
@@ -117,8 +137,14 @@ public final class NsuDTOs {
     public record ParallelExitRequest(String kind, String reason) {
     }
 
-    /** The SIEG channel's NSU on the panel: {@code lagNsu} = provider's last NSU - cursor (of the firm). */
-    public record PanelNsu(Long lagNsu, OffsetDateTime lastSuccessAt, Gap gap, Parallel parallel, FirstLoad firstLoad) {
+    /**
+     * The SIEG channel's NSU on the panel: {@code lagNsu} = provider's last NSU - cursor (of the firm). N2-RN-37, 38:
+     * {@code health} (CRITICAL, ATTENTION, FIRST_LOAD_WAITING, FIRST_LOAD, OK), {@code reasons} (closed codes) and
+     * {@code readFailuresPending} (open read failures, only the count) and {@code healthMessage} (the screen text of a
+     * missing, refused or changed key, null otherwise).
+     */
+    public record PanelNsu(Long lagNsu, OffsetDateTime lastSuccessAt, Gap gap, Parallel parallel, FirstLoad firstLoad, String health,
+                           List<String> reasons, int readFailuresPending, String healthMessage) {
     }
 
     /**

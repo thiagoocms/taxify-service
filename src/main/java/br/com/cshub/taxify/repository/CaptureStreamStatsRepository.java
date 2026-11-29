@@ -72,6 +72,30 @@ public class CaptureStreamStatsRepository {
         return rows.isEmpty() ? new DayCounters(0, 0, 0, 0) : rows.getFirst();
     }
 
+    /** What a stream did on a day, for the console's list and the health (N2-RN-37, 39). */
+    public record DayStats(int requests, int fetched, int storedNew, int unmatched, int parseErrors, int skippedNsu,
+                           int discardedTooOld) {
+        public static final DayStats NONE = new DayStats(0, 0, 0, 0, 0, 0, 0);
+    }
+
+    /** The day's numbers of each stream, one query (streams without a row are absent). */
+    public Map<String, DayStats> dayStats(Collection<String> streamIds, LocalDate day) {
+        Map<String, DayStats> stats = new java.util.HashMap<>();
+        if (streamIds.isEmpty()) {
+            return stats;
+        }
+        jdbc.query("SELECT stream_id, requests, fetched, stored_new, unmatched, parse_errors, skipped_nsu, discarded_too_old"
+                        + " FROM capture_stream_daily_stats WHERE stat_date = :day AND stream_id IN (:ids)",
+                new MapSqlParameterSource().addValue("day", java.sql.Date.valueOf(day)).addValue("ids", streamIds),
+                (org.springframework.jdbc.core.RowMapper<Void>) (rs, i) -> {
+                    stats.put(rs.getString("stream_id"), new DayStats(rs.getInt("requests"), rs.getInt("fetched"),
+                            rs.getInt("stored_new"), rs.getInt("unmatched"), rs.getInt("parse_errors"), rs.getInt("skipped_nsu"),
+                            rs.getInt("discarded_too_old")));
+                    return null;
+                });
+        return stats;
+    }
+
     /** The counters of a day the exit criterion reads (N2-RN-07, 07a, 07b). */
     public record DayCounters(int ticks, int ticksUpToDate, int periodEventsFound, int maxConsecutiveFailures) {
     }

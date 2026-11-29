@@ -736,6 +736,8 @@
                     "from" : "Long",
                     "to" : "Long"
                   },
+                  "health" : "String",
+                  "healthMessage" : "String",
                   "lagNsu" : "Long",
                   "lastSuccessAt" : "OffsetDateTime",
                   "parallel" : {
@@ -743,6 +745,10 @@
                     "onlyNsu" : "long",
                     "onlyPeriod" : "long",
                     "providerCount" : "Integer"
+                  },
+                  "readFailuresPending" : "int",
+                  "reasons" : {
+                    "array" : "String"
                   }
                 },
                 "priorityRequest" : {
@@ -949,6 +955,8 @@
               "from" : "Long",
               "to" : "Long"
             },
+            "health" : "String",
+            "healthMessage" : "String",
             "lagNsu" : "Long",
             "lastSuccessAt" : "OffsetDateTime",
             "parallel" : {
@@ -956,6 +964,10 @@
               "onlyNsu" : "long",
               "onlyPeriod" : "long",
               "providerCount" : "Integer"
+            },
+            "readFailuresPending" : "int",
+            "reasons" : {
+              "array" : "String"
             }
           },
           "priorityRequest" : {
@@ -3082,6 +3094,8 @@
                     "from" : "Long",
                     "to" : "Long"
                   },
+                  "health" : "String",
+                  "healthMessage" : "String",
                   "lagNsu" : "Long",
                   "lastSuccessAt" : "OffsetDateTime",
                   "parallel" : {
@@ -3089,6 +3103,10 @@
                     "onlyNsu" : "long",
                     "onlyPeriod" : "long",
                     "providerCount" : "Integer"
+                  },
+                  "readFailuresPending" : "int",
+                  "reasons" : {
+                    "array" : "String"
                   }
                 },
                 "priorityRequest" : {
@@ -3295,6 +3313,8 @@
               "from" : "Long",
               "to" : "Long"
             },
+            "health" : "String",
+            "healthMessage" : "String",
             "lagNsu" : "Long",
             "lastSuccessAt" : "OffsetDateTime",
             "parallel" : {
@@ -3302,6 +3322,10 @@
               "onlyNsu" : "long",
               "onlyPeriod" : "long",
               "providerCount" : "Integer"
+            },
+            "readFailuresPending" : "int",
+            "reasons" : {
+              "array" : "String"
             }
           },
           "priorityRequest" : {
@@ -3409,15 +3433,197 @@
       "date" : "LocalDate",
       "discardedTooOld" : "long",
       "fetched" : "long",
+      "firmsAttention" : "int",
+      "firmsCritical" : "int",
+      "firmsFirstLoad" : "int",
       "firmsInParallel" : "int",
       "firmsOnNsu" : "int",
       "gaps" : "int",
       "parseErrors" : "long",
+      "readFailuresPending" : "long",
       "requests" : "long",
       "skippedNsu" : "long",
       "storedNew" : "long",
       "unmatched" : "long",
       "unsupportedCfe" : "long"
+    }
+  },
+  "GET /api/v1/platform/capture-panel/nsu/firms" : {
+    "params" : {
+      "query:health" : {
+        "multi" : true,
+        "type" : "String",
+        "required" : false
+      },
+      "query:mode" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "50"
+      },
+      "query:sort" : {
+        "type" : "String",
+        "required" : false
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "consecutiveFailures" : "int",
+          "effectiveMode" : "String",
+          "failureCode" : "String",
+          "firmId" : "java.util.UUID",
+          "firmName" : "String",
+          "firstLoad" : {
+            "estimatedEndAt" : "OffsetDateTime",
+            "remainingNsu" : "long"
+          },
+          "health" : "String",
+          "lagNsu" : "Long",
+          "lastSuccessAt" : "OffsetDateTime",
+          "lastUpToDateAt" : "OffsetDateTime",
+          "parallel" : {
+            "overdue" : "boolean",
+            "ready" : "boolean",
+            "requiredDays" : "int",
+            "streakDays" : "int"
+          },
+          "readFailuresPending" : "int",
+          "reasons" : {
+            "array" : "String"
+          },
+          "today" : {
+            "discardedTooOld" : "int",
+            "fetched" : "int",
+            "parseErrors" : "int",
+            "requests" : "int",
+            "skippedNsu" : "int",
+            "storedNew" : "int",
+            "unmatched" : "int"
+          },
+          "warningCode" : "String"
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "pageable" : {
+        "offset" : "long",
+        "pageNumber" : "int",
+        "pageSize" : "int",
+        "paged" : "boolean",
+        "sort" : {
+          "empty" : "boolean",
+          "sorted" : "boolean",
+          "unsorted" : "boolean"
+        },
+        "unpaged" : "boolean"
+      },
+      "size" : "int",
+      "sort" : {
+        "empty" : "boolean",
+        "sorted" : "boolean",
+        "unsorted" : "boolean"
+      },
+      "totalElements" : "long",
+      "totalPages" : "int"
+    }
+  },
+  "GET /api/v1/platform/capture-panel/nsu/read-failures" : {
+    "params" : {
+      "query:firmId" : {
+        "type" : "UUID",
+        "required" : false
+      },
+      "query:status" : {
+        "multi" : true,
+        "type" : "String",
+        "required" : false
+      },
+      "query:reason" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "50"
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "attempts" : "int",
+          "detectedAt" : "OffsetDateTime",
+          "firmId" : "java.util.UUID",
+          "firmName" : "String",
+          "id" : "String",
+          "lastAttemptAt" : "OffsetDateTime",
+          "lotFrom" : "long",
+          "lotTo" : "long",
+          "nsu" : "Long",
+          "readerVersion" : "int",
+          "reason" : "String",
+          "rootElement" : "String",
+          "status" : "String"
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "pageable" : {
+        "offset" : "long",
+        "pageNumber" : "int",
+        "pageSize" : "int",
+        "paged" : "boolean",
+        "sort" : {
+          "empty" : "boolean",
+          "sorted" : "boolean",
+          "unsorted" : "boolean"
+        },
+        "unpaged" : "boolean"
+      },
+      "size" : "int",
+      "sort" : {
+        "empty" : "boolean",
+        "sorted" : "boolean",
+        "unsorted" : "boolean"
+      },
+      "totalElements" : "long",
+      "totalPages" : "int"
+    }
+  },
+  "GET /api/v1/platform/capture-panel/nsu/read-failures/summary" : {
+    "params" : {
+      "query:firmId" : {
+        "type" : "UUID",
+        "required" : false
+      }
+    },
+    "response" : {
+      "array" : {
+        "count" : "long",
+        "reason" : "String",
+        "rootElement" : "String",
+        "status" : "String"
+      }
     }
   },
   "GET /api/v1/platform/firms" : {
@@ -7690,6 +7896,19 @@
         }
       },
       "status" : "String"
+    }
+  },
+  "POST /api/v1/platform/capture-panel/nsu/read-failures/reprocess" : {
+    "params" : {
+      "body" : {
+        "firmId" : "java.util.UUID",
+        "ids" : {
+          "array" : "String"
+        }
+      }
+    },
+    "response" : {
+      "queued" : "int"
     }
   },
   "POST /api/v1/platform/firms/{firmId}/capture-providers/parallel-check/run" : {

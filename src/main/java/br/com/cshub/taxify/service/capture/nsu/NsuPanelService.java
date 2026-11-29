@@ -83,6 +83,7 @@ public class NsuPanelService {
     private final AccountingFirmRepository firmRepository;
     private final NsuParallelReadinessService readinessService;
     private final NsuParallelExitService exitService;
+    private final NsuHealthService healthService;
 
     public NsuPanelService(NsuComparisonRepository comparisonRepository, CapturePeriodCountRepository countRepository,
                            CompanyRepository companyRepository, RecoveryTaskRepository taskRepository,
@@ -90,7 +91,8 @@ public class NsuPanelService {
                            FirmCaptureProviderRepository providerRepository, NsuModeService modeService,
                            TenantAccessService tenantAccess, MessageService messageService, Clock clock,
                            AccountingFirmRepository firmRepository, NsuParallelReadinessService readinessService,
-                           NsuParallelExitService exitService) {
+                           NsuParallelExitService exitService, NsuHealthService healthService) {
+        this.healthService = healthService;
         this.firmRepository = firmRepository;
         this.readinessService = readinessService;
         this.exitService = exitService;
@@ -265,9 +267,24 @@ public class NsuPanelService {
                 firms.stream().map(FirmCaptureProviderRepository.Row::firmId).toList(), ProviderKey.SIEG.value(), RetrievalMode.NSU.name());
         Map<String, Long> totals = statsRepository.totals(streams.stream().map(CaptureStreamRepository.Stream::id).toList(), day);
         int gaps = (int) streams.stream().filter(stream -> CaptureStreamCode.NSU_GAP.name().equals(stream.warningCode())).count();
+        // N2-RN-40: how many firms need a look, and the read failures still open (counts only - no firm named)
+        int critical = 0;
+        int attention = 0;
+        int firstLoad = 0;
+        long readFailures = 0;
+        for (NsuHealthService.FirmHealth item : healthService.evaluateAll().values()) {
+            switch (item.health().level()) {
+                case CRITICAL -> critical++;
+                case ATTENTION -> attention++;
+                case FIRST_LOAD, FIRST_LOAD_WAITING -> firstLoad++;
+                default -> {
+                }
+            }
+            readFailures += item.readFailuresOpen();
+        }
         return new NsuDTOs.PlatformSummary(day, onNsu, inParallel, totals.get("requests"), totals.get("fetched"),
                 totals.get("stored_new"), totals.get("unmatched"), totals.get("unsupported_cfe"), totals.get("skipped_nsu"),
-                totals.get("discarded_too_old"), totals.get("parse_errors"), gaps);
+                totals.get("discarded_too_old"), totals.get("parse_errors"), gaps, critical, attention, firstLoad, readFailures);
     }
 
     public NsuDTOs.CaptureProvider configure(UUID firmId, NsuDTOs.CaptureProviderRequest request, String actor) {

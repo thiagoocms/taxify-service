@@ -7,6 +7,7 @@ import br.com.cshub.taxify.dto.capture.NsuDTOs;
 import br.com.cshub.taxify.security.AllowedWhenBlocked;
 import br.com.cshub.taxify.security.PlatformAdminOnly;
 import br.com.cshub.taxify.service.capture.nsu.NsuPanelService;
+import br.com.cshub.taxify.service.capture.nsu.NsuFirmHealthQueryService;
 import br.com.cshub.taxify.service.capture.nsu.NsuParallelReportService;
 import br.com.cshub.taxify.service.capture.nsu.NsuReadFailureService;
 import org.springframework.data.domain.Page;
@@ -40,9 +41,12 @@ public class PlatformNsuResource {
     private final CurrentUserService currentUserService;
     private final NsuParallelReportService reportService;
     private final NsuReadFailureService readFailureService;
+    private final NsuFirmHealthQueryService firmHealthService;
 
     public PlatformNsuResource(NsuPanelService service, CurrentUserService currentUserService,
-                               NsuParallelReportService reportService, NsuReadFailureService readFailureService) {
+                               NsuParallelReportService reportService, NsuReadFailureService readFailureService,
+                               NsuFirmHealthQueryService firmHealthService) {
+        this.firmHealthService = firmHealthService;
         this.service = service;
         this.currentUserService = currentUserService;
         this.reportService = reportService;
@@ -89,6 +93,20 @@ public class PlatformNsuResource {
     @PostMapping("/firms/{firmId}/capture-providers/parallel-check/run")
     public ResponseEntity<NsuDTOs.ParallelCheckQueued> runParallelCheck(@PathVariable UUID firmId) {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(reportService.queueRun(firmId, actor()));
+    }
+
+    /**
+     * N2-RN-39 (P-N2-02): the NSU stream of each firm with its health - the firm's name, never a company, a client's CNPJ,
+     * an access key or the SIEG key. {@code health} (list of levels), {@code mode} (PARALLEL or NSU), {@code sort}
+     * ({@code health,desc} by default, {@code lagNsu}, {@code firmName}). 400 {@code error.capture.filter.invalid}.
+     */
+    @GetMapping("/capture-panel/nsu/firms")
+    public ResponseEntity<Page<NsuDTOs.FirmHealthView>> firms(@RequestParam(required = false) List<String> health,
+                                                              @RequestParam(required = false) String mode,
+                                                              @RequestParam(defaultValue = "0") int page,
+                                                              @RequestParam(defaultValue = "50") int size,
+                                                              @RequestParam(required = false) String sort) {
+        return ResponseEntity.ok(firmHealthService.page(health, mode, page, size, sort));
     }
 
     /** N2-RN-30, 33: the documents the NSU could not read - no content, only reason and root element. */

@@ -194,7 +194,7 @@ class PermissionAuthorizationManagerTest {
 
         // capture mode of a firm and the exit of its NSU parallel (FD-RN-43, N2-RN-02): the platform admin's only
         for (String endpoint : java.util.List.of("provider", "configure", "exitParallel", "parallelReport", "runParallelCheck",
-                "readFailures", "readFailuresSummary", "reprocessReadFailures")) {
+                "readFailures", "readFailuresSummary", "reprocessReadFailures", "firms")) {
             assertThat(rule(br.com.cshub.taxify.rest.PlatformNsuResource.class, endpoint))
                     .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
         }

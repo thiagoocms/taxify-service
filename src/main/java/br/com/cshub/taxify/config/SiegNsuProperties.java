@@ -231,6 +231,66 @@ public class SiegNsuProperties {
      */
     private List<String> unsupportedRoots = new ArrayList<>();
 
+    /** TAXIFY_SIEG_NSU_HEALTH_ATTENTION_STALE_MINUTES (N2-RN-37): not up to date for longer than this = ATTENTION. */
+    private int healthAttentionStaleMinutes = 30;
+    /** TAXIFY_SIEG_NSU_HEALTH_CRITICAL_STALE_MINUTES (N2-RN-37): not up to date for longer than this = CRITICAL. */
+    private int healthCriticalStaleMinutes = 120;
+    /** TAXIFY_SIEG_NSU_HEALTH_CRITICAL_FAILURES (N2-RN-37): failures in a row = CRITICAL (6 ticks = 30 min). */
+    private int healthCriticalFailures = 6;
+
+    public int getHealthAttentionStaleMinutes() {
+        return healthAttentionStaleMinutes;
+    }
+
+    public void setHealthAttentionStaleMinutes(int healthAttentionStaleMinutes) {
+        this.healthAttentionStaleMinutes = healthAttentionStaleMinutes;
+    }
+
+    public int getHealthCriticalStaleMinutes() {
+        return healthCriticalStaleMinutes;
+    }
+
+    public void setHealthCriticalStaleMinutes(int healthCriticalStaleMinutes) {
+        this.healthCriticalStaleMinutes = healthCriticalStaleMinutes;
+    }
+
+    public int getHealthCriticalFailures() {
+        return healthCriticalFailures;
+    }
+
+    public void setHealthCriticalFailures(int healthCriticalFailures) {
+        this.healthCriticalFailures = healthCriticalFailures;
+    }
+
+    /**
+     * TAXIFY_SIEG_NSU_ALERTS_EMAIL_ENABLED (N2-RN-41): the alert e-mails of the NSU health (CRITICAL right away, a daily
+     * digest when something is wrong). On by default, but nothing is sent while {@link #alertsPlatformEmails} is empty.
+     */
+    private boolean alertsEmailEnabled = true;
+    /** TAXIFY_PLATFORM_ALERT_EMAILS: who receives them (the platform's own addresses; empty = nobody). */
+    private List<String> alertsPlatformEmails = new ArrayList<>();
+
+    public boolean isAlertsEmailEnabled() {
+        return alertsEmailEnabled;
+    }
+
+    public void setAlertsEmailEnabled(boolean alertsEmailEnabled) {
+        this.alertsEmailEnabled = alertsEmailEnabled;
+    }
+
+    public List<String> getAlertsPlatformEmails() {
+        return alertsPlatformEmails;
+    }
+
+    public void setAlertsPlatformEmails(List<String> alertsPlatformEmails) {
+        this.alertsPlatformEmails = alertsPlatformEmails == null ? new ArrayList<>() : alertsPlatformEmails;
+    }
+
+    /** The addresses to alert, blanks dropped. */
+    public List<String> alertRecipients() {
+        return alertsPlatformEmails.stream().map(String::strip).filter(address -> !address.isEmpty()).toList();
+    }
+
     public boolean isReadFailureAutoReprocess() {
         return readFailureAutoReprocess;
     }
