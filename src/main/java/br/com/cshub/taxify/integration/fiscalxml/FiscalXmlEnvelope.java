@@ -24,6 +24,9 @@ import java.util.Set;
 public record FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String> participants, Instant reference,
                                 ReadFailureReason failure, String rootElement, String rootNamespace, boolean cteOs) {
 
+    private static final int NFSE_KEY_LENGTH = 50;
+    private static final char NFSE_CNPJ_INSCRIPTION = '2';
+
     public static final FiscalXmlEnvelope UNREADABLE = unreadable(ReadFailureReason.NOT_XML, null);
 
     public FiscalXmlEnvelope {
@@ -66,13 +69,21 @@ public record FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String
     }
 
     /**
-     * The CNPJ of the issuer embedded in an NF-e/NFC-e/CT-e access key (positions 7 to 20) - how an event, which only
-     * carries the key and its author, still reaches the issuer company. Null for anything that is not a 44-digit key.
+     * The CNPJ of the issuer embedded in the access key - how an event, which only carries the key and its author, still
+     * reaches the issuer company: NF-e/NFC-e/CT-e (44 digits), positions 7 to 20; national NFS-e (50 digits: cMun 7,
+     * ambGer 1, tpInsc 1, inscrição federal 14, nNFSe 13, AAMM 4, código 9, DV 1 - Anexo I do leiaute da NFS-e
+     * nacional), the inscrição when tpInsc is 2 (CNPJ). Null for anything else.
      */
     public String keyIssuerCnpj() {
-        if (accessKey == null || accessKey.length() != 44 || !accessKey.chars().allMatch(Character::isDigit)) {
+        if (accessKey == null || !accessKey.chars().allMatch(Character::isDigit)) {
             return null;
         }
-        return accessKey.substring(6, 20);
+        if (accessKey.length() == 44) {
+            return accessKey.substring(6, 20);
+        }
+        if (accessKey.length() == NFSE_KEY_LENGTH && accessKey.charAt(8) == NFSE_CNPJ_INSCRIPTION) {
+            return accessKey.substring(9, 23);
+        }
+        return null;
     }
 }

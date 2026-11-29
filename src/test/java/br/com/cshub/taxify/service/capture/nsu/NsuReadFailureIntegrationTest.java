@@ -12,6 +12,7 @@ import br.com.cshub.taxify.enumerated.ReadFailureReason;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.exception.ResourceNotFoundException;
+import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelopeReader;
 import br.com.cshub.taxify.repository.AccountingFirmRepository;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.service.FirmIntegrationService;
@@ -343,6 +344,41 @@ class NsuReadFailureIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT attempts FROM capture_read_failures WHERE id = ?", Integer.class, still.get("id")))
                 .isEqualTo(2);
         assertThat(((Number) stats().get("read_failures_resolved")).intValue()).isZero();
+    }
+
+    @Test
+    void anNfseEventRecordedAsNfseUnparsedWaitsForThePlatformAndItsReprocessCancelsTheNote() {
+        // the rows production has: NFSE_UNPARSED, root evento, recorded by the current reader version
+        cursorAt(0);
+        String key = NsuXmls.nfseKey(E1, 301);
+        sieg.documents.put(1L, NsuXmls.nfse(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", 301));
+        sieg.last = 1;
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        sieg.documents.put(2L, NsuXmls.nfseEvent("101101", key, E1, "2026-11-20T10:00:00-03:00"));
+        String id = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO capture_read_failures (id, stream_id, lot_from, lot_to, nsu, reason, root_element, root_namespace,"
+                + " status, attempts, reader_version, detected_at, created_by, created_date) VALUES (?, ?, 2, 2, 2, 'NFSE_UNPARSED',"
+                + " 'evento', 'http://www.sped.fazenda.gov.br/nfse', 'PENDING', 0, ?, ?, 'it', ?)", id, stream().id(),
+                FiscalXmlEnvelopeReader.VERSION, Timestamp.valueOf(NOW), Timestamp.valueOf(NOW));
+        jdbc.update("UPDATE capture_stream SET cursor_value = 2 WHERE scope_id = ?", firmId.toString());
+        sieg.last = 2;
+
+        // the reader version did not change: no automatic reprocess, no call
+        sieg.singleCalls.set(0);
+        clock.set(NOW.plusMinutes(5));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(sieg.singleCalls.get()).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM capture_read_failures WHERE id = ?", String.class, id)).isEqualTo("PENDING");
+
+        // the platform asks for these rows: one call for the NSU, the event is read and cancels the note
+        assertThat(failureService.reprocess(new NsuDTOs.ReadFailureReprocessRequest(firmId, List.of(id))).queued()).isEqualTo(1);
+        clock.set(NOW.plusMinutes(10));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(sieg.singleCalls.get()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM capture_read_failures WHERE id = ?", String.class, id)).isEqualTo("RESOLVED");
+        assertThat(jdbc.queryForObject("SELECT status FROM fiscal_documents WHERE company_id = ? AND access_key = ?", String.class,
+                company1.toString(), key)).isEqualTo("CANCELED");
+        assertThat(failures()).hasSize(1);
     }
 
     @Test

@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.integration.fiscalxml;
 
+import br.com.cshub.taxify.integration.nfse.NfseEventXml;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -17,7 +18,8 @@ import static br.com.cshub.taxify.integration.fiscalxml.FiscalXmlDom.first;
 import static br.com.cshub.taxify.integration.fiscalxml.FiscalXmlDom.text;
 
 /**
- * Recognizes SEFAZ event XMLs (procEventoNFe, procEventoCTe, or a bare evento) - what SIEG
+ * Recognizes SEFAZ event XMLs (procEventoNFe, procEventoCTe, or a bare evento) and the events of the national NFS-e
+ * ({@code evento} of the Ambiente Nacional, {@link NfseEventXml}) - what SIEG
  * returns next to the notes when asked with BaixarEventos. Anything else is not an event:
  * {@link #parse} returns empty and the caller treats the XML as a note.
  */
@@ -36,6 +38,9 @@ public class FiscalEventParser {
             return Optional.empty();
         }
         Element root = doc.getDocumentElement();
+        if (NfseEventXml.isNationalEvent(root)) {
+            return nationalNfse(root);
+        }
         String rootName = root == null ? "" : root.getLocalName() == null ? root.getNodeName() : root.getLocalName();
         if (!rootName.startsWith("procEvento") && !rootName.equals("evento")) {
             return Optional.empty();
@@ -66,6 +71,21 @@ public class FiscalEventParser {
                 firstText(detEvento, "xJust", "xCorrecao"),
                 // no retEvento (a bare evento) = can't tell it was accepted - treat as not registered
                 status != null && REGISTERED.contains(status.strip())));
+    }
+
+    /**
+     * An event of the national NFS-e ({@link NfseEventXml}): registered by the Ambiente Nacional by definition (the
+     * {@code evento} only exists once the request was accepted); no protocol in the layout. Without the key, not an
+     * event this reader understands.
+     */
+    private static Optional<FiscalEventData> nationalNfse(Element root) {
+        Optional<NfseEventXml> read = NfseEventXml.read(root);
+        if (read.isEmpty() || read.get().accessKey() == null) {
+            return Optional.empty();
+        }
+        NfseEventXml event = read.get();
+        return Optional.of(new FiscalEventData(event.accessKey(), event.type(), event.description(), event.sequence(),
+                parseDateTime(event.eventAt()), null, event.text(), true));
     }
 
     private static Element firstOf(Element parent, String... localNames) {
