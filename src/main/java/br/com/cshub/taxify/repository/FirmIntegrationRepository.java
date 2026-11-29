@@ -24,6 +24,18 @@ public interface FirmIntegrationRepository extends AbstractJpaRepository<FirmInt
     List<FirmIntegration> findByTypeAndDeletedIsFalseAndAccountingFirm_DeletedIsFalse(IntegrationType type);
 
     /**
+     * N2-RN-16: another firm already has this key - by the fingerprint, or by the text for a row stored before it had
+     * one (or without CERT_ENCRYPTION_KEY, when there is no fingerprint at all). A null fingerprint matches nothing.
+     */
+    @Query("""
+            SELECT COUNT(i) > 0 FROM FirmIntegration i
+             WHERE i.type = :type AND i.deleted = false AND i.accountingFirm.id <> :firmId
+               AND (i.apiKeyFingerprint = :fingerprint OR i.apiKey = :plain)
+            """)
+    boolean existsKeyInOtherFirm(@Param("type") IntegrationType type, @Param("firmId") UUID firmId,
+                                 @Param("fingerprint") String fingerprint, @Param("plain") String plain);
+
+    /**
      * Atomically marks the job RUNNING unless another one is alive - the database row is the
      * lock, so two clicks, the scheduler and the button, or two instances can't overlap.
      * A RUNNING job whose heartbeat is older than {@code staleBefore} is considered dead.

@@ -2254,9 +2254,12 @@
         "configured" : "boolean",
         "connectedAt" : "LocalDateTime",
         "lastSyncAt" : "LocalDateTime",
+        "providerDocuments" : "Long",
         "type" : {
           "enum" : [ "\"SIEG\"", "\"ACESSORIAS\"", "\"CONTA_AZUL\"" ]
-        }
+        },
+        "validatedAt" : "LocalDateTime",
+        "validation" : "String"
       }
     }
   },
@@ -8965,9 +8968,12 @@
       "configured" : "boolean",
       "connectedAt" : "LocalDateTime",
       "lastSyncAt" : "LocalDateTime",
+      "providerDocuments" : "Long",
       "type" : {
         "enum" : [ "\"SIEG\"", "\"ACESSORIAS\"", "\"CONTA_AZUL\"" ]
-      }
+      },
+      "validatedAt" : "LocalDateTime",
+      "validation" : "String"
     }
   },
   "PUT /api/v1/plans/{id}" : {

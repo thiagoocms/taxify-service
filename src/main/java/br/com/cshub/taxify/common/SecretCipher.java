@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.ByteBuffer;
@@ -11,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HexFormat;
 
 /**
  * AES-256-GCM for secrets the app must read back - the A1 certificates (.pfx) and their
@@ -25,6 +27,8 @@ public class SecretCipher {
 
     private static final int IV_LENGTH = 12;
     private static final int TAG_BITS = 128;
+    /** Domain separation of the fingerprint key (the AES key is never used as the HMAC key directly). */
+    private static final byte[] MAC_CONTEXT = "taxify-secret-fingerprint-v1".getBytes(StandardCharsets.UTF_8);
 
     private final SecretKeySpec key;
     private final SecureRandom random = new SecureRandom();
@@ -74,6 +78,24 @@ public class SecretCipher {
 
     public String decryptText(String sealed) {
         return new String(decrypt(Base64.getDecoder().decode(sealed)), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * A keyed fingerprint of a secret (N2-RN-15): HMAC-SHA256 under a key derived from this one (never the AES key
+     * itself), in lowercase hexadecimal (64). The same text always gives the same value, so two equal secrets are found
+     * without decrypting them; without the key nobody can test a guess against it.
+     */
+    public String mac(String text) {
+        try {
+            Mac derive = Mac.getInstance("HmacSHA256");
+            derive.init(requireKey());
+            byte[] macKey = derive.doFinal(MAC_CONTEXT);
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(macKey, "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("Could not fingerprint the secret", e);
+        }
     }
 
     private SecretKeySpec requireKey() {

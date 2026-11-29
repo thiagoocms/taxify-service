@@ -3,6 +3,7 @@ package br.com.cshub.taxify.domain.billing;
 import org.springframework.util.StringUtils;
 import br.com.cshub.taxify.domain.AbstractAuditingEntity;
 import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
+import br.com.cshub.taxify.enumerated.ApiKeyValidation;
 import br.com.cshub.taxify.enumerated.IntegrationType;
 import br.com.cshub.taxify.enumerated.SyncStatus;
 import jakarta.persistence.Column;
@@ -60,9 +61,29 @@ public class FirmIntegration extends AbstractAuditingEntity {
     @Column(name = "type", length = 30, nullable = false)
     private IntegrationType type;
 
-    /** Static credential of key-based integrations (SIEG "X-API-Key", Acessórias token). */
+    /**
+     * Static credential of key-based integrations (SIEG "X-API-Key", Acessórias token), as stored: the text, or
+     * {@code enc:v1:...} once encrypted (N2-RN-13). Read it through FirmIntegrationService, never directly.
+     */
     @Column(name = "api_key", columnDefinition = "TEXT")
     private String apiKey;
+
+    /** N2-RN-15: HMAC-SHA256 of the key (64 hex), null without CERT_ENCRYPTION_KEY - finds a changed or repeated key. */
+    @Column(name = "api_key_fingerprint", length = 64)
+    private String apiKeyFingerprint;
+
+    /** N2-RN-16a: the last validation of the key at the provider (null = never validated). */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "api_key_validation", length = 15)
+    private ApiKeyValidation apiKeyValidation;
+
+    @Column(name = "api_key_validated_at")
+    private LocalDateTime apiKeyValidatedAt;
+
+    /** N2-RN-16a: the documents of the provider's account (last - first NSU + 1), the estimate of the first load. */
+    @Column(name = "provider_documents")
+    private Long providerDocuments;
 
     @Column(name = "access_token", columnDefinition = "TEXT")
     private String accessToken;
@@ -182,6 +203,38 @@ public class FirmIntegration extends AbstractAuditingEntity {
 
     public void setApiKey(String apiKey) {
         this.apiKey = apiKey;
+    }
+
+    public String getApiKeyFingerprint() {
+        return apiKeyFingerprint;
+    }
+
+    public void setApiKeyFingerprint(String apiKeyFingerprint) {
+        this.apiKeyFingerprint = apiKeyFingerprint;
+    }
+
+    public ApiKeyValidation getApiKeyValidation() {
+        return apiKeyValidation;
+    }
+
+    public void setApiKeyValidation(ApiKeyValidation apiKeyValidation) {
+        this.apiKeyValidation = apiKeyValidation;
+    }
+
+    public LocalDateTime getApiKeyValidatedAt() {
+        return apiKeyValidatedAt;
+    }
+
+    public void setApiKeyValidatedAt(LocalDateTime apiKeyValidatedAt) {
+        this.apiKeyValidatedAt = apiKeyValidatedAt;
+    }
+
+    public Long getProviderDocuments() {
+        return providerDocuments;
+    }
+
+    public void setProviderDocuments(Long providerDocuments) {
+        this.providerDocuments = providerDocuments;
     }
 
     public String getAccessToken() {

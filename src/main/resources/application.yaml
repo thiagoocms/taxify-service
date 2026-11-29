@@ -156,6 +156,18 @@ pendencies:
 taxify:
   secrets:
     key: ${CERT_ENCRYPTION_KEY:}
+  # Chave de API das integrações (SIEG, Acessórias) em firm_integrations.api_key (spec NSU fase 2, N2-RN-13 a 16a).
+  integration-key:
+    # true = grava a chave cifrada (enc:v1:, AES-GCM com a CERT_ENCRYPTION_KEY) e o backfill cifra as antigas. Ligar só
+    # depois de conferir que a CERT_ENCRYPTION_KEY existe na EC2 e tem cópia segura. Ligada sem a chave: a aplicação sobe,
+    # registra integration.key.encryption.unavailable e continua em texto puro (o comportamento de hoje).
+    encryption-enabled: ${TAXIFY_INTEGRATION_KEY_ENCRYPTION_ENABLED:false}
+    # true = salvar a chave do SIEG chama o consultar-nsu com ela (timeout 10 s): recusada = 422; SIEG fora = UNVERIFIED.
+    validation-enabled: ${TAXIFY_INTEGRATION_KEY_VALIDATION_ENABLED:false}
+    validation-timeout-seconds: ${TAXIFY_INTEGRATION_KEY_VALIDATION_TIMEOUT_SECONDS:10}
+    # Backfill diário (cifra e impressão digital das chaves antigas), uma instância por dia (routine_runs); roda também na subida.
+    backfill-cron: ${TAXIFY_INTEGRATION_KEY_BACKFILL_CRON:0 20 4 * * *}
+    backfill-on-startup: ${TAXIFY_INTEGRATION_KEY_BACKFILL_ON_STARTUP:true}
   platform:
     # Logins (vírgula) da CS Hub que alteram as regras gerais (tabela de ICMS do Fronteira, regras da auditoria),
     # que valem para todos os escritórios, e usam o console da plataforma (/platform). Precisa ter o perfil ADMIN e
