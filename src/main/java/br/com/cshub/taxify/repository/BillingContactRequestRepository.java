@@ -46,4 +46,12 @@ public interface BillingContactRequestRepository extends AbstractJpaRepository<B
             + " where r.openFirmId = :firmId")
     int closeOpen(@Param("firmId") UUID firmId, @Param("actor") String actor, @Param("at") LocalDateTime at,
                   @Param("note") String note);
+
+    /** VP-RN-17: assigning the plan from a request closes that request, when it is still the firm's open one. */
+    @Modifying(flushAutomatically = true)
+    @Query("update BillingContactRequest r set r.status = br.com.cshub.taxify.enumerated.ContactRequestStatus.HANDLED,"
+            + " r.openFirmId = null, r.handledBy = :actor, r.handledAt = :at, r.note = :note"
+            + " where r.id = :id and r.openFirmId = :firmId")
+    int closeOpenById(@Param("id") UUID id, @Param("firmId") UUID firmId, @Param("actor") String actor,
+                      @Param("at") LocalDateTime at, @Param("note") String note);
 }

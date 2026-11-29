@@ -3,6 +3,7 @@ package br.com.cshub.taxify.validation;
 import br.com.cshub.taxify.common.DocumentNumbers;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.domain.firmaccess.FirmSubscription;
+import br.com.cshub.taxify.domain.platformplan.FirmPlanAssignment;
 import br.com.cshub.taxify.dto.firmaccess.FirmContactUpdateDTO;
 import br.com.cshub.taxify.enumerated.FirmSubscriptionStatus;
 import br.com.cshub.taxify.exception.BadRequestException;
@@ -47,6 +48,44 @@ public class PlatformFirmValidation {
         } catch (IllegalArgumentException e) {
             throw new BadRequestException("error.platform.status.invalid",
                     messageService.getMessage("error.platform.status.invalid", value));
+        }
+    }
+
+    /**
+     * VP-RN-16: the {@code ?plan=} of the list - null/blank = all, {@code NONE} = without a current plan, {@code ANY} =
+     * with one, or a plan id.
+     */
+    public record PlanFilter(boolean none, boolean any, UUID planId) {
+
+        public static final PlanFilter ALL = new PlanFilter(false, false, null);
+
+        public boolean matches(FirmPlanAssignment current) {
+            if (none) {
+                return current == null;
+            }
+            if (any) {
+                return current != null;
+            }
+            return planId == null || (current != null && planId.equals(current.getPlanId()));
+        }
+    }
+
+    /** {@code ?plan=}: NONE, ANY or a plan id; anything else is 400 {@code error.generic.bad.request}. */
+    public PlanFilter checkPlanFilter(String value) {
+        if (value == null || value.isBlank()) {
+            return PlanFilter.ALL;
+        }
+        String normalized = value.strip().toUpperCase(Locale.ROOT);
+        if ("NONE".equals(normalized)) {
+            return new PlanFilter(true, false, null);
+        }
+        if ("ANY".equals(normalized)) {
+            return new PlanFilter(false, true, null);
+        }
+        try {
+            return new PlanFilter(false, false, UUID.fromString(value.strip()));
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("error.generic.bad.request", messageService.getMessage("error.generic.bad.request"));
         }
     }
 

@@ -8,6 +8,9 @@ import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
 import br.com.cshub.taxify.domain.firmaccess.FirmSubscription;
 import br.com.cshub.taxify.domain.firmaccess.FirmSubscriptionEvent;
 import br.com.cshub.taxify.domain.firmaccess.FirmSubscriptionSnapshot;
+import br.com.cshub.taxify.domain.platformplan.FirmPlanAssignment;
+import br.com.cshub.taxify.dto.platformplan.PlanAssignmentRequestDTO;
+import br.com.cshub.taxify.enumerated.PlanAssignmentEndReason;
 import br.com.cshub.taxify.domain.user.User;
 import br.com.cshub.taxify.dto.firmaccess.FirmAccessActionDTO;
 import br.com.cshub.taxify.dto.firmaccess.FirmAdminContactDTO;
@@ -27,6 +30,7 @@ import br.com.cshub.taxify.repository.CompanyRepository;
 import br.com.cshub.taxify.repository.FirmSubscriptionEventRepository;
 import br.com.cshub.taxify.repository.FirmSubscriptionRepository;
 import br.com.cshub.taxify.repository.UserRepository;
+import br.com.cshub.taxify.service.platformplan.PlatformFirmPlanService;
 import br.com.cshub.taxify.service.taxifybilling.PlatformContactRequestService;
 import br.com.cshub.taxify.validation.PlatformFirmValidation;
 import org.slf4j.Logger;
@@ -46,6 +50,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -78,6 +83,7 @@ public class PlatformFirmService {
     private final PlatformFirmMapper mapper;
     private final FirmEventMapper eventMapper;
     private final PlatformContactRequestService contactRequests;
+    private final PlatformFirmPlanService planService;
 
     public PlatformFirmService(AccountingFirmRepository firmRepository, FirmSubscriptionRepository subscriptionRepository,
                                FirmSubscriptionEventRepository eventRepository, CompanyRepository companyRepository,
@@ -85,8 +91,9 @@ public class PlatformFirmService {
                                CurrentUserService currentUserService, SaasProperties properties, MessageService messageService,
                                BlockedPeriodRecoveryService recoveryService, PlatformFirmValidation validation,
                                PlatformFirmMapper mapper, FirmEventMapper eventMapper,
-                               PlatformContactRequestService contactRequests) {
+                               PlatformContactRequestService contactRequests, PlatformFirmPlanService planService) {
         this.contactRequests = contactRequests;
+        this.planService = planService;
         this.firmRepository = firmRepository;
         this.subscriptionRepository = subscriptionRepository;
         this.eventRepository = eventRepository;
@@ -113,7 +120,16 @@ public class PlatformFirmService {
      */
     @Transactional(readOnly = true)
     public Page<PlatformFirmDTO> list(String status, boolean unreviewed, String search, int page, int size) {
+        return list(status, unreviewed, search, null, page, size);
+    }
+
+    /**
+     * @param plan VP-RN-16: {@code NONE} (no current plan), {@code ANY} (some plan) or a plan id; null = all
+     */
+    @Transactional(readOnly = true)
+    public Page<PlatformFirmDTO> list(String status, boolean unreviewed, String search, String plan, int page, int size) {
         FirmSubscriptionStatus wanted = validation.checkStatus(status);
+        PlatformFirmValidation.PlanFilter planFilter = validation.checkPlanFilter(plan);
         int pageSize = Math.min(Math.max(size, 1), 200);
         int pageNumber = Math.max(page, 0);
         String term = null;
@@ -126,7 +142,10 @@ public class PlatformFirmService {
         }
         List<AccountingFirm> firms = firmRepository.searchForConsole(term, digits);
 
-        Map<UUID, FirmSubscription> subscriptions = subscriptionsOf(firms.stream().map(AccountingFirm::getId).toList());
+        List<UUID> firmIds = firms.stream().map(AccountingFirm::getId).toList();
+        Map<UUID, FirmSubscription> subscriptions = subscriptionsOf(firmIds);
+        // one query for the current plans of every firm of the search (the filter needs them all, CT-VP-28)
+        Map<UUID, FirmPlanAssignment> plans = planService.currentOf(firmIds);
         List<Item> matching = new ArrayList<>();
         for (AccountingFirm firm : firms) {
             FirmSubscription subscription = subscriptions.get(firm.getId());
@@ -137,16 +156,37 @@ public class PlatformFirmService {
             if (unreviewed && (subscription == null || !subscription.isMigrated() || subscription.getReviewedAt() != null)) {
                 continue;
             }
+            if (!planFilter.matches(plans.get(firm.getId()))) {
+                continue;
+            }
             matching.add(new Item(firm, subscription, access));
         }
         int from = Math.min(pageNumber * pageSize, matching.size());
         int to = Math.min(from + pageSize, matching.size());
         List<Item> pageItems = matching.subList(from, to);
         Map<UUID, PlatformFirmMapper.Usage> usage = usageOf(pageItems.stream().map(item -> item.firm().getId()).toList());
+        Map<UUID, String> planNames = planService.planNames(pageItems.stream().map(item -> plans.get(item.firm().getId()))
+                .filter(Objects::nonNull).map(FirmPlanAssignment::getPlanId).toList());
         List<PlatformFirmDTO> rows = pageItems.stream()
-                .map(item -> mapper.toModel(item.firm(), item.subscription(), item.access(), usageFor(usage, item.firm().getId())))
+                .map(item -> {
+                    PlatformFirmMapper.Usage firmUsage = usageFor(usage, item.firm().getId());
+                    FirmPlanAssignment current = plans.get(item.firm().getId());
+                    return mapper.toModel(item.firm(), item.subscription(), item.access(), firmUsage,
+                            PlatformFirmMapper.currentPlan(current, current == null ? null : planNames.get(current.getPlanId()),
+                                    firmUsage));
+                })
                 .toList();
         return new PageImpl<>(rows, PageRequest.of(pageNumber, pageSize), matching.size());
+    }
+
+    /** The "Plano" column of one firm (after an action or the contact's edit). */
+    private PlatformFirmDTO.CurrentPlan currentPlanOf(UUID firmId, PlatformFirmMapper.Usage usage) {
+        FirmPlanAssignment current = planService.currentOf(List.of(firmId)).get(firmId);
+        if (current == null) {
+            return null;
+        }
+        return PlatformFirmMapper.currentPlan(current, planService.planNames(List.of(current.getPlanId())).get(current.getPlanId()),
+                usage);
     }
 
     private Map<UUID, FirmSubscription> subscriptionsOf(List<UUID> firmIds) {
@@ -193,7 +233,9 @@ public class PlatformFirmService {
     public PlatformFirmDTO apply(UUID firmId, String actionPath, FirmAccessActionDTO request) {
         FirmAccessActions.Action action = validation.checkAction(actionPath);
         AccountingFirm firm = requireFirm(firmId);
-        FirmAccessActionDTO body = request == null ? new FirmAccessActionDTO(null, null, null) : request;
+        FirmAccessActionDTO body = request == null ? new FirmAccessActionDTO(null, null, null, null) : request;
+        // VP-RN-02: only the release takes a plan; elsewhere it is ignored
+        PlanAssignmentRequestDTO plan = action == FirmAccessActions.Action.RELEASE ? body.plan() : null;
         // the CS Hub firm has no trial, block or limit: only the review applies (it is migrated like the others)
         validation.checkNotExempt(accessService.isExempt(firmId), action);
         // trava a linha: duas ações ao mesmo tempo no mesmo escritório não se atropelam
@@ -203,6 +245,10 @@ public class PlatformFirmService {
                 .orElseGet(() -> missingSubscription(firmId));
         FirmSubscriptionSnapshot before = subscription.snapshot();
         FirmAccess accessBefore = accessService.evaluate(firmId, subscription);
+        if (plan != null) {
+            // checked before the release is applied: SUSPENDED, CANCELED... answer 409 and nothing is written
+            planService.checkReleasable(accessBefore);
+        }
 
         FirmSubscriptionStatus previousStatus = null;
         BlockedReason previousReason = null;
@@ -222,6 +268,15 @@ public class PlatformFirmService {
         }
         subscriptionRepository.save(subscription);
         eventService.record(firmId, action.event(), before, subscription.snapshot(), blankToNull(body.reason()), actor);
+        // VP-RN-08: the plan follows the action, in the same transaction (a refusal of the plan undoes the release too)
+        if (plan != null) {
+            planService.assignLocked(firmId, subscription, plan, blankToNull(body.reason()), actor);
+        } else if (action == FirmAccessActions.Action.CONVERT_TO_TRIAL) {
+            planService.endOnAccessAction(firmId, subscription, PlanAssignmentEndReason.CONVERTED_TO_TRIAL,
+                    blankToNull(body.reason()), actor);
+        } else if (action == FirmAccessActions.Action.CANCEL) {
+            planService.endOnAccessAction(firmId, subscription, PlanAssignmentEndReason.CANCELED, blankToNull(body.reason()), actor);
+        }
         // QA-02: read-only → full access: the months the captures missed are recovered by the schedulers
         FirmAccess accessAfter = accessService.evaluate(firmId, subscription);
         if (accessBefore.readOnly() && !accessAfter.readOnly() && !accessBefore.pendingVerification()
@@ -232,7 +287,9 @@ public class PlatformFirmService {
         if (action == FirmAccessActions.Action.RELEASE) {
             contactRequests.closeOnRelease(firmId, truncate(actor), accessService.now());
         }
-        return mapper.toModel(firm, subscription, accessService.evaluate(firmId, subscription), usageFor(usageOf(List.of(firmId)), firmId));
+        PlatformFirmMapper.Usage usage = usageFor(usageOf(List.of(firmId)), firmId);
+        PlatformFirmDTO row = mapper.toModel(firm, subscription, accessAfter, usage, currentPlanOf(firmId, usage));
+        return plan == null ? row : row.withPlan(planService.view(firmId));
     }
 
     /**
@@ -272,8 +329,9 @@ public class PlatformFirmService {
                 contact(current.documentNumber(), current.billingEmail(), current.contactPhone()),
                 contact(cnpj, billingEmail, phone), null, actor);
         log.info("platform.firm.contact.updated firm={}", firmId);
+        PlatformFirmMapper.Usage usage = usageFor(usageOf(List.of(firmId)), firmId);
         return mapper.toModel(firmId, current.name(), cnpj, current.createdDate(), phone, billingEmail, subscription,
-                accessService.evaluate(firmId, subscription), usageFor(usageOf(List.of(firmId)), firmId));
+                accessService.evaluate(firmId, subscription), usage, currentPlanOf(firmId, usage));
     }
 
     /** The row of {@link AccountingFirmRepository#findContactForUpdate}: id, name, document_number, contact_phone, billing_email, created_date. */

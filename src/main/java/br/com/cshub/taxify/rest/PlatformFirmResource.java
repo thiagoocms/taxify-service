@@ -42,14 +42,16 @@ public class PlatformFirmResource {
      * @param status     situação efetiva (TRIAL, ACTIVE, BLOCKED, SUSPENDED, CANCELED, PENDING_VERIFICATION); outra = 400
      * @param unreviewed true = só os liberados na migração ainda não revisados
      * @param q          parte do nome ou do CNPJ do escritório
+     * @param plan       VP-RN-16: NONE (sem plano), ANY (com plano) ou o id de um plano
      */
     @GetMapping
     public ResponseEntity<Page<PlatformFirmDTO>> list(@RequestParam(required = false) String status,
                                                       @RequestParam(defaultValue = "false") boolean unreviewed,
                                                       @RequestParam(required = false) String q,
+                                                      @RequestParam(required = false) String plan,
                                                       @RequestParam(defaultValue = "0") int page,
                                                       @RequestParam(defaultValue = "50") int size) {
-        return ResponseEntity.ok(service.list(status, unreviewed, q, page, size));
+        return ResponseEntity.ok(service.list(status, unreviewed, q, plan, page, size));
     }
 
     /** extend-trial, convert-to-trial, release, suspend, reactivate, cancel ou mark-reviewed. */

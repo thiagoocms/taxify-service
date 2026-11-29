@@ -2,6 +2,7 @@ package br.com.cshub.taxify.mapper;
 
 import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
 import br.com.cshub.taxify.domain.firmaccess.FirmSubscription;
+import br.com.cshub.taxify.domain.platformplan.FirmPlanAssignment;
 import br.com.cshub.taxify.dto.firmaccess.FirmAdminContactDTO;
 import br.com.cshub.taxify.dto.firmaccess.PlatformFirmDTO;
 import br.com.cshub.taxify.service.firmaccess.FirmAccess;
@@ -26,14 +27,30 @@ public class PlatformFirmMapper {
         public static final Usage NONE = new Usage(0, 0, 0, List.of());
     }
 
-    public PlatformFirmDTO toModel(AccountingFirm firm, FirmSubscription subscription, FirmAccess access, Usage usage) {
+    /**
+     * The "Plano" column (VP-RN-16): the plan's current name, version and cycle, and whether the usage is strictly above
+     * one of its limits. Null without a current assignment ("Sem plano").
+     */
+    public static PlatformFirmDTO.CurrentPlan currentPlan(FirmPlanAssignment assignment, String currentPlanName, Usage usage) {
+        if (assignment == null) {
+            return null;
+        }
+        boolean over = (assignment.getMaxCompanies() != null && usage.companiesInUse() > assignment.getMaxCompanies())
+                || (assignment.getMaxUsers() != null && usage.usersInUse() > assignment.getMaxUsers());
+        return new PlatformFirmDTO.CurrentPlan(currentPlanName == null ? assignment.getPlanName() : currentPlanName,
+                assignment.getVersionNumber(), assignment.getCycle(), over);
+    }
+
+    public PlatformFirmDTO toModel(AccountingFirm firm, FirmSubscription subscription, FirmAccess access, Usage usage,
+                                   PlatformFirmDTO.CurrentPlan currentPlan) {
         return toModel(firm.getId(), firm.getName(), firm.getDocumentNumber(), firm.getCreatedDate(), firm.getContactPhone(),
-                firm.getBillingEmail(), subscription, access, usage);
+                firm.getBillingEmail(), subscription, access, usage, currentPlan);
     }
 
     /** Os dados do escritório vindos de uma leitura com trava (a edição do contato), não da entidade. */
     public PlatformFirmDTO toModel(UUID id, String name, String documentNumber, LocalDateTime createdDate, String contactPhone,
-                                   String billingEmail, FirmSubscription subscription, FirmAccess access, Usage usage) {
+                                   String billingEmail, FirmSubscription subscription, FirmAccess access, Usage usage,
+                                   PlatformFirmDTO.CurrentPlan currentPlan) {
         return new PlatformFirmDTO(id.toString(), name, documentNumber, createdDate,
                 access.status().name(), access.exempt(), access.readOnly(),
                 access.reason() == null ? null : access.reason().name(), access.trialEndsOn(), access.accessUntil(),
@@ -42,6 +59,6 @@ public class PlatformFirmMapper {
                 subscription == null ? null : subscription.getReviewedAt(),
                 subscription == null ? null : subscription.getReviewedBy(),
                 usage.companiesInUse(), usage.companiesInactive(), usage.usersInUse(), contactPhone, billingEmail,
-                usage.admins());
+                usage.admins(), currentPlan, null);
     }
 }

@@ -100,6 +100,8 @@ class PermissionAuthorizationManagerTest {
             "PlatformPlanResource#create", "PlatformPlanResource#update", "PlatformPlanResource#replaceFirms",
             "PlatformPlanResource#delete", "PlatformPlanResource#createVersion", "PlatformPlanResource#updateVersion",
             "PlatformPlanResource#publishVersion", "PlatformContactRequestResource#handle",
+            // @AllowedWhenBlocked - /platform/** (F1-RN-09): the firm's plan (spec 2026-11-29-vinculo-escritorio-plano)
+            "PlatformFirmPlanResource#quote", "PlatformFirmPlanResource#assign", "PlatformFirmPlanResource#end",
             // @AllowedWhenBlocked - /billing-taxify/** is always allowed (F1-RN-09, CC-RN-04)
             "TaxifyBillingResource#contactRequest",
             // @AllowedWhenBlocked - /platform/** (F1-RN-09): marks read failures to be tried again, writes no fiscal data (N2-RN-32)
@@ -224,6 +226,11 @@ class PermissionAuthorizationManagerTest {
         }
         for (String endpoint : java.util.List.of("list", "handle")) {
             assertThat(rule(br.com.cshub.taxify.rest.PlatformContactRequestResource.class, endpoint))
+                    .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
+        }
+        // the firm's plan (spec 2026-11-29-vinculo-escritorio-plano, CA-VP-17): the platform admin's only
+        for (String endpoint : java.util.List.of("current", "history", "quote", "assign", "end")) {
+            assertThat(rule(br.com.cshub.taxify.rest.PlatformFirmPlanResource.class, endpoint))
                     .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
         }
         // IBS/CBS calculator (spec 2026-11-28, CA-RN-12, P-CA-07): INVOICES_VIEW or TAX_ASSESSMENT_VIEW
