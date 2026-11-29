@@ -11,6 +11,7 @@ public class V91_8__CaptureReadFailures extends TableMigration {
 
     public V91_8__CaptureReadFailures() {
         super("capture_read_failures");
+        lockWaitSeconds(5);
 
         column("id", "varchar(36) not null");
         column("stream_id", "varchar(36) not null");

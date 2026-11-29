@@ -282,6 +282,70 @@ class NsuReadFailureIntegrationTest {
     }
 
     @Test
+    void aLotWithTwoBrokenDocumentsIsAskedForOnceAndItsRowsCloseTogether() {
+        cursorAt(0);
+        fiftyWithOneBroken("procEventoNFSe", 2);
+        sieg.documents.put(3L, eventWithoutKey("procEventoNFSe"));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(failures()).hasSize(2); // two rows of the same lot, no NSU known
+        sieg.singleCalls.set(0);
+
+        assertThat(failureService.reprocess(new NsuDTOs.ReadFailureReprocessRequest(firmId, null)).queued()).isEqualTo(2);
+        clock.set(NOW.plusMinutes(5));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+
+        assertThat(sieg.singleCalls.get()).isEqualTo(4); // the lot once, not once per row
+        List<Map<String, Object>> rows = failures();
+        assertThat(rows).hasSize(4); // the two lot rows (closed) and one row per NSU still broken, not N x N
+        assertThat(rows).filteredOn(row -> "RESOLVED".equals(row.get("status"))).hasSize(2);
+        assertThat(rows).filteredOn(row -> "STILL_FAILING".equals(row.get("status"))).extracting(row -> row.get("nsu"))
+                .containsExactlyInAnyOrder(2L, 3L);
+
+        // a second request finds only the two NSU rows: one call each
+        sieg.singleCalls.set(0);
+        assertThat(failureService.reprocess(new NsuDTOs.ReadFailureReprocessRequest(firmId, null)).queued()).isEqualTo(2);
+        clock.set(NOW.plusMinutes(10));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(sieg.singleCalls.get()).isEqualTo(2);
+        assertThat(failures()).hasSize(4);
+    }
+
+    @Test
+    void aDocumentTheIngestionRefusesAgainStaysFailingWithItsNsuAndIsNeverCountedResolved() {
+        cursorAt(0);
+        for (long nsu = 1; nsu <= 4; nsu++) {
+            sieg.documents.put(nsu, NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", (int) nsu));
+        }
+        // an NFC-e whose access key has the wrong length: it matches the company, the ingestion refuses it
+        String nfce = new String(NsuXmls.nfe("65", E1, null, "2026-11-10T10:00:00-03:00", 2, "5102", "50.00"), StandardCharsets.UTF_8)
+                .replaceAll("Id=\"NFe\\d{44}\"", "Id=\"NFe1234\"");
+        sieg.documents.put(2L, nfce.getBytes(StandardCharsets.UTF_8));
+        sieg.last = 4;
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(failures()).hasSize(1);
+        assertThat(failures().getFirst()).containsEntry("reason", "INGESTION_REJECTED").containsEntry("ingestion_reason", "OTHER");
+        assertThat(failures().getFirst().get("nsu")).isNull();
+
+        failureService.reprocess(new NsuDTOs.ReadFailureReprocessRequest(firmId, null));
+        clock.set(NOW.plusMinutes(5));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        Map<String, Object> still = failures().stream().filter(row -> "STILL_FAILING".equals(row.get("status"))).findFirst().orElseThrow();
+        assertThat(still).containsEntry("nsu", 2L).containsEntry("reason", "INGESTION_REJECTED");
+        assertThat(((Number) stats().get("read_failures_resolved")).intValue()).isZero();
+
+        // the NSU row again: refused again - it stays STILL_FAILING (no new row, not resolved)
+        failureService.reprocess(new NsuDTOs.ReadFailureReprocessRequest(firmId, List.of(still.get("id").toString())));
+        clock.set(NOW.plusMinutes(10));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(failures()).hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT status FROM capture_read_failures WHERE id = ?", String.class, still.get("id")))
+                .isEqualTo("STILL_FAILING");
+        assertThat(jdbc.queryForObject("SELECT attempts FROM capture_read_failures WHERE id = ?", Integer.class, still.get("id")))
+                .isEqualTo(2);
+        assertThat(((Number) stats().get("read_failures_resolved")).intValue()).isZero();
+    }
+
+    @Test
     void aRootOfTheUnsupportedListCountsAsUnsupportedAndAnOldRowOfItIsIgnoredWithoutACall() {
         cursorAt(0);
         fiftyWithOneBroken("rootIgnored", 3);

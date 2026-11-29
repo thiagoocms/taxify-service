@@ -9,6 +9,7 @@ public class V91_10__CaptureStreamAlerts extends TableMigration {
 
     public V91_10__CaptureStreamAlerts() {
         super("capture_stream_alerts");
+        lockWaitSeconds(5);
 
         column("id", "varchar(36) not null");
         column("stream_id", "varchar(36) not null");

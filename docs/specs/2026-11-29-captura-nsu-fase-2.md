@@ -487,6 +487,14 @@ começar junto com o backend) → QA. B-N2-10 só depois da medição.
 | P-N2-12 | O SIEG tem teto por integrador (JWT) somando os escritórios? | Perguntar ao suporte do SIEG; enquanto isso, monitorar `RATE_LIMITED` | Se houver, entra um limitador global por integrador |
 | P-N2-13 | Tolerância de C1 e C2 | Zero, com `OVERRIDE` por motivo da lista | Uma tolerância percentual (ex.: 0,1% das entregues), com o risco de deixar passar nota perdida |
 
+## Pendências da onda 2 (ficam para a onda 3)
+
+- `CREDENTIAL_CHANGED` (N2-RN-37): a saúde mostra o motivo enquanto o `warning_code` estiver ativo, **sem a janela de 24 h**,
+  porque o fluxo ainda não guarda a hora do aviso; a janela chega com a troca de chave (N2-RN-17, B-N2-07).
+- `FIRST_LOAD_WAITING` (N2-RN-25): existe no enum e na ordenação, mas a onda 2 não o produz; quem o gera é a ordem do tick e
+  a primeira carga por instância (B-N2-08).
+- `INGESTION_REJECTED` grava o motivo `OTHER`: a ingestão ainda não expõe o motivo por documento nas capturas.
+
 ## Decisões do Tony (2026-11-29)
 - **P-N2-01:** o paralelo termina só com aprovação; a data vira meta (recomendação aceita). B-N2-01 liberada.
 - **P-N2-02:** o console da plataforma mostra a saúde do NSU por escritório, sem dado de empresa (recomendação aceita).

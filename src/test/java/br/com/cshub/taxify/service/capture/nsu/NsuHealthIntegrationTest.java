@@ -88,9 +88,13 @@ class NsuHealthIntegrationTest {
     /** The e-mails of the test: kept, never sent. */
     static class RecordingMailSender implements MailSender {
         final List<MailMessage> sent = new CopyOnWriteArrayList<>();
+        volatile boolean failing;
 
         @Override
         public void send(MailMessage message) {
+            if (failing) {
+                throw new br.com.cshub.taxify.integration.mail.MailSendException("SES indisponivel");
+            }
             sent.add(message);
         }
 
@@ -330,6 +334,24 @@ class NsuHealthIntegrationTest {
         assertThat(mail.sent).hasSize(2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM capture_stream_alerts a JOIN capture_stream s ON s.id = a.stream_id"
                 + " WHERE s.scope_id = ?", Integer.class, firmId.toString())).isEqualTo(2);
+    }
+
+    @Test
+    void aMailProviderFailureNeverBreaksTheCycleAndIsNotRetriedTheSameDay() {
+        jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firmId.toString());
+        mail.failing = true;
+        try {
+            tickAt(0); // CRITICAL: the warning fails to send, the cycle still ends normally
+            assertThat(health().stream().failureCode()).isEqualTo("CREDENTIAL_MISSING");
+            assertThat(mail.sent).isEmpty();
+            mail.failing = false;
+            assertThat(alertService.onCycleEnd(firmId)).isZero(); // reserved already: no resend the same day
+            assertThat(mail.sent).isEmpty();
+            mail.failing = true;
+            assertThat(alertService.sendDigest()).isZero(); // the digest fails quietly too
+        } finally {
+            mail.failing = false;
+        }
     }
 
     @Test
