@@ -305,6 +305,11 @@ taxify:
     exit-required-days: ${TAXIFY_SIEG_NSU_EXIT_REQUIRED_DAYS:30}
     # Ciclos seguidos com lote esperando lock de linha, sem o cursor andar, até virar falha (STORE_FAILED).
     lock-wait-cycles-to-fail: ${TAXIFY_SIEG_NSU_LOCK_WAIT_CYCLES_TO_FAIL:3}
+    # Erros de leitura (N2-RN-32, 34): o ciclo tenta de novo as falhas pedidas pela plataforma ou de leitor mais antigo, até N lotes por tick.
+    read-failure-auto-reprocess: ${TAXIFY_SIEG_NSU_READ_FAILURE_AUTO_REPROCESS:true}
+    read-failure-reprocess-per-tick: ${TAXIFY_SIEG_NSU_READ_FAILURE_REPROCESS_PER_TICK:5}
+    # Raízes de XML (separadas por vírgula) contadas como unsupported_other em vez de erro de leitura, além das do código.
+    unsupported-roots: ${TAXIFY_SIEG_NSU_UNSUPPORTED_ROOTS:}
     # Critério de saída do paralelo (uma rodada por dia, reservada entre instâncias; só lê o Taxify, não chama o SIEG).
     parallel-check:
       enabled: ${TAXIFY_SIEG_NSU_PARALLEL_CHECK_ENABLED:true}

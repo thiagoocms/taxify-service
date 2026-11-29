@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.integration.fiscalxml;
 
 import br.com.cshub.taxify.enumerated.FiscalXmlKind;
+import br.com.cshub.taxify.enumerated.ReadFailureReason;
 import br.com.cshub.taxify.integration.nfse.NfseXml;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;
@@ -37,36 +38,55 @@ public class FiscalXmlEnvelopeReader {
     private static final String NFCE_MODEL = "65";
     private static final String CTE_MODEL = "57";
 
+    /**
+     * N2-RN-29: the version of the reader, raised with every fix of it. A read failure recorded with an older version is
+     * tried again by the automatic reprocess (N2-RN-32).
+     */
+    public static final int VERSION = 1;
+
     public FiscalXmlEnvelope read(byte[] xml) {
         if (xml == null || xml.length == 0) {
-            return FiscalXmlEnvelope.UNREADABLE;
+            return FiscalXmlEnvelope.unreadable(ReadFailureReason.EMPTY_FILE, null);
         }
         try {
             if (NfseXml.looksLikeNfse(xml)) {
                 return nfse(xml);
             }
-            Document document = FiscalXmlDomParser.parse(xml);
-            Element root = document.getDocumentElement();
-            String rootName = root == null ? "" : localName(root);
-            if (rootName.startsWith("procEvento") || "evento".equals(rootName)) {
-                return event(root);
-            }
-            if ("CFe".equals(rootName) || first(document, "infCFe") != null) {
-                return FiscalXmlEnvelope.of(FiscalXmlKind.CFE);
-            }
-            // the CT-e first: its infDoc lists the carried NF-e as infNFe/chave
-            Element infCte = first(document, "infCte");
-            if (infCte != null) {
-                return transport(document, infCte);
-            }
-            Element infNFe = first(document, "infNFe");
-            if (infNFe != null) {
-                return goodsInvoice(document, infNFe);
-            }
-            return FiscalXmlEnvelope.UNREADABLE;
         } catch (Exception e) {
-            return FiscalXmlEnvelope.UNREADABLE;
+            return FiscalXmlEnvelope.unreadable(ReadFailureReason.NFSE_UNPARSED, null);
         }
+        Document document;
+        try {
+            document = FiscalXmlDomParser.parse(xml);
+        } catch (Exception e) {
+            return FiscalXmlEnvelope.unreadable(ReadFailureReason.NOT_XML, null);
+        }
+        Element root = document.getDocumentElement();
+        String rootName = root == null ? "" : localName(root);
+        try {
+            return classify(document, root, rootName).withRoot(rootName);
+        } catch (Exception e) {
+            return FiscalXmlEnvelope.unreadable(ReadFailureReason.UNKNOWN_ROOT, rootName);
+        }
+    }
+
+    private FiscalXmlEnvelope classify(Document document, Element root, String rootName) {
+        if (rootName.startsWith("procEvento") || "evento".equals(rootName)) {
+            return event(root, rootName);
+        }
+        if ("CFe".equals(rootName) || first(document, "infCFe") != null) {
+            return FiscalXmlEnvelope.of(FiscalXmlKind.CFE);
+        }
+        // the CT-e first: its infDoc lists the carried NF-e as infNFe/chave
+        Element infCte = first(document, "infCte");
+        if (infCte != null) {
+            return transport(document, infCte);
+        }
+        Element infNFe = first(document, "infNFe");
+        if (infNFe != null) {
+            return goodsInvoice(document, infNFe);
+        }
+        return FiscalXmlEnvelope.unreadable(ReadFailureReason.UNKNOWN_ROOT, rootName);
     }
 
     private FiscalXmlEnvelope goodsInvoice(Document document, Element infNFe) {
@@ -96,18 +116,18 @@ public class FiscalXmlEnvelopeReader {
         return new FiscalXmlEnvelope(FiscalXmlKind.CTE, accessKey(infCte.getAttribute("Id")), participants, reference);
     }
 
-    private FiscalXmlEnvelope event(Element root) {
+    private FiscalXmlEnvelope event(Element root, String rootName) {
         Element evento = first(root, "evento");
         Element infEvento = first(evento != null ? evento : root, "infEvento");
         if (infEvento == null) {
-            return FiscalXmlEnvelope.UNREADABLE;
+            return FiscalXmlEnvelope.unreadable(ReadFailureReason.EVENT_WITHOUT_KEY, rootName);
         }
         String key = trimmed(text(infEvento, "chNFe"));
         if (key == null) {
             key = trimmed(text(infEvento, "chCTe"));
         }
         if (key == null) {
-            return FiscalXmlEnvelope.UNREADABLE;
+            return FiscalXmlEnvelope.unreadable(ReadFailureReason.EVENT_WITHOUT_KEY, rootName);
         }
         Set<String> participants = new HashSet<>();
         addDigits(participants, directText(infEvento, "CNPJ"));
@@ -118,7 +138,7 @@ public class FiscalXmlEnvelopeReader {
     private FiscalXmlEnvelope nfse(byte[] xml) {
         Optional<NfseXml> parsed = NfseXml.parse(xml);
         if (parsed.isEmpty()) {
-            return FiscalXmlEnvelope.UNREADABLE;
+            return FiscalXmlEnvelope.unreadable(ReadFailureReason.NFSE_UNPARSED, null);
         }
         NfseXml nfse = parsed.get();
         Set<String> participants = new HashSet<>();

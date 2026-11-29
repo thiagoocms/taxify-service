@@ -63,7 +63,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
-import java.io.ByteArrayOutputStream;
+import java.io.ByteArrayOutputStream;
 import br.com.cshub.taxify.support.IntegrationTest;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
@@ -557,6 +557,7 @@ class NsuQaHttpTest {
     private void removeFirm(String firm) {
         for (String stream : jdbc.queryForList("SELECT id FROM capture_stream WHERE scope_id = ?", String.class, firm)) {
             jdbc.update("DELETE FROM capture_stream_daily_stats WHERE stream_id = ?", stream);
+            jdbc.update("DELETE FROM capture_read_failures WHERE stream_id = ?", stream);
         }
         jdbc.update("DELETE FROM capture_stream WHERE scope_id = ?", firm);
         jdbc.update("DELETE FROM provider_rate_slots WHERE scope_key = ?", firm);

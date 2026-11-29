@@ -42,7 +42,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
+import java.util.stream.Stream;
 import br.com.cshub.taxify.support.IntegrationTest;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
@@ -196,6 +196,7 @@ class NsuQaLeakTest {
         String firm = firmId.toString();
         for (String stream : jdbc.queryForList("SELECT id FROM capture_stream WHERE scope_id = ?", String.class, firm)) {
             jdbc.update("DELETE FROM capture_stream_daily_stats WHERE stream_id = ?", stream);
+            jdbc.update("DELETE FROM capture_read_failures WHERE stream_id = ?", stream);
         }
         jdbc.update("DELETE FROM capture_stream WHERE scope_id = ?", firm);
         jdbc.update("DELETE FROM provider_rate_slots WHERE scope_key = ?", firm);

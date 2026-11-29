@@ -85,6 +85,27 @@ public final class NsuDTOs {
     public record ParallelCheckQueued(boolean queued) {
     }
 
+    /**
+     * One document of the NSU that was not read (N2-RN-29 to 33, spec 6.3): the firm's name (no company), the lot and
+     * the NSU when known, the reason of the closed list and the root element (a schema name). Never any content.
+     */
+    public record ReadFailureView(String id, UUID firmId, String firmName, long lotFrom, long lotTo, Long nsu, String reason,
+                                  String rootElement, String status, int attempts, OffsetDateTime detectedAt,
+                                  OffsetDateTime lastAttemptAt, int readerVersion) {
+    }
+
+    /** {@code GET .../read-failures/summary}: how many failures of a reason, root element and status. */
+    public record ReadFailureSummaryRow(String reason, String rootElement, String status, long count) {
+    }
+
+    /** {@code POST .../read-failures/reprocess}: {@code ids} null = every open failure of the firm. */
+    public record ReadFailureReprocessRequest(UUID firmId, List<String> ids) {
+    }
+
+    /** The failures marked to be tried again by the next cycle of the firm's stream. */
+    public record ReadFailureReprocessQueued(int queued) {
+    }
+
     /** The exit of the parallel (N2-RN-02): {@code approvedAt} in UTC, {@code kind} and {@code reason} of closed lists. */
     public record ParallelExit(OffsetDateTime approvedAt, String approvedBy, String kind, String reason) {
     }

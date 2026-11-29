@@ -1,6 +1,8 @@
 package br.com.cshub.taxify.integration.fiscalxml;
 
+import br.com.cshub.taxify.domain.capture.nsu.ReadFailure;
 import br.com.cshub.taxify.enumerated.FiscalXmlKind;
+import br.com.cshub.taxify.enumerated.ReadFailureReason;
 
 import java.time.Instant;
 import java.util.Set;
@@ -14,17 +16,35 @@ import java.util.Set;
  * @param participants the digits of each participant document (NF-e/NFC-e: emit and dest, never autXML; CT-e: emit,
  *                     rem, exped, receb, dest and toma4; NFS-e: provider and taker; event: the author)
  * @param reference    issue instant (or the authorization one when the document has no issue date); null = none
+ * @param failure      N2-RN-29: why an {@code UNREADABLE} envelope was not read (null on a read one)
+ * @param rootElement  N2-RN-30: the local name of the root element when it is a plain schema name, else null
  */
-public record FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String> participants, Instant reference) {
+public record FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String> participants, Instant reference,
+                                ReadFailureReason failure, String rootElement) {
 
-    public static final FiscalXmlEnvelope UNREADABLE = new FiscalXmlEnvelope(FiscalXmlKind.UNREADABLE, null, Set.of(), null);
+    public static final FiscalXmlEnvelope UNREADABLE = unreadable(ReadFailureReason.NOT_XML, null);
 
     public FiscalXmlEnvelope {
         participants = participants == null ? Set.of() : Set.copyOf(participants);
+        rootElement = ReadFailure.sanitizeRoot(rootElement);
+    }
+
+    public FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String> participants, Instant reference) {
+        this(kind, accessKey, participants, reference, null, null);
     }
 
     public static FiscalXmlEnvelope of(FiscalXmlKind kind) {
         return new FiscalXmlEnvelope(kind, null, Set.of(), null);
+    }
+
+    /** A file that was not read, with the reason and, when known, the root element (N2-RN-29). */
+    public static FiscalXmlEnvelope unreadable(ReadFailureReason reason, String rootElement) {
+        return new FiscalXmlEnvelope(FiscalXmlKind.UNREADABLE, null, Set.of(), null, reason, rootElement);
+    }
+
+    /** The same envelope with the root element it came from. */
+    public FiscalXmlEnvelope withRoot(String root) {
+        return new FiscalXmlEnvelope(kind, accessKey, participants, reference, failure, root);
     }
 
     /**

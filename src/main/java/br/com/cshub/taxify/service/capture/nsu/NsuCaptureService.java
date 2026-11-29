@@ -10,6 +10,9 @@ import br.com.cshub.taxify.domain.capture.nsu.NsuCounters;
 import br.com.cshub.taxify.domain.capture.nsu.NsuRange;
 import br.com.cshub.taxify.domain.capture.nsu.NsuReach;
 import br.com.cshub.taxify.domain.capture.nsu.NsuStartSearch;
+import br.com.cshub.taxify.domain.capture.nsu.ReadFailure;
+import br.com.cshub.taxify.enumerated.ReadFailureReason;
+import br.com.cshub.taxify.enumerated.ReadFailureStatus;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.enumerated.CaptureLane;
@@ -20,6 +23,7 @@ import br.com.cshub.taxify.enumerated.PlanServiceEnum;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelope;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelopeReader;
+import br.com.cshub.taxify.repository.CaptureReadFailureRepository;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.repository.CaptureStreamRepository.Stream;
 import br.com.cshub.taxify.repository.CaptureStreamStatsRepository;
@@ -95,6 +99,8 @@ public class NsuCaptureService {
     private final NsuLotWriter lotWriter;
     private final PeriodRequestService periodRequests;
     private final NsuModeService modeService;
+    private final CaptureReadFailureRepository failureRepository;
+    private final UnsupportedRootTypes unsupportedRoots;
     private final SiegNsuProperties properties;
     private final Clock clock;
     /** The instance part of each cycle's lease owner (diagnosis only); the owner itself is new on every cycle. */
@@ -105,9 +111,12 @@ public class NsuCaptureService {
                              CompanyRepository companyRepository, FiscalDocumentRepository documentRepository,
                              FirmIntegrationService firmIntegrationService, CaptureEntitlement entitlement,
                              ProviderRateLimiter rateLimiter, NsuLotWriter lotWriter, PeriodRequestService periodRequests,
-                             NsuModeService modeService, SiegNsuProperties properties, Clock clock,
+                             NsuModeService modeService, CaptureReadFailureRepository failureRepository,
+                             UnsupportedRootTypes unsupportedRoots, SiegNsuProperties properties, Clock clock,
                              RoutineRunReservation reservation) {
         this.modeService = modeService;
+        this.failureRepository = failureRepository;
+        this.unsupportedRoots = unsupportedRoots;
         this.provider = provider;
         this.envelopeReader = envelopeReader;
         this.streamRepository = streamRepository;
@@ -304,6 +313,9 @@ public class NsuCaptureService {
             if (!upToDate && cursor != null && cursor >= range.last()) {
                 upToDate = true;
             }
+            if (trigger == Trigger.SCHEDULED) {
+                reprocessReadFailures();
+            }
             flushPending();
             if (!warned && hadWarning) {
                 streamRepository.clearWarning(streamId, owner);
@@ -444,11 +456,14 @@ public class NsuCaptureService {
             batchCounters.requests++;
             List<byte[]> xmls = timed(() -> withBackoff(() -> provider.batch(credential, numbers)), true);
             Set<Long> delivered = new HashSet<>();
+            // N2-RN-30: the NSU of each XML, known only when it came from a single call (the ZIP does not say)
+            List<Long> xmlNsus = null;
             if (xmls.size() >= numbers.size()) {
                 delivered.addAll(numbers);
             } else {
                 // NSU-RN-07a: the ZIP does not say which NSU each file is - ask them one by one
                 xmls = new ArrayList<>();
+                xmlNsus = new ArrayList<>();
                 for (long nsu : numbers) {
                     if (!rateLimiter.acquire(provider.providerKey(), CaptureLane.NSU_SINGLE, firmId.toString(),
                             properties.getSinglePerMinute(), deadline)) {
@@ -460,13 +475,17 @@ public class NsuCaptureService {
                     if (one.isPresent()) {
                         delivered.add(nsu);
                         xmls.add(one.get());
+                        xmlNsus.add(nsu);
                     }
                 }
             }
             batchCounters.fetched += xmls.size();
             List<byte[]> fetchedXmls = xmls;
+            List<Long> fetchedNsus = xmlNsus;
             NsuCounters routingCounters = batchCounters;
-            List<NsuLotWriter.Routed> routed = timed(() -> route(fetchedXmls, routingCounters), false);
+            List<ReadFailure> lotFailures = new ArrayList<>();
+            List<NsuLotWriter.Routed> routed = timed(() -> route(fetchedXmls, fetchedNsus, routingCounters, lotFailures), false);
+            NsuLotWriter.Lot lot = new NsuLotWriter.Lot(from, to, lotFailures);
             NsuAdvance advance = NsuAdvance.after(from, to, delivered, missingCursor, missingAttempts, properties.getMaxRetries());
             batchCounters.skippedNsu += advance.skipped().size();
             CaptureStreamCode warning = advance.skipped().isEmpty() ? null : CaptureStreamCode.NSU_SKIPPED;
@@ -474,7 +493,7 @@ public class NsuCaptureService {
             long storeBegin = System.nanoTime();
             try {
                 // a copy: the counters of a batch that rolls back are not the ones of its retry
-                batchCounters = lotWriter.store(streamId, owner, cursor, advance, routed, DocumentSourceKey.SIEG, warning,
+                batchCounters = lotWriter.store(streamId, owner, cursor, advance, routed, lot, DocumentSourceKey.SIEG, warning,
                         batchCounters.copy(), LocalDate.now(clock), clock.instant(), LocalDateTime.now(clock));
             } catch (NsuLotWriter.CursorConflict e) {
                 pending.requests += batchCounters.requests;
@@ -496,7 +515,7 @@ public class NsuCaptureService {
                             SqlErrors.describe(e), millis(System.nanoTime() - storeBegin));
                     return false;
                 }
-                if (!isolate(from, advance, routed, batchCounters, e)) {
+                if (!isolate(from, advance, routed, lot, batchCounters, e)) {
                     return false;
                 }
             } finally {
@@ -526,8 +545,8 @@ public class NsuCaptureService {
          *
          * @return true when the batch was stored this way and the cursor moved
          */
-        private boolean isolate(long from, NsuAdvance advance, List<NsuLotWriter.Routed> routed, NsuCounters batchCounters,
-                                RuntimeException failure) {
+        private boolean isolate(long from, NsuAdvance advance, List<NsuLotWriter.Routed> routed, NsuLotWriter.Lot lot,
+                                NsuCounters batchCounters, RuntimeException failure) {
             pending.requests += batchCounters.requests;
             int attempts = streamRepository.recordBatchFailure(streamId, from, CaptureStreamCode.STORE_FAILED, clock.instant());
             log.warn("capture.nsu.batch.failed streamId={} from={} attempts={} error={}", streamId, from, attempts,
@@ -538,6 +557,7 @@ public class NsuCaptureService {
             NsuCounters isolated = batchCounters.copy();
             isolated.requests = 0;
             int failed = 0;
+            List<ReadFailure> lotFailures = new ArrayList<>(lot.failures());
             for (NsuLotWriter.Routed item : routed) {
                 try {
                     lotWriter.storeOne(item, DocumentSourceKey.SIEG, isolated);
@@ -550,6 +570,7 @@ public class NsuCaptureService {
                         return false;
                     }
                     failed++;
+                    lotFailures.add(ReadFailure.of(ReadFailureReason.STORE_SKIPPED, null));
                     log.warn("capture.nsu.document.skipped streamId={} error={}", streamId, SqlErrors.describe(e));
                 }
             }
@@ -561,7 +582,8 @@ public class NsuCaptureService {
             CaptureStreamCode warning = failed > 0 || !advance.skipped().isEmpty() ? CaptureStreamCode.NSU_SKIPPED : null;
             warned |= warning != null;
             try {
-                lotWriter.advanceOnly(streamId, owner, cursor, advance, warning, isolated, LocalDate.now(clock), clock.instant(),
+                lotWriter.advanceOnly(streamId, owner, cursor, advance, warning, isolated,
+                        new NsuLotWriter.Lot(lot.from(), lot.to(), lotFailures), LocalDate.now(clock), clock.instant(),
                         LocalDateTime.now(clock));
             } catch (NsuLotWriter.CursorConflict e) {
                 log.info("capture.nsu.cursor.conflict streamId={}", streamId);
@@ -577,6 +599,95 @@ public class NsuCaptureService {
             return true;
         }
 
+        /**
+         * N2-RN-32: after the normal batches, the read failures asked for by the platform (or recorded by an older reader),
+         * up to {@code TAXIFY_SIEG_NSU_READ_FAILURE_REPROCESS_PER_TICK} lots, with the stream still held by this cycle.
+         * A lot already outside the provider's window is closed without a call. The cursor never moves. Never fails the
+         * cycle.
+         */
+        private void reprocessReadFailures() {
+            int perTick = properties.getReadFailureReprocessPerTick();
+            if (perTick <= 0 || range == null) {
+                return;
+            }
+            long began = System.nanoTime();
+            int tried = 0;
+            int resolved = 0;
+            int stillFailing = 0;
+            int ignored = 0;
+            int expired = 0;
+            try {
+                expired = failureRepository.expireBefore(streamId, range.first(), clock.instant());
+                for (CaptureReadFailureRepository.Row row : failureRepository.findDue(streamId, FiscalXmlEnvelopeReader.VERSION,
+                        properties.isReadFailureAutoReprocess(), perTick)) {
+                    if (!clock.instant().isBefore(deadline) || !renewLease()) {
+                        break;
+                    }
+                    ReadFailureStatus status = reprocessOne(row);
+                    if (status == null) {
+                        break; // no slot left in the lane: the rest next tick
+                    }
+                    tried++;
+                    switch (status) {
+                        case RESOLVED -> resolved++;
+                        case STILL_FAILING -> stillFailing++;
+                        case IGNORED_TYPE -> ignored++;
+                        default -> expired++;
+                    }
+                }
+            } catch (RuntimeException e) {
+                log.warn("capture.nsu.read.reprocess.failed streamId={} error={}", streamId, SqlErrors.describe(e));
+            }
+            if (tried > 0 || expired > 0) {
+                log.info("capture.nsu.read.reprocess streamId={} lots={} resolved={} stillFailing={} ignored={} expired={} ms={}",
+                        streamId, tried, resolved, stillFailing, ignored, expired, millis(System.nanoTime() - began));
+            }
+        }
+
+        /** @return the state the failure got, or null when the lane had no slot (nothing changed) */
+        private ReadFailureStatus reprocessOne(CaptureReadFailureRepository.Row row) {
+            if (ReadFailureReason.UNKNOWN_ROOT.name().equals(row.reason()) && unsupportedRoots.contains(row.rootElement())) {
+                failureRepository.finishAttempt(row.id(), ReadFailureStatus.IGNORED_TYPE, FiscalXmlEnvelopeReader.VERSION,
+                        clock.instant());
+                return ReadFailureStatus.IGNORED_TYPE;
+            }
+            List<Long> numbers = new ArrayList<>();
+            if (row.nsu() != null) {
+                numbers.add(row.nsu());
+            } else {
+                for (long nsu = row.lotFrom(); nsu <= row.lotTo(); nsu++) {
+                    numbers.add(nsu);
+                }
+            }
+            NsuCounters counters = new NsuCounters();
+            List<byte[]> xmls = new ArrayList<>();
+            List<Long> xmlNsus = new ArrayList<>();
+            for (long nsu : numbers) {
+                if (!rateLimiter.acquire(provider.providerKey(), CaptureLane.NSU_SINGLE, firmId.toString(),
+                        properties.getSinglePerMinute(), deadline)) {
+                    pending.requests += counters.requests;
+                    return null;
+                }
+                counters.requests++;
+                Optional<byte[]> one = timed(() -> withBackoff(() -> provider.single(credential, nsu)), true);
+                if (one.isPresent()) {
+                    xmls.add(one.get());
+                    xmlNsus.add(nsu);
+                }
+            }
+            counters.fetched += xmls.size();
+            List<ReadFailure> failing = new ArrayList<>();
+            List<NsuLotWriter.Routed> routed = timed(() -> route(xmls, xmlNsus, counters, failing), false);
+            counters.parseErrors = 0; // the same documents were counted when they were first read
+            // a lot row closes (each NSU that still fails gets a row of its own); an NSU row stays while it still fails
+            boolean lotRow = row.nsu() == null;
+            ReadFailureStatus status = failing.isEmpty() || lotRow ? ReadFailureStatus.RESOLVED : ReadFailureStatus.STILL_FAILING;
+            lotWriter.storeReprocessed(streamId, row, routed, lotRow ? failing : List.of(), status, counters, DocumentSourceKey.SIEG,
+                    LocalDate.now(clock), clock.instant(), LocalDateTime.now(clock));
+            total.add(counters);
+            return failing.isEmpty() ? ReadFailureStatus.RESOLVED : ReadFailureStatus.STILL_FAILING;
+        }
+
         /** The lease for one more batch; false = lost (another instance took the stream). */
         private boolean renewLease() {
             Instant now = clock.instant();
@@ -587,7 +698,12 @@ public class NsuCaptureService {
             return false;
         }
 
-        private List<NsuLotWriter.Routed> route(List<byte[]> xmls, NsuCounters batchCounters) {
+        /**
+         * @param nsus     the NSU of each XML (same order) when known, else null
+         * @param failures receives the documents that were not read (N2-RN-29, 30), with the reason and root element only
+         */
+        private List<NsuLotWriter.Routed> route(List<byte[]> xmls, List<Long> nsus, NsuCounters batchCounters,
+                                                List<ReadFailure> failures) {
             List<FiscalXmlEnvelope> envelopes = new ArrayList<>(xmls.size());
             Set<String> keys = new HashSet<>();
             for (byte[] xml : xmls) {
@@ -610,8 +726,15 @@ public class NsuCaptureService {
                     case CFE -> batchCounters.unsupportedCfe++;
                     case UNSUPPORTED -> batchCounters.unsupportedOther++;
                     case UNREADABLE -> {
-                        batchCounters.parseErrors++;
-                        log.info("capture.nsu.parse.error streamId={} error=UnreadableFiscalXml", streamId);
+                        ReadFailure failure = decision.failure();
+                        if (failure.reason() == ReadFailureReason.UNKNOWN_ROOT && unsupportedRoots.contains(failure.rootElement())) {
+                            batchCounters.unsupportedOther++; // N2-RN-34: a known unsupported type, not a read failure
+                        } else {
+                            batchCounters.parseErrors++;
+                            failures.add(nsus == null ? failure : failure.withNsu(nsus.get(i)));
+                            log.info("capture.nsu.parse.error streamId={} reason={} rootElement={}", streamId, failure.reason(),
+                                    failure.rootElement());
+                        }
                     }
                 }
             }

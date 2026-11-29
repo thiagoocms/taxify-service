@@ -2,6 +2,7 @@ package br.com.cshub.taxify.service.capture.nsu;
 
 import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.config.SiegNsuProperties;
+import br.com.cshub.taxify.repository.CaptureReadFailureRepository;
 import br.com.cshub.taxify.repository.CaptureStreamStatsRepository;
 import br.com.cshub.taxify.repository.FirmCaptureProviderRepository.Row;
 import br.com.cshub.taxify.service.capture.ProviderRateLimiter;
@@ -13,6 +14,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,24 +31,29 @@ public class NsuCaptureScheduler {
 
     private static final Logger log = LoggerFactory.getLogger(NsuCaptureScheduler.class);
     static final int STATS_RETENTION_DAYS = 400;
+    /** N2-RN-33: failures closed longer ago than this are deleted. */
+    static final int READ_FAILURE_RETENTION_DAYS = 180;
 
     private final NsuModeService modeService;
     private final NsuCaptureService captureService;
     private final FirmAccessService firmAccessService;
     private final ProviderRateLimiter rateLimiter;
     private final CaptureStreamStatsRepository statsRepository;
+    private final CaptureReadFailureRepository failureRepository;
     private final SiegNsuProperties properties;
     private final Clock clock;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     public NsuCaptureScheduler(NsuModeService modeService, NsuCaptureService captureService, FirmAccessService firmAccessService,
                                ProviderRateLimiter rateLimiter, CaptureStreamStatsRepository statsRepository,
+                               CaptureReadFailureRepository failureRepository,
                                SiegNsuProperties properties, Clock clock) {
         this.modeService = modeService;
         this.captureService = captureService;
         this.firmAccessService = firmAccessService;
         this.rateLimiter = rateLimiter;
         this.statsRepository = statsRepository;
+        this.failureRepository = failureRepository;
         this.properties = properties;
         this.clock = clock;
     }
@@ -93,6 +100,7 @@ public class NsuCaptureScheduler {
         try {
             rateLimiter.purgeOld();
             statsRepository.purgeBefore(LocalDate.now(clock).minusDays(STATS_RETENTION_DAYS));
+            failureRepository.purgeClosedBefore(clock.instant().minus(Duration.ofDays(READ_FAILURE_RETENTION_DAYS)));
         } catch (RuntimeException e) {
             log.warn("capture.nsu.housekeeping.failed error={}", SqlErrors.describe(e));
         }

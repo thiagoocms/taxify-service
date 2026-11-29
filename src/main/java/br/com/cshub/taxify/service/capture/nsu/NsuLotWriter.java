@@ -2,11 +2,16 @@ package br.com.cshub.taxify.service.capture.nsu;
 
 import br.com.cshub.taxify.domain.capture.nsu.NsuAdvance;
 import br.com.cshub.taxify.domain.capture.nsu.NsuCounters;
+import br.com.cshub.taxify.domain.capture.nsu.ReadFailure;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.dto.sieg.XmlDownloadResultDTO;
 import br.com.cshub.taxify.enumerated.CaptureStreamCode;
+import br.com.cshub.taxify.enumerated.ReadFailureReason;
+import br.com.cshub.taxify.enumerated.ReadFailureStatus;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
+import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelopeReader;
+import br.com.cshub.taxify.repository.CaptureReadFailureRepository;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.repository.CaptureStreamStatsRepository;
 import br.com.cshub.taxify.repository.CompanyRepository;
@@ -25,9 +30,10 @@ import java.util.UUID;
 
 /**
  * NSU-RN-05 and 08: one batch of the cursor in one short transaction - the documents of every company that matched,
- * the cursor advance (conditional on the expected cursor and on the lease) and the day's counters. An advance that
- * touches no row ({@link CursorConflict}) rolls everything back: the next tick does the batch again, without
- * duplicating anything (the key is unique per company, FD-RN-12). No provider call in here (C1).
+ * the cursor advance (conditional on the expected cursor and on the lease), the day's counters and the read failures
+ * of the lot (N2-RN-31). An advance that touches no row ({@link CursorConflict}) rolls everything back, failures
+ * included: the next tick does the batch again, without duplicating anything (the key is unique per company, FD-RN-12).
+ * No provider call in here (C1).
  */
 @Service
 public class NsuLotWriter {
@@ -43,27 +49,89 @@ public class NsuLotWriter {
     public record Routed(byte[] xml, NsuRouting.Decision decision) {
     }
 
+    /** The lot's NSU range and the documents of it that were not read (N2-RN-30), written with the advance. */
+    public record Lot(long from, long to, List<ReadFailure> failures) {
+        public Lot {
+            failures = failures == null ? List.of() : List.copyOf(failures);
+        }
+
+        static final Lot NONE = new Lot(0, 0, List.of());
+    }
+
     private final FiscalXmlIntegrationService ingestion;
     private final CompanyRepository companyRepository;
     private final CaptureStreamRepository streamRepository;
     private final CaptureStreamStatsRepository statsRepository;
+    private final CaptureReadFailureRepository failureRepository;
 
     public NsuLotWriter(FiscalXmlIntegrationService ingestion, CompanyRepository companyRepository,
-                        CaptureStreamRepository streamRepository, CaptureStreamStatsRepository statsRepository) {
+                        CaptureStreamRepository streamRepository, CaptureStreamStatsRepository statsRepository,
+                        CaptureReadFailureRepository failureRepository) {
         this.ingestion = ingestion;
         this.companyRepository = companyRepository;
         this.streamRepository = streamRepository;
         this.statsRepository = statsRepository;
+        this.failureRepository = failureRepository;
+    }
+
+    /** A batch without read failures to record. */
+    @Transactional
+    public NsuCounters store(String streamId, String owner, Long expectedCursor, NsuAdvance advance, List<Routed> routed,
+                             DocumentSourceKey source, CaptureStreamCode warning, NsuCounters counters, LocalDate statDay,
+                             Instant now, LocalDateTime nowRecife) {
+        return store(streamId, owner, expectedCursor, advance, routed, Lot.NONE, source, warning, counters, statDay, now,
+                nowRecife);
     }
 
     /**
      * @param counters the batch's counters so far (requests, discards); the stored ones are added here, and the whole
      *                 set is written with the advance
+     * @param lot      the lot's range and the documents that were not read before the distribution; the ones the
+     *                 ingestion refuses here are added to them
      */
     @Transactional
     public NsuCounters store(String streamId, String owner, Long expectedCursor, NsuAdvance advance, List<Routed> routed,
-                             DocumentSourceKey source, CaptureStreamCode warning, NsuCounters counters, LocalDate statDay,
+                             Lot lot, DocumentSourceKey source, CaptureStreamCode warning, NsuCounters counters, LocalDate statDay,
                              Instant now, LocalDateTime nowRecife) {
+        List<ReadFailure> failures = new ArrayList<>(lot.failures());
+        ingest(routed, source, counters, failures);
+
+        int advanced = streamRepository.advance(streamId, owner, expectedCursor, advance.cursor(), advance.missingCursor(),
+                advance.missingAttempts(), warning, now);
+        if (advanced != 1) {
+            throw new CursorConflict();
+        }
+        statsRepository.add(streamId, statDay, counters, nowRecife);
+        failureRepository.insertAll(streamId, lot.from(), lot.to(), failures, FiscalXmlEnvelopeReader.VERSION, now);
+        return counters;
+    }
+
+    /**
+     * N2-RN-32: one failure tried again, in one transaction and without touching the cursor - the documents read now are
+     * stored like any other, the failure is closed with {@code status} (or kept {@code STILL_FAILING}) and, for a lot
+     * row, each NSU that still fails becomes a row of its own ({@code stillFailing}, with the NSU).
+     */
+    @Transactional
+    public NsuCounters storeReprocessed(String streamId, CaptureReadFailureRepository.Row failure, List<Routed> routed,
+                                        List<ReadFailure> stillFailing, ReadFailureStatus status, NsuCounters counters,
+                                        DocumentSourceKey source, LocalDate statDay, Instant now, LocalDateTime nowRecife) {
+        List<ReadFailure> rejected = new ArrayList<>();
+        ingest(routed, source, counters, rejected);
+        for (ReadFailure found : stillFailing) {
+            failureRepository.insertStillFailing(streamId, failure.lotFrom(), failure.lotTo(), found,
+                    FiscalXmlEnvelopeReader.VERSION, now);
+        }
+        for (ReadFailure found : rejected) {
+            failureRepository.insertStillFailing(streamId, failure.lotFrom(), failure.lotTo(), found,
+                    FiscalXmlEnvelopeReader.VERSION, now);
+        }
+        failureRepository.finishAttempt(failure.id(), status, FiscalXmlEnvelopeReader.VERSION, now);
+        statsRepository.add(streamId, statDay, counters, nowRecife);
+        return counters;
+    }
+
+    /** Stores the routed documents of every company they go to, adding what the ingestion refuses to {@code failures}. */
+    private void ingest(List<Routed> routed, DocumentSourceKey source, NsuCounters counters, List<ReadFailure> failures) {
         Map<UUID, List<byte[]>> regular = new LinkedHashMap<>();
         Map<UUID, List<byte[]>> oldEvents = new LinkedHashMap<>();
         for (Routed item : routed) {
@@ -92,6 +160,7 @@ public class NsuLotWriter {
                 counters.duplicated += result.totalDuplicatedSkipped();
                 counters.parseErrors += result.totalParseErrors();
                 counters.eventsStored += result.totalEventsRecorded();
+                addRejected(failures, result.totalParseErrors());
             }
         });
         oldEvents.forEach((companyId, xmls) -> {
@@ -101,14 +170,13 @@ public class NsuLotWriter {
                 counters.oldEventsApplied += result.totalEventsRecorded();
             }
         });
+    }
 
-        int advanced = streamRepository.advance(streamId, owner, expectedCursor, advance.cursor(), advance.missingCursor(),
-                advance.missingAttempts(), warning, now);
-        if (advanced != 1) {
-            throw new CursorConflict();
+    /** N2-RN-29: a document of a company that the ingestion refused - only that it was, never which. */
+    private static void addRejected(List<ReadFailure> failures, int count) {
+        for (int i = 0; i < count; i++) {
+            failures.add(new ReadFailure(ReadFailureReason.INGESTION_REJECTED, null, null, "OTHER"));
         }
-        statsRepository.add(streamId, statDay, counters, nowRecife);
-        return counters;
     }
 
     /**
@@ -140,10 +208,19 @@ public class NsuLotWriter {
     @Transactional
     public void advanceOnly(String streamId, String owner, Long expectedCursor, NsuAdvance advance, CaptureStreamCode warning,
                             NsuCounters counters, LocalDate statDay, Instant now, LocalDateTime nowRecife) {
+        advanceOnly(streamId, owner, expectedCursor, advance, warning, counters, Lot.NONE, statDay, now, nowRecife);
+    }
+
+    /** As above, with the lot's read failures ({@code STORE_SKIPPED} included) in the same transaction (N2-RN-31). */
+    @Transactional
+    public void advanceOnly(String streamId, String owner, Long expectedCursor, NsuAdvance advance, CaptureStreamCode warning,
+                            NsuCounters counters, Lot lot, LocalDate statDay, Instant now, LocalDateTime nowRecife) {
         if (streamRepository.advance(streamId, owner, expectedCursor, advance.cursor(), advance.missingCursor(),
                 advance.missingAttempts(), warning, now) != 1) {
             throw new CursorConflict();
         }
         statsRepository.add(streamId, statDay, counters, nowRecife);
+        failureRepository.insertAll(streamId, lot.from(), lot.to(), new ArrayList<>(lot.failures()),
+                FiscalXmlEnvelopeReader.VERSION, now);
     }
 }

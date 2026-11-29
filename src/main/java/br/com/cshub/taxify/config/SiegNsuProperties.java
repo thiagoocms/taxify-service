@@ -3,6 +3,9 @@ package br.com.cshub.taxify.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The SIEG capture by NSU (spec 2026-11-27-captura-sieg-nsu, section 8). Off by default ({@code TAXIFY_SIEG_NSU_ENABLED});
  * even on, it only runs for the firms with the NSU row in {@code firm_capture_providers}.
@@ -216,5 +219,39 @@ public class SiegNsuProperties {
 
     public void setLockWaitCyclesToFail(int lockWaitCyclesToFail) {
         this.lockWaitCyclesToFail = lockWaitCyclesToFail;
+    }
+
+    /** TAXIFY_SIEG_NSU_READ_FAILURE_AUTO_REPROCESS (N2-RN-32): failures of an older reader are tried again by the cycle. */
+    private boolean readFailureAutoReprocess = true;
+    /** TAXIFY_SIEG_NSU_READ_FAILURE_REPROCESS_PER_TICK (N2-RN-32): read failures (lots) tried again per cycle. */
+    private int readFailureReprocessPerTick = 5;
+    /**
+     * TAXIFY_SIEG_NSU_UNSUPPORTED_ROOTS (N2-RN-34): root elements, besides the ones listed in the code, counted as
+     * {@code unsupported_other} instead of a read failure. Empty by default.
+     */
+    private List<String> unsupportedRoots = new ArrayList<>();
+
+    public boolean isReadFailureAutoReprocess() {
+        return readFailureAutoReprocess;
+    }
+
+    public void setReadFailureAutoReprocess(boolean readFailureAutoReprocess) {
+        this.readFailureAutoReprocess = readFailureAutoReprocess;
+    }
+
+    public int getReadFailureReprocessPerTick() {
+        return Math.max(0, readFailureReprocessPerTick);
+    }
+
+    public void setReadFailureReprocessPerTick(int readFailureReprocessPerTick) {
+        this.readFailureReprocessPerTick = readFailureReprocessPerTick;
+    }
+
+    public List<String> getUnsupportedRoots() {
+        return unsupportedRoots;
+    }
+
+    public void setUnsupportedRoots(List<String> unsupportedRoots) {
+        this.unsupportedRoots = unsupportedRoots == null ? new ArrayList<>() : unsupportedRoots;
     }
 }
