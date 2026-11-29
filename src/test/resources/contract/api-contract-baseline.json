@@ -1880,6 +1880,23 @@
       "soSieg" : "Long"
     }
   },
+  "GET /api/v1/features/me" : {
+    "params" : {
+      "query:application" : {
+        "type" : "String",
+        "required" : false
+      }
+    },
+    "response" : {
+      "application" : "String",
+      "evaluatedAt" : "OffsetDateTime",
+      "features" : {
+        "mapKey" : "String",
+        "mapValue" : "Boolean"
+      },
+      "revision" : "long"
+    }
+  },
   "GET /api/v1/firm-access" : {
     "params" : { },
     "response" : {
@@ -3998,6 +4015,186 @@
         "rootNamespace" : "String",
         "status" : "String"
       }
+    }
+  },
+  "GET /api/v1/platform/features" : {
+    "params" : {
+      "query:application" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:stage" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:q" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "50"
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "application" : "String",
+          "ceiling" : {
+            "enabled" : "boolean",
+            "variable" : "String"
+          },
+          "description" : "String",
+          "effectiveSummary" : {
+            "enum" : [ "\"OFF_BY_MODULE\"", "\"OFF_BY_CEILING\"", "\"OFF_BY_KILL_SWITCH\"", "\"OFF_DEPRECATED\"", "\"PLATFORM_ONLY\"", "\"PILOT\"", "\"ALL\"" ]
+          },
+          "failValue" : "boolean",
+          "firmCount" : "int",
+          "inCode" : "boolean",
+          "key" : "String",
+          "killSwitch" : "boolean",
+          "name" : "String",
+          "requiresOwner" : "boolean",
+          "specRef" : "String",
+          "stage" : {
+            "enum" : [ "\"DEVELOPMENT\"", "\"INTERNAL\"", "\"PILOT\"", "\"BETA\"", "\"GENERAL\"", "\"DEPRECATED\"" ]
+          },
+          "updatedAt" : "OffsetDateTime",
+          "updatedBy" : "String",
+          "version" : "long"
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "moduleEnabled" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "size" : "int",
+      "totalElements" : "long",
+      "totalPages" : "int",
+      "viewer" : {
+        "platformOwner" : "boolean"
+      }
+    }
+  },
+  "GET /api/v1/platform/features/{key}" : {
+    "params" : {
+      "path:key" : {
+        "type" : "String",
+        "required" : true
+      }
+    },
+    "response" : {
+      "application" : "String",
+      "ceiling" : {
+        "enabled" : "boolean",
+        "variable" : "String"
+      },
+      "description" : "String",
+      "effectiveSummary" : {
+        "enum" : [ "\"OFF_BY_MODULE\"", "\"OFF_BY_CEILING\"", "\"OFF_BY_KILL_SWITCH\"", "\"OFF_DEPRECATED\"", "\"PLATFORM_ONLY\"", "\"PILOT\"", "\"ALL\"" ]
+      },
+      "failValue" : "boolean",
+      "firmCount" : "int",
+      "firms" : {
+        "array" : {
+          "addedAt" : "OffsetDateTime",
+          "addedBy" : "String",
+          "firmId" : "String",
+          "name" : "String",
+          "status" : {
+            "enum" : [ "\"PENDING_VERIFICATION\"", "\"TRIAL\"", "\"ACTIVE\"", "\"PAST_DUE\"", "\"BLOCKED\"", "\"SUSPENDED\"", "\"CANCELED\"" ]
+          }
+        }
+      },
+      "inCode" : "boolean",
+      "key" : "String",
+      "killSwitch" : "boolean",
+      "moduleEnabled" : "boolean",
+      "name" : "String",
+      "requiresOwner" : "boolean",
+      "specRef" : "String",
+      "stage" : {
+        "enum" : [ "\"DEVELOPMENT\"", "\"INTERNAL\"", "\"PILOT\"", "\"BETA\"", "\"GENERAL\"", "\"DEPRECATED\"" ]
+      },
+      "updatedAt" : "OffsetDateTime",
+      "updatedBy" : "String",
+      "version" : "long",
+      "viewer" : {
+        "platformOwner" : "boolean"
+      }
+    }
+  },
+  "GET /api/v1/platform/features/{key}/events" : {
+    "params" : {
+      "path:key" : {
+        "type" : "String",
+        "required" : true
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "50"
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "actorLogin" : "String",
+          "actorOwner" : "boolean",
+          "after" : {
+            "mapKey" : "String",
+            "mapValue" : "java.lang.Object"
+          },
+          "before" : {
+            "mapKey" : "String",
+            "mapValue" : "java.lang.Object"
+          },
+          "createdAt" : "OffsetDateTime",
+          "id" : "String",
+          "reason" : "String",
+          "type" : {
+            "enum" : [ "\"SEEDED\"", "\"STAGE_CHANGED\"", "\"KILL_SWITCH_ON\"", "\"KILL_SWITCH_OFF\"", "\"FIRMS_CHANGED\"" ]
+          }
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "pageable" : {
+        "offset" : "long",
+        "pageNumber" : "int",
+        "pageSize" : "int",
+        "paged" : "boolean",
+        "sort" : {
+          "empty" : "boolean",
+          "sorted" : "boolean",
+          "unsorted" : "boolean"
+        },
+        "unpaged" : "boolean"
+      },
+      "size" : "int",
+      "sort" : {
+        "empty" : "boolean",
+        "sorted" : "boolean",
+        "unsorted" : "boolean"
+      },
+      "totalElements" : "long",
+      "totalPages" : "int"
     }
   },
   "GET /api/v1/platform/firms" : {
@@ -10481,6 +10678,167 @@
         "array" : {
           "enum" : [ "\"FISCAL_XML_IMPORT\"", "\"INVOICE_AUDIT\"", "\"SIEG_INTEGRATION\"", "\"MULTI_USER_ACCESS\"", "\"REPORTS\"", "\"SEFAZ_INTEGRATION\"", "\"SEFAZ_MANIFESTATION\"", "\"NFSE_NATIONAL_INTEGRATION\"" ]
         }
+      }
+    }
+  },
+  "PUT /api/v1/platform/features/{key}/firms" : {
+    "params" : {
+      "path:key" : {
+        "type" : "String",
+        "required" : true
+      },
+      "body" : {
+        "firmIds" : {
+          "array" : "java.util.UUID"
+        },
+        "reason" : "String",
+        "version" : "Long"
+      }
+    },
+    "response" : {
+      "application" : "String",
+      "ceiling" : {
+        "enabled" : "boolean",
+        "variable" : "String"
+      },
+      "description" : "String",
+      "effectiveSummary" : {
+        "enum" : [ "\"OFF_BY_MODULE\"", "\"OFF_BY_CEILING\"", "\"OFF_BY_KILL_SWITCH\"", "\"OFF_DEPRECATED\"", "\"PLATFORM_ONLY\"", "\"PILOT\"", "\"ALL\"" ]
+      },
+      "failValue" : "boolean",
+      "firmCount" : "int",
+      "firms" : {
+        "array" : {
+          "addedAt" : "OffsetDateTime",
+          "addedBy" : "String",
+          "firmId" : "String",
+          "name" : "String",
+          "status" : {
+            "enum" : [ "\"PENDING_VERIFICATION\"", "\"TRIAL\"", "\"ACTIVE\"", "\"PAST_DUE\"", "\"BLOCKED\"", "\"SUSPENDED\"", "\"CANCELED\"" ]
+          }
+        }
+      },
+      "inCode" : "boolean",
+      "key" : "String",
+      "killSwitch" : "boolean",
+      "moduleEnabled" : "boolean",
+      "name" : "String",
+      "requiresOwner" : "boolean",
+      "specRef" : "String",
+      "stage" : {
+        "enum" : [ "\"DEVELOPMENT\"", "\"INTERNAL\"", "\"PILOT\"", "\"BETA\"", "\"GENERAL\"", "\"DEPRECATED\"" ]
+      },
+      "updatedAt" : "OffsetDateTime",
+      "updatedBy" : "String",
+      "version" : "long",
+      "viewer" : {
+        "platformOwner" : "boolean"
+      }
+    }
+  },
+  "PUT /api/v1/platform/features/{key}/kill-switch" : {
+    "params" : {
+      "path:key" : {
+        "type" : "String",
+        "required" : true
+      },
+      "body" : {
+        "active" : "Boolean",
+        "reason" : "String",
+        "version" : "Long"
+      }
+    },
+    "response" : {
+      "application" : "String",
+      "ceiling" : {
+        "enabled" : "boolean",
+        "variable" : "String"
+      },
+      "description" : "String",
+      "effectiveSummary" : {
+        "enum" : [ "\"OFF_BY_MODULE\"", "\"OFF_BY_CEILING\"", "\"OFF_BY_KILL_SWITCH\"", "\"OFF_DEPRECATED\"", "\"PLATFORM_ONLY\"", "\"PILOT\"", "\"ALL\"" ]
+      },
+      "failValue" : "boolean",
+      "firmCount" : "int",
+      "firms" : {
+        "array" : {
+          "addedAt" : "OffsetDateTime",
+          "addedBy" : "String",
+          "firmId" : "String",
+          "name" : "String",
+          "status" : {
+            "enum" : [ "\"PENDING_VERIFICATION\"", "\"TRIAL\"", "\"ACTIVE\"", "\"PAST_DUE\"", "\"BLOCKED\"", "\"SUSPENDED\"", "\"CANCELED\"" ]
+          }
+        }
+      },
+      "inCode" : "boolean",
+      "key" : "String",
+      "killSwitch" : "boolean",
+      "moduleEnabled" : "boolean",
+      "name" : "String",
+      "requiresOwner" : "boolean",
+      "specRef" : "String",
+      "stage" : {
+        "enum" : [ "\"DEVELOPMENT\"", "\"INTERNAL\"", "\"PILOT\"", "\"BETA\"", "\"GENERAL\"", "\"DEPRECATED\"" ]
+      },
+      "updatedAt" : "OffsetDateTime",
+      "updatedBy" : "String",
+      "version" : "long",
+      "viewer" : {
+        "platformOwner" : "boolean"
+      }
+    }
+  },
+  "PUT /api/v1/platform/features/{key}/stage" : {
+    "params" : {
+      "path:key" : {
+        "type" : "String",
+        "required" : true
+      },
+      "body" : {
+        "reason" : "String",
+        "stage" : "String",
+        "version" : "Long"
+      }
+    },
+    "response" : {
+      "application" : "String",
+      "ceiling" : {
+        "enabled" : "boolean",
+        "variable" : "String"
+      },
+      "description" : "String",
+      "effectiveSummary" : {
+        "enum" : [ "\"OFF_BY_MODULE\"", "\"OFF_BY_CEILING\"", "\"OFF_BY_KILL_SWITCH\"", "\"OFF_DEPRECATED\"", "\"PLATFORM_ONLY\"", "\"PILOT\"", "\"ALL\"" ]
+      },
+      "failValue" : "boolean",
+      "firmCount" : "int",
+      "firms" : {
+        "array" : {
+          "addedAt" : "OffsetDateTime",
+          "addedBy" : "String",
+          "firmId" : "String",
+          "name" : "String",
+          "status" : {
+            "enum" : [ "\"PENDING_VERIFICATION\"", "\"TRIAL\"", "\"ACTIVE\"", "\"PAST_DUE\"", "\"BLOCKED\"", "\"SUSPENDED\"", "\"CANCELED\"" ]
+          }
+        }
+      },
+      "inCode" : "boolean",
+      "key" : "String",
+      "killSwitch" : "boolean",
+      "moduleEnabled" : "boolean",
+      "name" : "String",
+      "requiresOwner" : "boolean",
+      "specRef" : "String",
+      "stage" : {
+        "enum" : [ "\"DEVELOPMENT\"", "\"INTERNAL\"", "\"PILOT\"", "\"BETA\"", "\"GENERAL\"", "\"DEPRECATED\"" ]
+      },
+      "updatedAt" : "OffsetDateTime",
+      "updatedBy" : "String",
+      "version" : "long",
+      "viewer" : {
+        "platformOwner" : "boolean"
       }
     }
   },

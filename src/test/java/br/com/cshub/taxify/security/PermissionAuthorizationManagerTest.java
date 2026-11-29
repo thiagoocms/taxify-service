@@ -64,6 +64,8 @@ class PermissionAuthorizationManagerTest {
             "MyAccountResource#updateNotificationSettings",
             // Reforma Tributária: the features on (CE-RN-15) and the IBS/CBS reference rates (AL-RN-06) - law text, any profile
             "ReformResource#features", "ReformResource#ibsCbsRates",
+            // the session's feature map (ROM-RN-12): every profile, a blocked firm included - only key → boolean
+            "FeatureResource#me",
             // the showcase of Taxify plans (CC-RN-03): every profile of the firm sees it, only the ADMIN contracts
             "TaxifyBillingResource#plans", "TaxifyBillingResource#status",
             // any profile reaches it; the service answers 403 error.billing.admin.only to all but the ADMIN (CA-05)
@@ -102,6 +104,9 @@ class PermissionAuthorizationManagerTest {
             "PlatformPlanResource#publishVersion", "PlatformContactRequestResource#handle",
             // @AllowedWhenBlocked - /platform/** (F1-RN-09): the firm's plan (spec 2026-11-29-vinculo-escritorio-plano)
             "PlatformFirmPlanResource#quote", "PlatformFirmPlanResource#assign", "PlatformFirmPlanResource#end",
+            // @AllowedWhenBlocked - /platform/** (F1-RN-09): the feature console (spec 2026-11-29-rollout-funcionalidades-mvp)
+            "PlatformFeatureResource#changeStage", "PlatformFeatureResource#changeKillSwitch",
+            "PlatformFeatureResource#replaceFirms",
             // @AllowedWhenBlocked - /billing-taxify/** is always allowed (F1-RN-09, CC-RN-04)
             "TaxifyBillingResource#contactRequest",
             // @AllowedWhenBlocked - /platform/** (F1-RN-09): marks read failures to be tried again, writes no fiscal data (N2-RN-32)
@@ -231,6 +236,11 @@ class PermissionAuthorizationManagerTest {
         // the firm's plan (spec 2026-11-29-vinculo-escritorio-plano, CA-VP-17): the platform admin's only
         for (String endpoint : java.util.List.of("current", "history", "quote", "assign", "end")) {
             assertThat(rule(br.com.cshub.taxify.rest.PlatformFirmPlanResource.class, endpoint))
+                    .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
+        }
+        // the feature console (spec 2026-11-29-rollout-funcionalidades-mvp, CA-13): the platform admin's only
+        for (String endpoint : java.util.List.of("list", "detail", "events", "changeStage", "changeKillSwitch", "replaceFirms")) {
+            assertThat(rule(br.com.cshub.taxify.rest.PlatformFeatureResource.class, endpoint))
                     .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
         }
         // IBS/CBS calculator (spec 2026-11-28, CA-RN-12, P-CA-07): INVOICES_VIEW or TAX_ASSESSMENT_VIEW

@@ -454,6 +454,25 @@ class UserValidationTest {
                         e -> assertThat(e.getCode()).isEqualTo("error.user.login.invalid.char"));
     }
 
+    /** A login with a space at the start or the end is refused on create and when an edit changes the login. */
+    @Test
+    void aNewLoginWithSpacesAtTheEdgesIsRefused() {
+        User entity = new User();
+        entity.setLogin("tony ");
+        entity.setPassword("plain-pass");
+        assertThatThrownBy(() -> validation.checkOwnerFieldsToCreate(entity))
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("error.user.login.whitespace"));
+
+        UUID id = UUID.randomUUID();
+        persistedTeammate(id);
+        User toUpdate = new User(id);
+        toUpdate.setLogin(" bruno.ficticio");
+        assertThatThrownBy(() -> validation.checkUpdateConsistence(id, toUpdate))
+                .isInstanceOfSatisfying(BadRequestException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("error.user.login.whitespace"));
+    }
+
     /** CT-SN-12 / CA-SN-07 for a new user: 7 characters is too short, 8 passes. */
     @Test
     void theMinimumLengthIsEightCharacters() {

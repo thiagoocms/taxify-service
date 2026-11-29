@@ -1,7 +1,7 @@
 # Rollout de funcionalidades pela plataforma: MVP (catálogo, estágios, escritórios e kill switch)
 
 > **Prefixo:** `ROM-`. **Origem:** [discovery de 2026-11-29](2026-11-29-discovery-rollout-funcionalidades.md), com as decisões do Tony de 2026-11-29.
-> **Construção:** logo após o deploy em curso. Migrations **provisórias** V91_17 e V91_18 (o master está em V91_16): renumerar no merge se outra branch entrar antes.
+> **Construção:** logo após o deploy em curso. Migrations **provisórias** V91_18 e V91_19 (o master está em V91_17): renumerar no merge se outra branch entrar antes.
 
 ## 1. Status e decisões
 
@@ -62,7 +62,7 @@ Hoje liberar uma funcionalidade é global e exige mexer no servidor: editar o co
 | **ROM-RN-13** Lista de escritórios | No máximo 500 escritórios por flag (400 `error.feature.flag.firms.limit`, `max` no corpo). Todos precisam existir e não estar excluídos (400 `error.feature.flag.firms.invalid`, `invalidFirmIds` no corpo). O PUT troca a lista inteira (como `platform_plan_firms`) e o evento guarda os ids que entraram e saíram, nunca nomes. Recorte por empresa-cliente: fora (F1-RN-15) |
 | **ROM-RN-14** Nada sai do servidor | Avaliação local; nenhum contexto vai para serviço externo. O console mostra o nome e a situação do escritório (cliente da CS Hub), nunca dado de empresa-cliente |
 
-### 5.1 Semente da migration (V91_18)
+### 5.1 Semente da migration (V91_19)
 
 | key | Nome | Estágio inicial | Exige Tony | failValue | Teto | Por quê |
 |---|---|---|---|---|---|---|
@@ -128,7 +128,7 @@ As mensagens também entram em `errors_en.properties`.
 
 ## 7. Modelo de dados (migrations provisórias)
 
-**V91_17__FeatureFlags** (tabelas novas e pequenas, sem impacto em tabela grande):
+**V91_18__FeatureFlags** (tabelas novas e pequenas, sem impacto em tabela grande):
 
 | Tabela | Colunas | Índices |
 |---|---|---|
@@ -139,7 +139,7 @@ As mensagens também entram em `errors_en.properties`.
 
 `failValue` e o teto ficam **no código** (`FeatureDefinition`), não no banco: são decisões de engenharia e mudam com deploy. Sem `deleted`: feature descontinuada vai para `DEPRECATED` e sai do código depois.
 
-**V91_18__FeatureFlagSeed:** as quatro linhas da 5.1, os eventos `SEEDED` e a linha `revision = 1`. Idempotente (`insert ... where not exists`).
+**V91_19__FeatureFlagSeed:** as quatro linhas da 5.1, os eventos `SEEDED` e a linha `revision = 1`. Idempotente (`insert ... where not exists`).
 
 **Carga:** a foto é lida com duas consultas (flags, e listas agrupadas por flag). Sem N+1. Com centenas de flags e até 500 escritórios por flag, cabe com folga em memória.
 
@@ -208,7 +208,7 @@ As mensagens também entram em `errors_en.properties`.
 | CT-23 | Rotina das 06:15 e kill switch às 06:14:55 | Rodada do dia respeita a foto recarregada antes do laço de cada lote, ou no máximo a do intervalo seguinte; teste documenta o comportamento |
 | CT-24 | Front: `/features/me` 500 sem mapa anterior | Fallback; sem toast (`SILENT_URLS`) |
 | CT-25 | Front: 404 `error.reform.simulation.disabled` com a tela aberta | Recarrega o mapa; o menu esconde o item |
-| CT-26 | Migration V91_18 rodada duas vezes | Nada duplica |
+| CT-26 | Migration V91_19 rodada duas vezes | Nada duplica |
 
 ## 12. Tarefas
 
@@ -216,7 +216,7 @@ As mensagens também entram em `errors_en.properties`.
 
 | Id | Tarefa | Tamanho |
 |---|---|---|
-| B-ROM-01 | Migrations V91_17/V91_18 (provisórias), entidades e repositórios; teste de idempotência da semente | P |
+| B-ROM-01 | Migrations V91_18/V91_19 (provisórias), entidades e repositórios; teste de idempotência da semente | P |
 | B-ROM-02 | `FeatureDefinition`/registro no código; `FeatureService` (`isEnabled(key, FeatureContext)`) com foto em memória, recarga pela `revision` (agendada), teto, kill switch, estágios, `failValue`; `PlatformAdminService.isPlatformOwner` e `TAXIFY_PLATFORM_OWNER_LOGINS`. Interface no formato OpenFeature (chave + contexto) para o OFREP entrar depois sem reescrever | M |
 | B-ROM-03 | `GET /features/me` | P |
 | B-ROM-04 | Console `/platform/features/**`: lista, detalhe, eventos, estágio, kill switch, lista de escritórios; regras do dono; `version`; evento e `revision` na mesma transação; codes e mensagens pt/en | M |

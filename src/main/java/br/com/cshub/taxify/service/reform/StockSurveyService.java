@@ -6,6 +6,7 @@ import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.NamedLocks;
 import br.com.cshub.taxify.common.TenantAccessService;
 import br.com.cshub.taxify.config.StockSurveyProperties;
+import br.com.cshub.taxify.domain.feature.FeatureKeys;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.reform.stock.StockCreditSurvey;
 import br.com.cshub.taxify.domain.reform.stock.StockCreditSurveyEvent;
@@ -28,6 +29,7 @@ import br.com.cshub.taxify.repository.StockSurveyListRepository;
 import br.com.cshub.taxify.repository.StockSurveyListRepository.Scope;
 import br.com.cshub.taxify.repository.StockSurveySourceRepository;
 import br.com.cshub.taxify.repository.StockSurveySourceRepository.CompanyRef;
+import br.com.cshub.taxify.service.feature.FeatureService;
 import br.com.cshub.taxify.validation.StockSurveyValidation;
 import br.com.cshub.taxify.validation.StockSurveyValidation.StatusChange;
 import org.slf4j.Logger;
@@ -49,7 +51,8 @@ import java.util.UUID;
  * allowed in a blocked firm), "refresh now" with the atomic cooldown (CE-RN-09) and the contact status with optimistic
  * concurrency (CE-RN-10). The scope is the user's firm and, for non-ADMIN, their portfolio: a company outside answers
  * 404 {@code error.Company.not.found} (CE-RN-01). Off ({@code TAXIFY_STOCK_SURVEY_ENABLED=false}): every route answers
- * 404 {@code error.reform.stock.disabled} (CE-RN-15). From 01/07/2027 the writes answer 409 (CE-RN-12).
+ * 404 {@code error.reform.stock.disabled} (CE-RN-15); with the feature module on, also when the feature
+ * {@code taxify.reform.stock-credit} is off for the user's firm (ROM-RN-07). From 01/07/2027 the writes answer 409 (CE-RN-12).
  */
 @Service
 public class StockSurveyService {
@@ -79,13 +82,15 @@ public class StockSurveyService {
     private final CurrentUserService currentUserService;
     private final MessageService messageService;
     private final Clock clock;
+    private final FeatureService featureService;
 
     public StockSurveyService(StockSurveyProperties properties, StockSurveyValidation validation,
                               StockSurveyListRepository listRepository, StockSurveySourceRepository sourceRepository,
                               StockCreditSurveyRepository surveyRepository, StockCreditSurveyEventRepository eventRepository,
                               CompanyRepository companyRepository, StockSurveyCalculator calculator, StockSurveyMapper mapper,
                               StockSurveyCsv csv, TenantAccessService tenantAccessService,
-                              CurrentUserService currentUserService, MessageService messageService, Clock clock) {
+                              CurrentUserService currentUserService, MessageService messageService, Clock clock,
+                              FeatureService featureService) {
         this.properties = properties;
         this.validation = validation;
         this.listRepository = listRepository;
@@ -100,6 +105,7 @@ public class StockSurveyService {
         this.currentUserService = currentUserService;
         this.messageService = messageService;
         this.clock = clock;
+        this.featureService = featureService;
     }
 
     // ------------------------------------------------------------------ reads
@@ -292,7 +298,7 @@ public class StockSurveyService {
     }
 
     private void assertEnabled() {
-        if (!properties.isEnabled()) {
+        if (!featureService.isEnabledForCurrentUser(FeatureKeys.STOCK_CREDIT)) {
             throw new ResourceNotFoundException(DISABLED, messageService.getMessage(DISABLED));
         }
     }

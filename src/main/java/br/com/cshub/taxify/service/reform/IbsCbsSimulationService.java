@@ -1,7 +1,7 @@
 package br.com.cshub.taxify.service.reform;
 
 import br.com.cshub.taxify.common.CurrentUserService;
-import br.com.cshub.taxify.config.IbsCbsSimulationProperties;
+import br.com.cshub.taxify.domain.feature.FeatureKeys;
 import br.com.cshub.taxify.domain.reform.IbsCbsRate;
 import br.com.cshub.taxify.domain.reform.IbsCbsRateValues;
 import br.com.cshub.taxify.domain.reform.simulation.ClassCodeCatalog;
@@ -17,6 +17,7 @@ import br.com.cshub.taxify.dto.reform.IbsCbsSimulationDTO;
 import br.com.cshub.taxify.dto.reform.IbsCbsSimulationRequestDTO;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.repository.IbsCbsRateRepository;
+import br.com.cshub.taxify.service.feature.FeatureService;
 import br.com.cshub.taxify.validation.IbsCbsSimulationValidation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,14 +33,16 @@ import java.time.temporal.ChronoUnit;
  * no cache - a change made on one instance is valid on the other at the next simulation, CA-RN-10), asks the cClassTrib
  * catalog (CA-RN-04, its own signature query when the official table exists) and the NCM table (CA-RN-06), and hands
  * the numbers to the pure {@link IbsCbsSimulator}. Nothing is written (CA-RN-10). The log carries no amount, NCM or
- * memória text - only codes and counts (section 8).
+ * memória text - only codes and counts (section 8). On or off by the feature {@code taxify.reform.ibs-cbs-calculator}
+ * (spec 2026-11-29-rollout-funcionalidades-mvp): the ceiling TAXIFY_IBSCBS_SIMULATION_ENABLED and, with the module on,
+ * the stage for the user's firm; off = 404 {@code error.reform.simulation.disabled} (ROM-RN-07).
  */
 @Service
 public class IbsCbsSimulationService {
 
     private static final Logger log = LoggerFactory.getLogger(IbsCbsSimulationService.class);
 
-    private final IbsCbsSimulationProperties properties;
+    private final FeatureService featureService;
     private final IbsCbsSimulationValidation validation;
     private final IbsCbsRateRepository rateRepository;
     private final ClassCodeCatalog classCodeCatalog;
@@ -48,11 +51,11 @@ public class IbsCbsSimulationService {
     private final CurrentUserService currentUserService;
     private final Clock clock;
 
-    public IbsCbsSimulationService(IbsCbsSimulationProperties properties, IbsCbsSimulationValidation validation,
+    public IbsCbsSimulationService(FeatureService featureService, IbsCbsSimulationValidation validation,
                                    IbsCbsRateRepository rateRepository, ClassCodeCatalog classCodeCatalog,
                                    NcmCatalog ncmCatalog, IbsCbsSimulationTexts texts,
                                    CurrentUserService currentUserService, Clock clock) {
-        this.properties = properties;
+        this.featureService = featureService;
         this.validation = validation;
         this.rateRepository = rateRepository;
         this.classCodeCatalog = classCodeCatalog;
@@ -64,7 +67,7 @@ public class IbsCbsSimulationService {
 
     @Transactional(readOnly = true)
     public IbsCbsSimulationDTO simulate(IbsCbsSimulationRequestDTO body) {
-        if (!properties.isEnabled()) {
+        if (!featureService.isEnabledForCurrentUser(FeatureKeys.IBS_CBS_CALCULATOR)) {
             throw validation.disabled();
         }
         try {

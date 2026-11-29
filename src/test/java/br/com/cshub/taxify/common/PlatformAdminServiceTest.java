@@ -68,6 +68,33 @@ class PlatformAdminServiceTest {
         assertThat(noFirm.platformFirmId()).isEmpty();
     }
 
+    /**
+     * ROM-RN-03, CT-12, CT-13: dono = admin da plataforma com o login EXATAMENTE igual a uma entrada de
+     * TAXIFY_PLATFORM_OWNER_LOGINS (só a entrada da variável é aparada): " tony", "tony " e "TONY" não são dono; o login
+     * da lista com perfil EMPLOYEE ou em outro escritório também não; lista vazia = ninguém.
+     */
+    @Test
+    void theOwnerIsAPlatformAdminWhoseLoginIsExactlyInTheOwnerList() {
+        PlatformAdminService withOwner = new PlatformAdminService(List.of("csadmin", "tony"), List.of(" tony "),
+                CS_HUB.toString(), currentUser);
+        assertThat(withOwner.isPlatformOwner(user("tony", UserProfileEnum.ADMIN, CS_HUB))).isTrue();
+        for (String lookalike : List.of(" tony", "tony ", "TONY", "Tony")) {
+            assertThat(withOwner.isPlatformOwner(user(lookalike, UserProfileEnum.ADMIN, CS_HUB))).as("'" + lookalike + "'").isFalse();
+        }
+        assertThat(withOwner.isPlatformOwner(user("csadmin", UserProfileEnum.ADMIN, CS_HUB))).isFalse();
+        assertThat(withOwner.isPlatformOwner(user("tony", UserProfileEnum.EMPLOYEE, CS_HUB))).isFalse();
+        assertThat(withOwner.isPlatformOwner(user("tony", UserProfileEnum.ADMIN, OTHER_FIRM))).isFalse();
+        assertThat(withOwner.isPlatformOwner(null)).isFalse();
+        assertThat(withOwner.ownerLoginCount()).isEqualTo(1);
+
+        PlatformAdminService ownerNotAdmin = new PlatformAdminService(List.of("csadmin"), List.of("tony"), CS_HUB.toString(),
+                currentUser);
+        assertThat(ownerNotAdmin.isPlatformOwner(user("tony", UserProfileEnum.ADMIN, CS_HUB))).isFalse();
+
+        assertThat(service.isPlatformOwner(user("csadmin", UserProfileEnum.ADMIN, CS_HUB))).isFalse();
+        assertThat(service.ownerLoginCount()).isZero();
+    }
+
     /** CT1-11: o login da lista é reservado no cadastro público (a resposta é a de login em uso). */
     @Test
     void listedLoginsAreReserved() {
