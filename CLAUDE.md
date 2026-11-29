@@ -10,7 +10,8 @@ Toda feature passa por esta esteira. A sessão principal é a orquestradora: ela
 2. **dev-backend-taxify** e **dev-frontend-taxify** → implementam as tarefas da spec. O backend vem primeiro quando o front depende do contrato da API; quando o contrato já está definido na spec, os dois podem rodar em paralelo.
 3. **reviewer-taxify** → revisa o diff. Se o veredito for REPROVADO, os bloqueantes voltam para o dev correspondente e depois são revisados de novo (no máximo 2 ciclos; depois disso, escale para o Tony).
 4. **qa-taxify** → valida contra os critérios de aceite. Bugs voltam para o dev, passam pelo reviewer e voltam ao QA.
-5. Ao final, um resumo para o Tony: o que foi entregue, os pareceres do reviewer e do QA, e os riscos que ficaram.
+5. **devops-taxify** → com a aprovação do Tony, executa o deploy na EC2 (imagens, backup verificado, subida, verificação no navegador e rollback se preciso).
+6. Ao final, um resumo para o Tony: o que foi entregue, os pareceres do reviewer e do QA, o resultado do deploy e os riscos que ficaram.
 
 ## Regras gerais
 - Regra fiscal nunca é inventada. Na dúvida, pergunte.
