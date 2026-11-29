@@ -65,7 +65,14 @@ public final class NsuDTOs {
     }
 
     /** The SIEG channel's NSU on the panel: {@code lagNsu} = provider's last NSU - cursor (of the firm). */
-    public record PanelNsu(Long lagNsu, OffsetDateTime lastSuccessAt, Gap gap, Parallel parallel) {
+    public record PanelNsu(Long lagNsu, OffsetDateTime lastSuccessAt, Gap gap, Parallel parallel, FirstLoad firstLoad) {
+    }
+
+    /**
+     * N2-RN-27/38: the first load in progress (null once the stream got up to date): {@code remainingNsu} = the lag,
+     * {@code estimatedEndAt} at the pace of the last measured cycle (null = not measured yet).
+     */
+    public record FirstLoad(long remainingNsu, OffsetDateTime estimatedEndAt) {
     }
 
     public record Gap(Long from, Long to) {

@@ -1,8 +1,10 @@
 package br.com.cshub.taxify.common;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,6 +31,16 @@ class SqlErrorsTest {
                 "Cannot add or update a child row: a foreign key constraint fails (`db`.`fiscal_document_references`, CONSTRAINT"
                         + " `fk_fdr_document` FOREIGN KEY (`document_id`) REFERENCES `fiscal_documents` (`id`))", "23000", 1452);
         assertThat(SqlErrors.describe(new RuntimeException(sql))).contains("sqlCode=1452", "constraint=fk_fdr_document");
+    }
+
+    @Test
+    void aLockWaitOrADeadlockIsTransient() {
+        assertThat(SqlErrors.isLockWait(new CannotAcquireLockException("x"))).isTrue();
+        assertThat(SqlErrors.isLockWait(new RuntimeException(new SQLException("Lock wait timeout exceeded", "HY000", 1205)))).isTrue();
+        assertThat(SqlErrors.isLockWait(new RuntimeException(new SQLException("Deadlock found", "40001", 1213)))).isTrue();
+        assertThat(SqlErrors.isLockWait(new DataIntegrityViolationException("dup",
+                new SQLIntegrityConstraintViolationException("Duplicate", "23000", 1062)))).isFalse();
+        assertThat(SqlErrors.isLockWait(new IllegalStateException())).isFalse();
     }
 
     @Test

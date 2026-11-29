@@ -36,13 +36,15 @@ public class CaptureStreamRepository {
                          Long providerFirst, Long providerLast, Instant rangeCheckedAt, String leaseOwner, Instant leaseUntil,
                          Long missingCursor, int missingAttempts, Long gapFrom, Long gapTo, Long startSearchPoint,
                          Long startSearchCursor, LocalDate startSearchLimitDate, Instant startSearchAt, String failureCode,
-                         String warningCode, Instant lastSuccessAt, Instant lastFailureAt, Instant lastAttemptAt) {
+                         String warningCode, Instant lastSuccessAt, Instant lastFailureAt, Instant lastAttemptAt,
+                         Integer lastCycleNsus, Integer lastCycleMs, Instant firstLoadDoneAt) {
     }
 
     private static final String COLUMNS = "id, scope_type, scope_id, provider_key, retrieval_mode, cursor_value,"
             + " provider_first_cursor, provider_last_cursor, provider_range_checked_at, lease_owner, lease_until, missing_cursor,"
             + " missing_attempts, gap_from, gap_to, start_search_point, start_search_cursor, start_search_limit_date,"
-            + " start_search_at, failure_code, warning_code, last_success_at, last_failure_at, last_attempt_at";
+            + " start_search_at, failure_code, warning_code, last_success_at, last_failure_at, last_attempt_at,"
+            + " last_cycle_nsus, last_cycle_ms, first_load_done_at";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -181,6 +183,19 @@ public class CaptureStreamRepository {
                 params().addValue("id", id).addValue("owner", owner));
     }
 
+    /**
+     * N2-RN-27 and 36: the measure of a cycle that moved the cursor ({@code nsus} &gt; 0; otherwise the last measure is
+     * kept) and, when it ended up to date, the first time the stream got there. Only by the lease owner.
+     */
+    public int recordCycle(String id, String owner, int nsus, int ms, boolean upToDate, Instant at) {
+        return jdbc.update("UPDATE capture_stream SET last_cycle_nsus = IF(:nsus > 0, :nsus, last_cycle_nsus),"
+                        + " last_cycle_ms = IF(:nsus > 0, :ms, last_cycle_ms),"
+                        + " first_load_done_at = IF(:upToDate AND first_load_done_at IS NULL, :at, first_load_done_at)"
+                        + " WHERE id = :id AND lease_owner = :owner",
+                params().addValue("id", id).addValue("owner", owner).addValue("nsus", nsus).addValue("ms", ms)
+                        .addValue("upToDate", upToDate).addValue("at", utc(at)));
+    }
+
     private static MapSqlParameterSource params() {
         return new MapSqlParameterSource();
     }
@@ -207,5 +222,11 @@ public class CaptureStreamRepository {
             longOrNull(rs, "start_search_cursor"),
             rs.getDate("start_search_limit_date") == null ? null : rs.getDate("start_search_limit_date").toLocalDate(),
             instant(rs, "start_search_at"), rs.getString("failure_code"), rs.getString("warning_code"),
-            instant(rs, "last_success_at"), instant(rs, "last_failure_at"), instant(rs, "last_attempt_at"));
+            instant(rs, "last_success_at"), instant(rs, "last_failure_at"), instant(rs, "last_attempt_at"),
+            intOrNull(rs, "last_cycle_nsus"), intOrNull(rs, "last_cycle_ms"), instant(rs, "first_load_done_at"));
+
+    private static Integer intOrNull(ResultSet rs, String column) throws SQLException {
+        int value = rs.getInt(column);
+        return rs.wasNull() ? null : value;
+    }
 }

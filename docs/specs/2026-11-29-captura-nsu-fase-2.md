@@ -232,7 +232,7 @@ decrescente. `upToDateRatio` em `BigDecimal` com 4 casas, arredondamento `HALF_U
 | `GET /api/v1/platform/capture-panel/nsu/read-failures` | plataforma | `firmId`, `status` (lista), `reason`, `page`, `size` (50, máx. 200); ordem `detectedAt,desc`, desempate `id` | Página de `{id, firmId, firmName, lotFrom, lotTo, nsu, reason, rootElement, status, attempts, detectedAt, lastAttemptAt, readerVersion}` |
 | `GET /api/v1/platform/capture-panel/nsu/read-failures/summary` | plataforma | `firmId` (opcional) | `[{reason, rootElement, status, count}]` ordenado por `count` decrescente |
 | `POST /api/v1/platform/capture-panel/nsu/read-failures/reprocess` | plataforma | corpo `{firmId, ids?}` (sem `ids` = todas as `PENDING` e `STILL_FAILING` do escritório) | 202 `{queued}`; 404 escritório inexistente |
-| `GET /api/v1/capture-panel` (existente) | como hoje | — | Aditivos da N2-RN-38 |
+| `GET /api/v1/capture-panel` (existente) | como hoje | — | Aditivos da N2-RN-38. **Já na B-N2-09:** `nsu.firstLoad {remainingNsu, estimatedEndAt}` (nulo depois que o fluxo ficou em dia pela primeira vez; `estimatedEndAt` nulo sem ciclo medido) |
 
 ### 6.4 Codes novos (pt)
 
@@ -260,6 +260,7 @@ Migrations em Java, `V90_7` em diante (ou o próximo número livre depois da V90
 | V90_10 | `capture_read_failures` (nova) | `id` varchar(36) PK, `stream_id` varchar(36) not null FK, `lot_from` bigint not null, `lot_to` bigint not null, `nsu` bigint null, `reason` varchar(30) not null, `root_element` varchar(40) null, `ingestion_reason` varchar(40) null, `status` varchar(15) not null, `attempts` int not null default 0, `reader_version` int not null, `detected_at`, `last_attempt_at`, `reprocess_requested_at`, `closed_at` datetime(6), auditoria. Índices `idx_crf_stream_status (stream_id, status)`, `idx_crf_status_detected (status, detected_at)`. Volume: dezenas por dia por escritório (25 em ~1,2 milhão no piloto) |
 | V90_10 | `capture_stream_alerts` (nova) | `id`, `stream_id`, `reason` varchar(40), `alert_date` date (Recife), `sent_at` datetime(6). Único `(stream_id, reason, alert_date)` |
 | V90_11 | `firm_integrations` | `api_key_fingerprint char(64) null`, `api_key_validation varchar(15) null`, `api_key_validated_at datetime(6) null`, `provider_documents bigint null`. Único `uk_firm_integration_fingerprint (type, api_key_fingerprint)` (nulos não conflitam no MySQL). **Antes de criar o índice**, a migration conta chaves repetidas entre escritórios (pela comparação do texto, sem logar a chave); se houver, não cria o índice, loga só a quantidade e o deploy para para decisão (CT-N2-11) |
+| *Implementado (onda 1)* | — | Numeração real, uma tabela por migration (`TableMigration`): **V90_7** `firm_capture_providers` (aprovação + `parallel_streak_from`); **V90_8** `capture_stream` só com `last_cycle_nsus`, `last_cycle_ms`, `first_load_done_at` (B-N2-09); as demais colunas e tabelas seguem nos números livres seguintes, na ordem das tarefas |
 | — | `capture_period_counts` | Sem coluna nova: linhas novas com `document_type` `NFCE` e `CTE` (N2-RN-06). Conferir se a chave única já inclui `document_type` (a spec da remodelagem diz que sim) |
 
 ## 8. Variáveis de ambiente
