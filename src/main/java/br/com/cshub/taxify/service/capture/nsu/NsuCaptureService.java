@@ -154,7 +154,15 @@ public class NsuCaptureService {
 
     /** One cycle of the firm's stream. Never throws: a failure is recorded on the stream and returned. */
     public CycleResult runCycle(UUID firmId, Trigger trigger) {
-        Ran ran = cycle(firmId, trigger);
+        return runCycle(firmId, trigger, null);
+    }
+
+    /**
+     * One cycle that also ends at {@code hardDeadline} (N2-RN-26: the start of the tick + 270 s), whichever comes
+     * first with its own budget. Null = the budget only.
+     */
+    public CycleResult runCycle(UUID firmId, Trigger trigger, Instant hardDeadline) {
+        Ran ran = cycle(firmId, trigger, hardDeadline);
         if (ran == null) {
             return CycleResult.busy();
         }
@@ -203,10 +211,11 @@ public class NsuCaptureService {
     }
 
     /** @return null when another cycle holds the stream (busy) */
-    private Ran cycle(UUID firmId, Trigger trigger) {
+    private Ran cycle(UUID firmId, Trigger trigger, Instant hardDeadline) {
         long started = System.nanoTime();
-        Instant deadline = clock.instant().plusSeconds(trigger == Trigger.SYNC_NOW
+        Instant budget = clock.instant().plusSeconds(trigger == Trigger.SYNC_NOW
                 ? properties.getSyncNowBudgetSeconds() : properties.getTickBudgetSeconds());
+        Instant deadline = hardDeadline != null && hardDeadline.isBefore(budget) ? hardDeadline : budget;
         Stream stream = streamRepository.ensureFirmStream(firmId, provider.providerKey(), RetrievalMode.NSU.name(), clock.instant());
         String credential = firmIntegrationService.getApiKey(firmId, IntegrationType.SIEG);
         if (credential == null) {

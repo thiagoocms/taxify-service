@@ -11,6 +11,7 @@ import br.com.cshub.taxify.repository.AccountingFirmRepository;
 import br.com.cshub.taxify.repository.CaptureStreamRepository.Stream;
 import br.com.cshub.taxify.repository.CaptureStreamStatsRepository.DayStats;
 import br.com.cshub.taxify.service.capture.nsu.NsuHealthService.FirmHealth;
+import br.com.cshub.taxify.repository.FirmCaptureProviderRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -86,18 +87,23 @@ public class NsuFirmHealthQueryService {
                 .thenComparing(item -> item.firmId().toString()));
         int from = (int) Math.min(kept.size(), (long) page * size);
         int to = (int) Math.min(kept.size(), (long) from + size);
-        List<NsuDTOs.FirmHealthView> views = kept.subList(from, to).stream()
-                .map(item -> view(item, names.get(item.firmId()))).toList();
+        List<FirmHealth> shown = kept.subList(from, to);
+        // the criterion of the firms of the page in the parallel, one query for all of them
+        Map<UUID, FirmCaptureProviderRepository.Row> inParallel = new HashMap<>();
+        shown.stream().filter(item -> item.mode() == NsuModeService.Mode.PARALLEL)
+                .forEach(item -> inParallel.put(item.firmId(), item.row()));
+        Map<UUID, NsuParallelReadinessService.Readiness> readiness = readinessService.readinessOf(inParallel);
+        List<NsuDTOs.FirmHealthView> views = shown.stream()
+                .map(item -> view(item, names.get(item.firmId()), readiness.get(item.firmId()))).toList();
         return new PageImpl<>(views, PageRequest.of(page, size), kept.size());
     }
 
-    private NsuDTOs.FirmHealthView view(FirmHealth item, String firmName) {
+    private NsuDTOs.FirmHealthView view(FirmHealth item, String firmName, NsuParallelReadinessService.Readiness readiness) {
         Stream stream = item.stream();
         Long lag = lag(stream);
         DayStats today = item.today();
         NsuDTOs.ParallelSummary parallel = null;
-        if (item.mode() == NsuModeService.Mode.PARALLEL) {
-            NsuParallelReadinessService.Readiness readiness = readinessService.readinessOf(item.firmId(), item.row());
+        if (item.mode() == NsuModeService.Mode.PARALLEL && readiness != null) {
             parallel = new NsuDTOs.ParallelSummary(readiness.streakDays(), readiness.requiredDays(), readiness.ready(), item.overdue());
         }
         return new NsuDTOs.FirmHealthView(item.firmId(), firmName, item.mode().name(), item.health().level().name(),

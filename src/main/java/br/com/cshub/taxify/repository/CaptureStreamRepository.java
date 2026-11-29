@@ -202,7 +202,8 @@ public class CaptureStreamRepository {
                         + " consecutive_failures = IF(:failed, consecutive_failures + 1, 0),"
                         + " lock_wait_cycles = IF(:lockStuck, lock_wait_cycles + 1, 0),"
                         + " failure_code = IF(:escalate, :storeFailed, failure_code),"
-                        + " last_failure_at = IF(:escalate, :at, last_failure_at)"
+                        + " last_failure_at = IF(:escalate, :at, last_failure_at),"
+                        + " first_load_waiting_at = NULL"
                         + " WHERE id = :id",
                 params().addValue("id", id).addValue("nsus", nsus).addValue("ms", ms).addValue("upToDate", upToDate)
                         .addValue("failed", failed).addValue("lockStuck", lockStuck).addValue("escalate", escalate)
@@ -237,6 +238,20 @@ public class CaptureStreamRepository {
                 params().addValue("id", id).addValue("owner", owner).addValue("previous", previous)
                         .addValue("fingerprint", fingerprint).addValue("warning", CaptureStreamCode.CREDENTIAL_CHANGED.name())
                         .addValue("at", utc(at)));
+    }
+
+    /**
+     * N2-RN-25: these streams wait their turn for the first load - only those nobody reserved since {@code since} (the
+     * start of the tick: one the other instance took meanwhile is not waiting). The first time is kept; a cycle that
+     * runs clears it ({@link #recordCycleEnd}).
+     */
+    public int markWaiting(Collection<String> ids, Instant since, Instant at) {
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        return jdbc.update("UPDATE capture_stream SET first_load_waiting_at = COALESCE(first_load_waiting_at, :at)"
+                        + " WHERE id IN (:ids) AND (last_attempt_at IS NULL OR last_attempt_at < :since)",
+                params().addValue("ids", ids).addValue("since", utc(since)).addValue("at", utc(at)));
     }
 
     private static MapSqlParameterSource params() {

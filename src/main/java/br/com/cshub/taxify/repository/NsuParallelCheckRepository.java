@@ -143,6 +143,17 @@ public class NsuParallelCheckRepository {
                 new MapSqlParameterSource().addValue("firm", firmId.toString()).addValue("from", Date.valueOf(from)), MAPPER);
     }
 
+    /** The days of many firms from {@code from} on, newest first (one query - the platform's list per firm). */
+    public List<CheckRow> findSinceOfFirms(Collection<UUID> firmIds, LocalDate from) {
+        if (firmIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query("SELECT " + COLUMNS + " FROM nsu_parallel_checks WHERE firm_id IN (:firms) AND check_date >= :from"
+                        + " ORDER BY check_date DESC",
+                new MapSqlParameterSource().addValue("firms", firmIds.stream().map(UUID::toString).toList())
+                        .addValue("from", Date.valueOf(from)), MAPPER);
+    }
+
     /**
      * N2-RN-09: the platform asks for the firm's run of the day; the minute routine does it. The request is kept apart
      * ({@code run_requested_at}): a day already evaluated keeps its result until the new run replaces it; a day without

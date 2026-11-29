@@ -213,6 +213,33 @@ public class SiegNsuProperties {
         this.exitRequiredDays = exitRequiredDays;
     }
 
+    /**
+     * TAXIFY_SIEG_NSU_FIRST_LOADS_PER_INSTANCE (N2-RN-25): firms in the first load (or behind) run by one instance per
+     * tick, after every firm up to date; the others wait their turn ({@code FIRST_LOAD_WAITING}).
+     */
+    private int firstLoadsPerInstance = 1;
+    /**
+     * TAXIFY_SIEG_NSU_TICK_HARD_DEADLINE_SECONDS (N2-RN-26): from the start of the tick, no cycle goes past this (below
+     * the 300 s of the cron), whatever its own budget.
+     */
+    private int tickHardDeadlineSeconds = 270;
+
+    public int getFirstLoadsPerInstance() {
+        return firstLoadsPerInstance;
+    }
+
+    public void setFirstLoadsPerInstance(int firstLoadsPerInstance) {
+        this.firstLoadsPerInstance = firstLoadsPerInstance;
+    }
+
+    public int getTickHardDeadlineSeconds() {
+        return tickHardDeadlineSeconds;
+    }
+
+    public void setTickHardDeadlineSeconds(int tickHardDeadlineSeconds) {
+        this.tickHardDeadlineSeconds = tickHardDeadlineSeconds;
+    }
+
     public int getLockWaitCyclesToFail() {
         return lockWaitCyclesToFail;
     }
