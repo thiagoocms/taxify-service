@@ -22,5 +22,11 @@ public enum FirmEventType {
     /** Cadastro não verificado apagado pelo expurgo (F1-RN-03) - sem dado pessoal. */
     UNVERIFIED_PURGED,
     /** O ADMIN pediu a contratação do Taxify com o checkout desligado (spec 2026-11-29, CC-RN-04). */
-    CONTACT_REQUESTED
+    CONTACT_REQUESTED,
+    /** The first plan assigned to the firm (spec 2026-11-29-vinculo-escritorio-plano, VP-RN-18). */
+    PLAN_ASSIGNED,
+    /** The firm's plan replaced by another plan, version, tier or cycle (VP-RN-07). */
+    PLAN_CHANGED,
+    /** The firm's plan ended by the platform, the conversion to trial or the cancellation (VP-RN-08). */
+    PLAN_ENDED
 }

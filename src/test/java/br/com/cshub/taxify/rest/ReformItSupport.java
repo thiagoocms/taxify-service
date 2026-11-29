@@ -142,6 +142,7 @@ final class ReformItSupport {
         for (Map<String, Object> user : users) {
             jdbc.update("DELETE FROM documents WHERE id = ?", user.get("document_id"));
         }
+        jdbc.update("DELETE FROM firm_plan_assignments WHERE accounting_firm_id = ?", firm);
         jdbc.update("DELETE FROM firm_subscription_events WHERE accounting_firm_id = ?", firm);
         jdbc.update("DELETE FROM firm_subscriptions WHERE accounting_firm_id = ?", firm);
         jdbc.update("DELETE FROM accounting_firms WHERE id = ?", firm);

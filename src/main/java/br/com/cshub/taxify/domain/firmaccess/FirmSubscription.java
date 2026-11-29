@@ -39,7 +39,7 @@ public class FirmSubscription extends AbstractAuditingEntity {
     @Column(name = "accounting_firm_id", length = 36, nullable = false, updatable = false)
     private UUID accountingFirmId;
 
-    /** Plano Taxify (fase 2); nulo na fase 1. */
+    /** Plano Taxify do vínculo atual (cópia para filtro; a verdade é firm_plan_assignments); nulo sem vínculo. */
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "platform_plan_id", length = 36)
     private UUID platformPlanId;
@@ -129,6 +129,11 @@ public class FirmSubscription extends AbstractAuditingEntity {
 
     public UUID getPlatformPlanId() {
         return platformPlanId;
+    }
+
+    /** A copy of the plan of the current assignment, for filtering (spec 2026-11-29-vinculo-escritorio-plano). */
+    public void setPlatformPlanId(UUID platformPlanId) {
+        this.platformPlanId = platformPlanId;
     }
 
     public FirmSubscriptionStatus getStatus() {
