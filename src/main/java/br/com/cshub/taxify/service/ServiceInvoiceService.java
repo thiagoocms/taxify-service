@@ -58,11 +58,14 @@ public class ServiceInvoiceService {
     private final FirmIntegrationService firmIntegrationService;
     private final CompanyValidation companyValidation;
     private final Clock clock;
+    private final FiscalXmlEventService eventService;
     private static final String NFSE_TYPE = "NFSE";
 
     public ServiceInvoiceService(NfseRepository repository, FiscalXmlFileStorage fileStorage, SiegClient siegClient,
-                                 FirmIntegrationService firmIntegrationService, CompanyValidation companyValidation, Clock clock) {
+                                 FirmIntegrationService firmIntegrationService, CompanyValidation companyValidation, Clock clock,
+                                 FiscalXmlEventService eventService) {
         this.clock = clock;
+        this.eventService = eventService;
         this.repository = repository;
         this.fileStorage = fileStorage;
         this.siegClient = siegClient;
@@ -272,6 +275,8 @@ public class ServiceInvoiceService {
         }
         invoice.setXmlFilePath(fileStorage.storeForTransaction(company.getId(), "NFSE-" + nfse.accessKey(), xml));
         repository.save(invoice);
+        // FD-RN-07: the national events (cancelamento) that arrived before the note - by the NSU or an upload - apply now
+        eventService.linkPendingEvents(invoice);
         return Stored.NEW;
     }
 

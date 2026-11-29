@@ -46,6 +46,8 @@ import static org.mockito.Mockito.when;
 class ServiceInvoiceServiceTest {
 
     @Mock
+    private FiscalXmlEventService eventService;
+    @Mock
     private NfseRepository repository;
     @Mock
     private FiscalXmlFileStorage fileStorage;
@@ -62,7 +64,7 @@ class ServiceInvoiceServiceTest {
     @BeforeEach
     void setUp() {
         service = new ServiceInvoiceService(repository, fileStorage, siegClient, firmIntegrationService, companyValidation,
-                Clock.system(ZoneId.of("America/Recife")));
+                Clock.system(ZoneId.of("America/Recife")), eventService);
         company = new Company(UUID.randomUUID());
         company.setDocument(new Document("11222333000181", DocumentTypeEnum.CNPJ));
         AccountingFirm firm = new AccountingFirm();
@@ -92,6 +94,15 @@ class ServiceInvoiceServiceTest {
     }
 
     @Test
+    void aNewNoteTakesOverTheNationalEventsThatArrivedBeforeIt() {
+        assertThat(service.store(company, bytes(NfseXmlTest.national("1", "2")), "SIEG")).isEqualTo(ServiceInvoiceService.Stored.NEW);
+
+        ArgumentCaptor<Nfse> saved = ArgumentCaptor.captor();
+        verify(repository).save(saved.capture());
+        verify(eventService).linkPendingEvents(saved.getValue());
+    }
+
+    @Test
     void aKnownNoteIsSkippedButTakesACancellation() {
         Nfse known = TestNotes.nfse(company, "TOMADA", "100.00");
         when(repository.findByCompany_IdAndAccessKey(company.getId(), "ABRASF-2611606-55444333000122-4567")).thenReturn(Optional.of(known));
@@ -103,6 +114,7 @@ class ServiceInvoiceServiceTest {
         service.store(company, bytes(canceled), "SIEG");
         assertThat(known.isCanceled()).isTrue();
         verify(fileStorage, never()).storeForTransaction(any(), anyString(), any());
+        verify(eventService, never()).linkPendingEvents(any());
     }
 
     @Test
