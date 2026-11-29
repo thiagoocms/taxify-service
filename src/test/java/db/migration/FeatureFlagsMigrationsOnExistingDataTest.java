@@ -19,8 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * V91_17 to V91_18 (spec 2026-11-29-rollout-funcionalidades-mvp, B-ROM-01, CT-26) over a database that already had
- * data: taken to V91_16, a firm written by the old version, then the feature catalog migrations. Checks the four new
+ * V91_18 to V91_19 (spec 2026-11-29-rollout-funcionalidades-mvp, B-ROM-01, CT-26) over a database that already had
+ * data: taken to V91_17, a firm written by the old version, then the feature catalog migrations. Checks the four new
  * tables, the seed of section 5.1 (stages, "exige Tony", the SEEDED events by {@code system}, {@code revision = 1}), the
  * keys, that the old data stays untouched and that running the seed again duplicates nothing nor changes a row.
  *
@@ -66,7 +66,7 @@ class FeatureFlagsMigrationsOnExistingDataTest {
 
     @Test
     void createsTheCatalogAndSeedsItOnceOverExistingData() {
-        flyway("91.16").migrate();
+        flyway("91.17").migrate();
         JdbcTemplate jdbc = jdbc(SCRATCH);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_name IN"
                 + " ('feature_flags','feature_flag_firms','feature_flag_events','feature_flag_revision')", Integer.class, SCRATCH)).isZero();
@@ -106,8 +106,8 @@ class FeatureFlagsMigrationsOnExistingDataTest {
         // CT-26: the seed again (and over a row changed meanwhile) duplicates nothing and changes no row
         jdbc.update("UPDATE feature_flags SET stage = 'PILOT', version = 3 WHERE flag_key = 'taxify.reform.ibs-cbs-calculator'");
         jdbc.update("UPDATE feature_flag_revision SET revision = 9 WHERE id = 1");
-        V91_18__FeatureFlagSeed.seed(jdbc, LocalDateTime.of(2026, 12, 1, 9, 0));
-        V91_18__FeatureFlagSeed.seed(jdbc, LocalDateTime.of(2026, 12, 1, 9, 0));
+        V91_19__FeatureFlagSeed.seed(jdbc, LocalDateTime.of(2026, 12, 1, 9, 0));
+        V91_19__FeatureFlagSeed.seed(jdbc, LocalDateTime.of(2026, 12, 1, 9, 0));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feature_flags", Integer.class)).isEqualTo(4);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feature_flag_events", Integer.class)).isEqualTo(4);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feature_flag_revision", Integer.class)).isEqualTo(1);

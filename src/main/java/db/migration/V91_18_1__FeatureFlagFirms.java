@@ -5,9 +5,9 @@ package db.migration;
  * {@code BETA}. The console replaces the whole list (at most 500 firms); a soft-deleted firm stays here but is never
  * shown nor evaluated.
  */
-public class V91_17_1__FeatureFlagFirms extends TableMigration {
+public class V91_18_1__FeatureFlagFirms extends TableMigration {
 
-    public V91_17_1__FeatureFlagFirms() {
+    public V91_18_1__FeatureFlagFirms() {
         super("feature_flag_firms");
         lockWaitSeconds(5);
 

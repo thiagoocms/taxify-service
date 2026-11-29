@@ -6,9 +6,9 @@ package db.migration;
  * {@code after_value} are {@code text}: a firm list change keeps the ids that came in and went out (up to 500 of each,
  * past the 4000 characters of a varchar).
  */
-public class V91_17_2__FeatureFlagEvents extends TableMigration {
+public class V91_18_2__FeatureFlagEvents extends TableMigration {
 
-    public V91_17_2__FeatureFlagEvents() {
+    public V91_18_2__FeatureFlagEvents() {
         super("feature_flag_events");
         lockWaitSeconds(5);
 

@@ -22,7 +22,7 @@ import java.util.UUID;
  * <p>Idempotent: every insert is {@code INSERT ... SELECT ... WHERE NOT EXISTS}, so running it again (or over rows written
  * by hand) duplicates nothing and changes no row that is already there.
  */
-public class V91_18__FeatureFlagSeed extends BaseJavaMigration {
+public class V91_19__FeatureFlagSeed extends BaseJavaMigration {
 
     static final String SEED_REASON = "Semente do catálogo de funcionalidades (spec 2026-11-29-rollout-funcionalidades-mvp).";
 

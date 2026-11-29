@@ -2,7 +2,7 @@ package br.com.cshub.taxify.rest;
 
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
 import br.com.cshub.taxify.support.LocalDatabaseOnly;
-import db.migration.V91_18__FeatureFlagSeed;
+import db.migration.V91_19__FeatureFlagSeed;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -34,7 +34,7 @@ public class FeatureFlagsItConfig {
     }
 
     /**
-     * Puts the catalog back as the seed left it (V91_18): the stages, no kill switch, version 0, no firm, only the
+     * Puts the catalog back as the seed left it (V91_19): the stages, no kill switch, version 0, no firm, only the
      * SEEDED events, and moves the revision so every photo reloads. Only these tests change the catalog.
      */
     static void resetCatalog(JdbcTemplate jdbc) {
@@ -42,7 +42,7 @@ public class FeatureFlagsItConfig {
         jdbc.update("DELETE FROM feature_flag_firms");
         jdbc.update("DELETE FROM feature_flag_events WHERE event_type <> 'SEEDED'");
         for (String key : jdbc.queryForList("SELECT flag_key FROM feature_flags", String.class)) {
-            String stage = V91_18__FeatureFlagSeed.seedStage(key);
+            String stage = V91_19__FeatureFlagSeed.seedStage(key);
             if (stage == null) {
                 jdbc.update("DELETE FROM feature_flag_events WHERE feature_flag_id = (SELECT id FROM feature_flags WHERE flag_key = ?)", key);
                 jdbc.update("DELETE FROM feature_flags WHERE flag_key = ?", key);
@@ -51,7 +51,7 @@ public class FeatureFlagsItConfig {
                         + " last_modified_date = NULL WHERE flag_key = ?", stage, key);
             }
         }
-        V91_18__FeatureFlagSeed.seed(jdbc, NOW);
+        V91_19__FeatureFlagSeed.seed(jdbc, NOW);
         jdbc.update("UPDATE feature_flag_revision SET revision = revision + 1 WHERE id = 1");
     }
 }
