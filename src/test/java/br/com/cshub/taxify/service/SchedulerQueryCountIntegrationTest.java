@@ -7,11 +7,13 @@ import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlSyncResult;
 import br.com.cshub.taxify.repository.CompanyRepository;
 import br.com.cshub.taxify.repository.FiscalXmlSyncControlRepository;
 import br.com.cshub.taxify.repository.SubscriptionRepository;
+import br.com.cshub.taxify.service.audit.AuditScheduler;
 import br.com.cshub.taxify.service.capture.CaptureCountsService;
 import br.com.cshub.taxify.service.capture.CapturePriorityService;
 import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
 import br.com.cshub.taxify.service.firmaccess.BlockedPeriodRecoveryService;
 import br.com.cshub.taxify.service.firmaccess.FirmAccessService;
+import br.com.cshub.taxify.service.pendency.PendencyScheduler;
 import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -84,6 +86,10 @@ class SchedulerQueryCountIntegrationTest {
     private NfseAdnScheduler adnScheduler;
     @Autowired
     private FiscalXmlRectificationScheduler rectificationScheduler;
+    @Autowired
+    private AuditScheduler auditScheduler;
+    @Autowired
+    private PendencyScheduler pendencyScheduler;
 
     private final Set<String> firms = new LinkedHashSet<>();
     private final Set<String> usedCnpjs = new HashSet<>();
@@ -128,7 +134,8 @@ class SchedulerQueryCountIntegrationTest {
 
     // ================================================================== measurement
 
-    private record Counts(long siegTick, long sefazCandidates, long adnCandidates, long rectificationCandidates) {
+    private record Counts(long siegTick, long sefazCandidates, long adnCandidates, long rectificationCandidates,
+                    long auditCandidates, long pendencyCandidates) {
     }
 
     private Counts measure() {
@@ -143,7 +150,9 @@ class SchedulerQueryCountIntegrationTest {
         long sefaz = statements(sefazScheduler::candidates);
         long adn = statements(adnScheduler::candidates);
         long rectification = statements(rectificationScheduler::candidates);
-        return new Counts(sieg, sefaz, adn, rectification);
+        long audit = statements(auditScheduler::candidates);
+        long pendency = statements(pendencyScheduler::candidates);
+        return new Counts(sieg, sefaz, adn, rectification, audit, pendency);
     }
 
     private long statements(Runnable round) {
