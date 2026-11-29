@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.firmaccess;
 
+import br.com.cshub.taxify.common.DuplicateKeys;
 import br.com.cshub.taxify.config.SaasProperties;
 import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
 import br.com.cshub.taxify.domain.firmaccess.FirmNotification;
@@ -156,6 +157,10 @@ public class TrialNoticeScheduler {
             reservation = notificationRepository.saveAndFlush(
                     new FirmNotification(firm.getId(), type, subscription.getTrialEndsOn(), LocalDateTime.now(clock)));
         } catch (DataIntegrityViolationException e) {
+            if (!DuplicateKeys.isDuplicateKey(e)) {
+                log.warn("trial.notice.reserve.failed firm={} type={} error={}", firm.getId(), type, e.getClass().getSimpleName());
+                throw e;
+            }
             // the other instance reserved the same notice - the unique key held
             return false;
         }

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import br.com.cshub.taxify.enumerated.BlockedReason;
 
 import java.time.LocalDate;
@@ -80,7 +81,7 @@ class TrialNoticeSchedulerTest {
         lenient().when(notifications.saveAndFlush(any(FirmNotification.class))).thenAnswer(invocation -> {
             FirmNotification notification = invocation.getArgument(0);
             if (!sent.add(notification.getType() + "@" + notification.getReferenceDate())) {
-                throw new DataIntegrityViolationException("Duplicate entry");
+                throw new DuplicateKeyException("Duplicate entry");
             }
             return notification;
         });
@@ -134,6 +135,17 @@ class TrialNoticeSchedulerTest {
 
         assertThat(scheduler.sendDue()).isZero();
         verify(mail, never()).send(any());
+    }
+
+    /** Another integrity failure on the reservation is not "the other instance": nothing is sent, the batch goes on. */
+    @Test
+    void aReservationFailureThatIsNotADuplicateSendsNothing() {
+        when(notifications.saveAndFlush(any(FirmNotification.class))).thenThrow(new DataIntegrityViolationException("fk"));
+
+        runOn(6, 9);
+
+        verify(mail, never()).send(any());
+        assertThat(sent).isEmpty();
     }
 
     @Test

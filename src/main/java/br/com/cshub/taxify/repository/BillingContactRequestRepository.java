@@ -22,6 +22,10 @@ public interface BillingContactRequestRepository extends AbstractJpaRepository<B
             + " from BillingContactRequest r join AccountingFirm f on f.id = r.accountingFirmId"
             + " left join PlatformPlan p on p.id = r.planId left join User u on u.id = r.userId";
 
+    /** The firm of a request (never changes): read before taking the firm's lock. */
+    @Query("select r.accountingFirmId from BillingContactRequest r where r.id = :id and r.deleted = false")
+    Optional<UUID> findFirmIdOf(@Param("id") UUID id);
+
     /** The firm's OPEN request (unique key uk_billing_contact_requests_open_firm). */
     Optional<BillingContactRequest> findByOpenFirmId(UUID openFirmId);
 

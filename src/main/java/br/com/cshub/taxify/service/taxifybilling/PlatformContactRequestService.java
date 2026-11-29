@@ -9,7 +9,9 @@ import br.com.cshub.taxify.enumerated.ContactRequestStatus;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.exception.ResourceNotFoundException;
 import br.com.cshub.taxify.mapper.PlatformPlanMapper;
+import br.com.cshub.taxify.repository.AccountingFirmRepository;
 import br.com.cshub.taxify.repository.BillingContactRequestRepository;
+import org.springframework.transaction.annotation.Isolation;
 import br.com.cshub.taxify.repository.ContactRequestRow;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,12 +37,14 @@ public class PlatformContactRequestService {
     static final int MAX_PAGE_SIZE = 100;
 
     private final BillingContactRequestRepository repository;
+    private final AccountingFirmRepository firmRepository;
     private final ChangeStamps changeStamps;
     private final MessageService messageService;
 
-    public PlatformContactRequestService(BillingContactRequestRepository repository, ChangeStamps changeStamps,
-                                         MessageService messageService) {
+    public PlatformContactRequestService(BillingContactRequestRepository repository, AccountingFirmRepository firmRepository,
+                                         ChangeStamps changeStamps, MessageService messageService) {
         this.repository = repository;
+        this.firmRepository = firmRepository;
         this.changeStamps = changeStamps;
         this.messageService = messageService;
     }
@@ -52,12 +56,16 @@ public class PlatformContactRequestService {
     }
 
     /** OPEN → HANDLED with who, when and the note; handling an already handled request changes nothing. */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PlatformContactRequestDTO handle(UUID id, String note) {
         String cleanNote = note == null || note.isBlank() ? null : note.strip();
         if (cleanNote != null && cleanNote.length() > BillingContactRequest.NOTE_MAX) {
             throw new BadRequestException(NOTE_INVALID, messageService.getMessage(NOTE_INVALID));
         }
+        UUID firmId = repository.findFirmIdOf(id).orElseThrow(this::notFound);
+        // the firm's lock first, as the firm's own request does (ContactRequestWriter): handling and the firm asking
+        // again never overlap, and the row is read after it (READ COMMITTED)
+        firmRepository.lock(firmId);
         BillingContactRequest request = repository.findFirstByIdAndDeletedIsFalse(id).orElseThrow(this::notFound);
         Stamp stamp = changeStamps.now();
         if (request.handle(stamp.login(), stamp.at(), cleanNote)) {

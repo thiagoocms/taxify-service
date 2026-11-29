@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.rest;
 
+import br.com.cshub.taxify.support.LocalDatabaseOnly;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -113,6 +114,8 @@ final class ReformItSupport {
     }
 
     void removeFirm(String firm) {
+        // the cleanup runs in @AfterEach even when the assume of @BeforeEach aborted: never outside a local MySQL
+        LocalDatabaseOnly.requireLocal(jdbc);
         List<String> companies = jdbc.queryForList("SELECT id FROM companies WHERE accounting_firm_id = ?", String.class, firm);
         for (String company : companies) {
             jdbc.update("DELETE e FROM stock_credit_survey_events e JOIN stock_credit_surveys s ON s.id = e.survey_id"

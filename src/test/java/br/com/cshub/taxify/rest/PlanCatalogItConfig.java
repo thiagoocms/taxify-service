@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.rest;
 
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
+import br.com.cshub.taxify.support.LocalDatabaseOnly;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -59,6 +60,8 @@ public class PlanCatalogItConfig {
 
     /** Every row of the area's tables: only these tests write them (the catalog is global, not per firm). */
     static void cleanCatalog(JdbcTemplate jdbc) {
+        // DELETE without WHERE: never anywhere but a local MySQL (it runs in @AfterEach, even after an aborted assume)
+        LocalDatabaseOnly.requireLocal(jdbc);
         jdbc.update("DELETE FROM billing_contact_requests");
         jdbc.update("DELETE FROM platform_plan_events");
         jdbc.update("DELETE FROM platform_plan_version_modules");

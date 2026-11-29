@@ -2,6 +2,7 @@ package br.com.cshub.taxify.support;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
@@ -23,6 +24,8 @@ import java.lang.annotation.Target;
 @Documented
 @Inherited
 @Tag(IntegrationTest.TAG)
+// the JDBC URL of the Spring context must be local too: otherwise nothing of the class runs, its cleanups included
+@ExtendWith(LocalDatabaseOnly.class)
 @EnabledIfEnvironmentVariable(named = "DB_HOST", matches = "localhost|127\\.0\\.0\\.1",
         disabledReason = "integration test: only against a local MySQL (DB_HOST=localhost)")
 public @interface IntegrationTest {
