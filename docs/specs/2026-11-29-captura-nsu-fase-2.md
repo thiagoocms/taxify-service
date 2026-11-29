@@ -205,6 +205,12 @@ Formato de erro único `{timestamp, status, code, message, details}`, campos ext
 null` (sem a chave nem a máscara), `preconditions [{code, ok}]` com `code` ∈ `CREDENTIAL_OK`, `NOT_BLOCKED`,
 `TERMS_ACCEPTED`, `HAS_SIEG_COMPANIES`.
 
+**Implementado na B-N2-01 (onda 1):** `parallelExit {approvedAt (UTC, ISO com offset), approvedBy, kind, reason}`,
+`overdue`, `ready`, `streakDays`, `requiredDays` no `CaptureProvider` (GET, PUT e a resposta do `parallel-exit`);
+`credential` e `preconditions` ficam para a B-N2-07. Até a B-N2-02, `streakDays = 0` e `ready = false` (só `OVERRIDE`
+encerra). `kind = "DIRECT"` no `POST` = 400 (`invalidField = kind`). A sequência recomeça no dia em que a aprovação é
+limpa (coluna `parallel_streak_from`, V90_7).
+
 **`ParallelReport`:** `{firmId, effectiveMode, parallelUntil, overdue, ready, streakDays, requiredDays,
 crossesMonthTurn, days: [{checkDate, result: "PASSED" | "FAILED" | "SKIPPED", checks: {onlyPeriod, onlyPeriodByType:
 {NFE, NFCE, NFSE}, countShortfall, countShortfallByType: {NFE, NFCE}, countsMissing, cteCountDiff, periodEventsFound,

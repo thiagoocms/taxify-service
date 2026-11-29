@@ -47,6 +47,11 @@ public class SiegNsuProperties {
     private int parallelDays = 30;
     /** Retries of a 429 in a row before the tick stops (each with the 1, 2, 4... s backoff). */
     private int rateLimitedRetries = 4;
+    /**
+     * TAXIFY_SIEG_NSU_EXIT_REQUIRED_DAYS: the days in a row the exit criterion must pass for the firms other than the
+     * platform's (N2-RN-08, N2-RN-24); the platform firm (CS Hub) always needs 30 (NSU-RN-14).
+     */
+    private int exitRequiredDays = 30;
 
     public boolean isEnabled() {
         return enabled;
@@ -190,5 +195,13 @@ public class SiegNsuProperties {
 
     public void setRateLimitedRetries(int rateLimitedRetries) {
         this.rateLimitedRetries = rateLimitedRetries;
+    }
+
+    public int getExitRequiredDays() {
+        return Math.max(1, exitRequiredDays);
+    }
+
+    public void setExitRequiredDays(int exitRequiredDays) {
+        this.exitRequiredDays = exitRequiredDays;
     }
 }

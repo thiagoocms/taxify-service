@@ -1,6 +1,8 @@
 package br.com.cshub.taxify.rest;
 
 import br.com.cshub.taxify.config.CapturePanelProperties;
+import br.com.cshub.taxify.enumerated.ParallelExitKind;
+import br.com.cshub.taxify.enumerated.ParallelExitReason;
 import br.com.cshub.taxify.enumerated.PlanServiceEnum;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
 import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
@@ -38,7 +40,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CopyOnWriteArrayList;
 import br.com.cshub.taxify.support.IntegrationTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -335,8 +337,9 @@ class CapturePanelNotConfiguredIntegrationTest {
                 PlanServiceEnum.SEFAZ_INTEGRATION, PlanServiceEnum.NFSE_NATIONAL_INTEGRATION);
         String company = companies(firm, full, randomCnpjs(1), List.of("Varejo NSU Ltda")).getFirst();
         siegUpToDate(List.of(company));
-        // the parallel ended yesterday: the NSU replaces the period mode
+        // the parallel's exit approved (N2-RN-01): the NSU replaces the period mode
         nsuModeService.configure(UUID.fromString(firm), RetrievalMode.NSU, TODAY.minusDays(1), "it");
+        nsuModeService.approveExit(UUID.fromString(firm), ParallelExitKind.OVERRIDE, ParallelExitReason.OTHER, null, "it");
         assertThat(nsuModeService.mode(UUID.fromString(firm))).isEqualTo(NsuModeService.Mode.NSU);
         user(firm, "admin.nsu", "ADMIN", null);
         String admin = token("admin.nsu");

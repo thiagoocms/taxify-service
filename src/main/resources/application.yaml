@@ -301,6 +301,8 @@ taxify:
     start-margin-min: ${TAXIFY_SIEG_NSU_START_MARGIN_MIN:2000}
     search-probe-limit: ${TAXIFY_SIEG_NSU_SEARCH_PROBE_LIMIT:10}
     parallel-days: ${TAXIFY_SIEG_NSU_PARALLEL_DAYS:30}
+    # Dias seguidos aprovados no critério de saída do paralelo para os escritórios fora o da plataforma (o CS Hub usa 30).
+    exit-required-days: ${TAXIFY_SIEG_NSU_EXIT_REQUIRED_DAYS:30}
   # Fila do modo por período (NSU-RN-28, 29). queue-manual-requests=false mantém o "Sincronizar" síncrono de hoje
   # (o front atual); true passa a enfileirar com a resposta 202 nova. credential-limiter=false mantém o limitador em
   # memória de 2 req/min por instância; true conta no banco por API key e endpoint (baixar-xmls e contar-xmls).

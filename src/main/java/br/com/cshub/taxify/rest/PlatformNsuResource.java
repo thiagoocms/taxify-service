@@ -11,6 +11,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -53,7 +54,22 @@ public class PlatformNsuResource {
     @PutMapping("/firms/{firmId}/capture-providers")
     public ResponseEntity<NsuDTOs.CaptureProvider> configure(@PathVariable UUID firmId,
                                                              @RequestBody(required = false) NsuDTOs.CaptureProviderRequest request) {
+        return ResponseEntity.ok(service.configure(firmId, request, actor()));
+    }
+
+    /**
+     * N2-RN-02: ends the parallel. {@code kind} CRITERIA_MET or OVERRIDE, {@code reason} of the closed list (required
+     * with OVERRIDE). 409 {@code error.capture.nsu.parallel.not.ready} / {@code not.active}; 400
+     * {@code error.capture.filter.invalid}.
+     */
+    @PostMapping("/firms/{firmId}/capture-providers/parallel-exit")
+    public ResponseEntity<NsuDTOs.CaptureProvider> exitParallel(@PathVariable UUID firmId,
+                                                                @RequestBody(required = false) NsuDTOs.ParallelExitRequest request) {
+        return ResponseEntity.ok(service.exitParallel(firmId, request, actor()));
+    }
+
+    private String actor() {
         String actor = currentUserService.getCurrentUser().map(User::getLogin).orElse("system");
-        return ResponseEntity.ok(service.configure(firmId, request, actor.length() > 50 ? actor.substring(0, 50) : actor));
+        return actor.length() > 50 ? actor.substring(0, 50) : actor;
     }
 }
