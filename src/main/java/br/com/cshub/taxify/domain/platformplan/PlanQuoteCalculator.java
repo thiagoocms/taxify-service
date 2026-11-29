@@ -37,17 +37,41 @@ public final class PlanQuoteCalculator {
             return Optional.empty();
         }
         Tier tier = null;
-        BigDecimal monthly;
         if (terms.tiered()) {
-            long lookup = Math.max(1, counted);
-            tier = terms.tiers().stream().filter(candidate -> candidate.contains(lookup)).findFirst().orElse(null);
+            tier = tierFor(terms, counted).orElse(null);
             if (tier == null) {
                 return Optional.empty();
             }
-            monthly = tier.monthlyAmount();
-        } else {
-            monthly = terms.monthlyAmount();
         }
+        return priced(versionNumber, terms, counted, tier);
+    }
+
+    /** The tier a count of companies falls into (CC-RN-01b; 0 falls into the first); empty for FIXED or past the last. */
+    public static Optional<Tier> tierFor(PlanVersionTerms terms, long companies) {
+        if (!terms.tiered()) {
+            return Optional.empty();
+        }
+        long lookup = Math.max(1, companies);
+        return terms.tiers().stream().filter(candidate -> candidate.contains(lookup)).findFirst();
+    }
+
+    /**
+     * The quote with a given tier (VP-RN-04: the tier the CS Hub chose, which may be above the count), without the
+     * company limit (the assignment handles "above the limit" itself, VP-RN-10). {@code tier} null for FIXED. Empty with
+     * the price TO_DEFINE.
+     */
+    public static Optional<PlanQuote> quoteForTier(int versionNumber, PlanVersionTerms terms, long companies, Tier tier) {
+        if (terms.priceStatus() == null || !terms.priceStatus().hasValues()) {
+            return Optional.empty();
+        }
+        if (terms.tiered() && tier == null) {
+            return Optional.empty();
+        }
+        return priced(versionNumber, terms, Math.max(0, companies), terms.tiered() ? tier : null);
+    }
+
+    private static Optional<PlanQuote> priced(int versionNumber, PlanVersionTerms terms, long counted, Tier tier) {
+        BigDecimal monthly = tier != null ? tier.monthlyAmount() : terms.monthlyAmount();
         if (monthly == null) {
             return Optional.empty();
         }

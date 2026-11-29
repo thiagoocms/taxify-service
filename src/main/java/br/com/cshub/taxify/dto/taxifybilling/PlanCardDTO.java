@@ -16,7 +16,9 @@ import java.util.UUID;
  * A plan card of the showcase (CC-RN-03): the plan's current name and description, its version's price, limits,
  * modules (labels defined in the code, CC-RN-01a), tiers ({@code null} for FIXED), whether the usage fits and the quote
  * with its memory ({@code null} with the price TO_DEFINE or above the company limit). {@code visibility} and
- * {@code versionStatus} only in the platform's preview.
+ * {@code versionStatus} only in the platform's preview. {@code current}: the plan assigned to the firm now (VP-RN-15,
+ * the "Seu plano" seal). {@code versionId}: the version the card shows (the one an assignment would take, the
+ * {@code planVersionId} of {@code PUT /platform/firms/{id}/plan}).
  */
 public record PlanCardDTO(UUID id,
                           String code,
@@ -33,7 +35,9 @@ public record PlanCardDTO(UUID id,
                           boolean fitsUsage,
                           Quote quote,
                           @JsonInclude(JsonInclude.Include.NON_NULL) PlanVisibility visibility,
-                          @JsonInclude(JsonInclude.Include.NON_NULL) PlanVersionStatus versionStatus) {
+                          @JsonInclude(JsonInclude.Include.NON_NULL) PlanVersionStatus versionStatus,
+                          boolean current,
+                          UUID versionId) {
 
     public record Module(String code, String label) {
     }

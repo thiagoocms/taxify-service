@@ -62,6 +62,7 @@ public class PlanCatalogItConfig {
     static void cleanCatalog(JdbcTemplate jdbc) {
         // DELETE without WHERE: never anywhere but a local MySQL (it runs in @AfterEach, even after an aborted assume)
         LocalDatabaseOnly.requireLocal(jdbc);
+        jdbc.update("DELETE FROM firm_plan_assignments");
         jdbc.update("DELETE FROM billing_contact_requests");
         jdbc.update("DELETE FROM platform_plan_events");
         jdbc.update("DELETE FROM platform_plan_version_modules");

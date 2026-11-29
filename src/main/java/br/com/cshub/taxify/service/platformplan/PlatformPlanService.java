@@ -18,6 +18,7 @@ import br.com.cshub.taxify.enumerated.PlanVersionStatus;
 import br.com.cshub.taxify.enumerated.PlanVisibility;
 import br.com.cshub.taxify.enumerated.PlatformPlanEventType;
 import br.com.cshub.taxify.mapper.PlatformPlanMapper;
+import br.com.cshub.taxify.repository.FirmPlanAssignmentRepository;
 import br.com.cshub.taxify.repository.PlatformPlanEventRepository;
 import br.com.cshub.taxify.repository.PlatformPlanFirmRepository;
 import br.com.cshub.taxify.repository.PlatformPlanRepository;
@@ -61,13 +62,16 @@ public class PlatformPlanService extends AbstractCrudService<PlatformPlan, UUID,
     private final PlatformPlanValidation planValidation;
     private final PlanEventRecorder events;
     private final ChangeStamps changeStamps;
+    private final FirmPlanAssignmentRepository assignmentRepository;
 
     public PlatformPlanService(PlatformPlanRepository repository, PlatformPlanMapper mapper, PlatformPlanValidation validation,
                                MessageService messageService, PlatformPlanVersionRepository versionRepository,
                                PlatformPlanFirmRepository firmRepository, PlatformPlanEventRepository eventRepository,
-                               PlanEventRecorder events, ChangeStamps changeStamps) {
+                               PlanEventRecorder events, ChangeStamps changeStamps,
+                               FirmPlanAssignmentRepository assignmentRepository) {
         super(repository, mapper, validation, messageService);
         setMessageNotFound(PlatformPlanValidation.NOT_FOUND);
+        this.assignmentRepository = assignmentRepository;
         this.planRepository = repository;
         this.versionRepository = versionRepository;
         this.firmRepository = firmRepository;
@@ -97,9 +101,10 @@ public class PlatformPlanService extends AbstractCrudService<PlatformPlan, UUID,
             }
         }
         Map<UUID, Integer> privateFirms = firmRepository.countByPlan(ids);
+        Map<UUID, Long> subscriptions = assignmentRepository.countCurrentByPlan(ids);
         return plans.stream()
                 .map(plan -> planMapper.toSummary(plan, privateFirms.getOrDefault(plan.getId(), 0), published.get(plan.getId()),
-                        drafts.get(plan.getId()), subscriptionsOf(plan.getId())))
+                        drafts.get(plan.getId()), subscriptions.getOrDefault(plan.getId(), 0L)))
                 .toList();
     }
 
@@ -212,11 +217,11 @@ public class PlatformPlanService extends AbstractCrudService<PlatformPlan, UUID,
     }
 
     /**
-     * Subscriptions on the plan. Delivery 1 has none (billing_subscriptions comes with the checkout, delivery 2): no plan
-     * is in use yet, and the list shows 0.
+     * Subscriptions on the plan: its current firm assignments (spec 2026-11-29-vinculo-escritorio-plano, CT-VP-29). The
+     * gateway's subscriptions (delivery 2) will point to an assignment, so this stays the count.
      */
     long subscriptionsOf(UUID planId) {
-        return 0;
+        return assignmentRepository.countCurrentByPlan(planId);
     }
 
     private void lockOrNotFound(UUID planId) {

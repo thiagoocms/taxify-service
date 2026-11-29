@@ -52,6 +52,6 @@ public class FirmAccessResource {
                 .orElseGet(() -> accessService.accessOf(currentFirmService.requireId()));
         return ResponseEntity.ok(mapper.toModel(access, planLimitService.limitsFor(access),
                 platformAdminService.isCurrentUserPlatformAdmin(), recoveryService.pendingMonths(access.firmId()),
-                capturePanelProperties.isPlatformEnabled()));
+                capturePanelProperties.isPlatformEnabled(), planLimitService.planLimitsEnforced()));
     }
 }

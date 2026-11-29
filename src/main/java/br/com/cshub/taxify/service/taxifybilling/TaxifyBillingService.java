@@ -6,7 +6,14 @@ import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.config.SaasProperties;
 import br.com.cshub.taxify.config.TaxifyBillingProperties;
 import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
+import br.com.cshub.taxify.domain.platformplan.FirmPlanAssignment;
 import br.com.cshub.taxify.domain.platformplan.PlanQuote;
+import br.com.cshub.taxify.domain.platformplan.PlanQuoteCalculator;
+import br.com.cshub.taxify.domain.platformplan.PlanVersionTerms.Tier;
+import br.com.cshub.taxify.dto.platformplan.FirmPlanDTO;
+import br.com.cshub.taxify.dto.platformplan.PlanLimitsDTO;
+import br.com.cshub.taxify.mapper.PlanAssignmentMapper;
+import br.com.cshub.taxify.service.platformplan.PlatformFirmPlanService;
 import br.com.cshub.taxify.domain.taxifybilling.BillingContactRequest;
 import br.com.cshub.taxify.domain.taxifybilling.BillingContactRequest.Choice;
 import br.com.cshub.taxify.domain.taxifybilling.BillingDataMasks;
@@ -64,12 +71,17 @@ public class TaxifyBillingService {
     private final SaasProperties saasProperties;
     private final MessageService messageService;
     private final Clock clock;
+    private final PlatformFirmPlanService planService;
+    private final PlanAssignmentMapper assignmentMapper;
 
     public TaxifyBillingService(CurrentUserService currentUserService, PlanShowcaseService showcaseService,
                                 FirmAccessService accessService, AccountingFirmRepository firmRepository,
                                 BillingContactRequestRepository requestRepository, ContactRequestWriter writer,
                                 MailSender mailSender, TaxifyBillingProperties properties, SaasProperties saasProperties,
-                                MessageService messageService, Clock clock) {
+                                MessageService messageService, Clock clock, PlatformFirmPlanService planService,
+                                PlanAssignmentMapper assignmentMapper) {
+        this.planService = planService;
+        this.assignmentMapper = assignmentMapper;
         this.currentUserService = currentUserService;
         this.showcaseService = showcaseService;
         this.accessService = accessService;
@@ -102,7 +114,33 @@ public class TaxifyBillingService {
                         PlatformPlanMapper.recife(request.getRequestedAt())))
                 .orElse(null);
         return new TaxifyBillingDTO(access.status(), access.readOnly(), access.reason(), admin, properties.isCheckoutActive(),
-                properties.offeredMethods(), null, open, billingData(firm), admin && contractable(access));
+                properties.offeredMethods(), null, open, billingData(firm), admin && contractable(access),
+                currentPlan(firmId, admin));
+    }
+
+    /**
+     * VP-RN-15: the firm's own plan (never another firm's: only the logged-in user's firm reaches here). Amounts and
+     * memory only for the ADMIN (P-VP-07); the internal note never.
+     */
+    private TaxifyBillingDTO.CurrentPlan currentPlan(UUID firmId, boolean admin) {
+        PlatformFirmPlanService.PlanState state = planService.state(firmId);
+        FirmPlanAssignment current = state.current();
+        if (current == null) {
+            return null;
+        }
+        Tier mismatch = state.mismatch();
+        FirmPlanDTO.TierMismatch tierMismatch = mismatch == null ? null : new FirmPlanDTO.TierMismatch(mismatch.fromCompanies(),
+                mismatch.toCompanies(), admin ? mismatch.monthlyAmount().setScale(PlanQuoteCalculator.MONEY_SCALE,
+                PlanQuoteCalculator.ROUNDING) : null);
+        return new TaxifyBillingDTO.CurrentPlan(state.currentPlanName(), current.getVersionNumber(), current.getPriceStatus(),
+                current.getCycle(), current.getStartsOn(), PlanAssignmentMapper.range(current.getTierFrom(), current.getTierTo()),
+                new PlanLimitsDTO(current.getMaxCompanies(), current.getMaxUsers()),
+                new FirmPlanDTO.Usage(state.companiesInUse(), state.usersInUse()),
+                new FirmPlanDTO.OverLimit(state.companiesOver(), state.usersOver()), tierMismatch,
+                assignmentMapper.modules(current),
+                admin ? current.getCycleAmount() : null, admin ? current.getMonthlyAmount() : null,
+                admin ? PlatformFirmPlanService.monthlyEquivalent(current) : null,
+                admin ? current.memoryLines() : null, saasProperties.isPlanLimitsEnforced());
     }
 
     /** {@code GET /billing-taxify/plans} (CC-RN-03): every profile sees the same showcase. */

@@ -193,6 +193,10 @@ taxify:
     trial-days: ${TAXIFY_TRIAL_DAYS:14}
     trial-max-companies: ${TAXIFY_TRIAL_MAX_COMPANIES:5}
     trial-max-users: ${TAXIFY_TRIAL_MAX_USERS:2}
+    # VP-RN-09: com true, o cadastro de empresa ou usuário acima do limite do plano vinculado ao escritório é recusado
+    # (409). Desligado (padrão): só o aviso na tela e o log plan.limit.would.block. Não mexe no limite do teste.
+    # Ligar na EC2: Tony.
+    plan-limits-enforced: ${TAXIFY_PLAN_LIMITS_ENFORCED:false}
     signup-max-per-ip-per-day: ${TAXIFY_SIGNUP_MAX_PER_IP_PER_DAY:3}
     email-verification-hours: ${TAXIFY_EMAIL_VERIFICATION_HOURS:24}
     email-resend-per-hour: ${TAXIFY_EMAIL_RESEND_PER_HOUR:3}

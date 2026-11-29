@@ -156,6 +156,21 @@ public class SaasProperties {
         this.trialMaxUsers = trialMaxUsers;
     }
 
+    /**
+     * TAXIFY_PLAN_LIMITS_ENFORCED (VP-RN-09): refuses a company or user above the limit of the firm's assigned plan.
+     * Off by default: only the warning on screen and the {@code plan.limit.would.block} log. The trial limit doesn't
+     * depend on it.
+     */
+    private boolean planLimitsEnforced = false;
+
+    public boolean isPlanLimitsEnforced() {
+        return planLimitsEnforced;
+    }
+
+    public void setPlanLimitsEnforced(boolean planLimitsEnforced) {
+        this.planLimitsEnforced = planLimitsEnforced;
+    }
+
     public int getSignupMaxPerIpPerDay() {
         return signupMaxPerIpPerDay;
     }

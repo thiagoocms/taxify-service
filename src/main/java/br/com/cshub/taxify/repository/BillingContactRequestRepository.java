@@ -18,9 +18,11 @@ import java.util.UUID;
 public interface BillingContactRequestRepository extends AbstractJpaRepository<BillingContactRequest, UUID> {
 
     String ROW = "select new br.com.cshub.taxify.repository.ContactRequestRow(r.id, r.accountingFirmId, f.name, p.name,"
-            + " r.cycle, r.firmStatus, u.name, r.requestedAt, r.status, r.handledBy, r.handledAt, r.note)"
+            + " r.cycle, r.firmStatus, u.name, r.requestedAt, r.status, r.handledBy, r.handledAt, r.note,"
+            + " r.planId, r.planVersionId, v.number, r.quotedAmount)"
             + " from BillingContactRequest r join AccountingFirm f on f.id = r.accountingFirmId"
-            + " left join PlatformPlan p on p.id = r.planId left join User u on u.id = r.userId";
+            + " left join PlatformPlan p on p.id = r.planId left join PlatformPlanVersion v on v.id = r.planVersionId"
+            + " left join User u on u.id = r.userId";
 
     /** The firm of a request (never changes): read before taking the firm's lock. */
     @Query("select r.accountingFirmId from BillingContactRequest r where r.id = :id and r.deleted = false")
@@ -46,4 +48,12 @@ public interface BillingContactRequestRepository extends AbstractJpaRepository<B
             + " where r.openFirmId = :firmId")
     int closeOpen(@Param("firmId") UUID firmId, @Param("actor") String actor, @Param("at") LocalDateTime at,
                   @Param("note") String note);
+
+    /** VP-RN-17: assigning the plan from a request closes that request, when it is still the firm's open one. */
+    @Modifying(flushAutomatically = true)
+    @Query("update BillingContactRequest r set r.status = br.com.cshub.taxify.enumerated.ContactRequestStatus.HANDLED,"
+            + " r.openFirmId = null, r.handledBy = :actor, r.handledAt = :at, r.note = :note"
+            + " where r.id = :id and r.openFirmId = :firmId")
+    int closeOpenById(@Param("id") UUID id, @Param("firmId") UUID firmId, @Param("actor") String actor,
+                      @Param("at") LocalDateTime at, @Param("note") String note);
 }

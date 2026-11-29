@@ -90,6 +90,7 @@ public class PlatformContactRequestService {
     private static PlatformContactRequestDTO toModel(ContactRequestRow row) {
         return new PlatformContactRequestDTO(row.id(), row.firmId(), row.firmName(), row.planName(), row.cycle(), row.firmStatus(),
                 row.requestedBy(), PlatformPlanMapper.recife(row.requestedAt()), row.status(), row.handledBy(),
-                PlatformPlanMapper.recife(row.handledAt()), row.note());
+                PlatformPlanMapper.recife(row.handledAt()), row.note(), row.planId(), row.planVersionId(), row.planVersionNumber(),
+                row.quotedAmount());
     }
 }
