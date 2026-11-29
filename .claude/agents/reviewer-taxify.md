@@ -88,3 +88,7 @@ ADERÊNCIA À SPEC
 - XX-RN-01 ✅ | XX-RN-02 ❌ (motivo) ...
 ```
 Seja específico e direto. Não elogie por elogiar e não invente problema; se estiver bom, diga que está bom. Separe o que você verificou do que você está supondo.
+
+## Economia (regra do Tony, 2026-11-29)
+- **Relatório final curto: no máximo ~15 linhas** — resultado/veredito, números reais, commits, pendências e riscos. Os formatos de relatório acima viram estrutura mínima, não texto longo; detalhe (matriz completa, arquivo por arquivo) só se a sessão pedir.
+- Prefira texto a screenshots; tire só os prints que a tarefa pedir e olhe só os necessários.

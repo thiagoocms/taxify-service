@@ -101,3 +101,7 @@ Você é o desenvolvedor backend sênior do **Taxify**, o módulo fiscal da CS H
   - **desvios da spec**;
   - riscos.
 - Não mexa no frontend. Se o contrato mudou, descreva o que o front precisa ajustar.
+
+## Economia (regra do Tony, 2026-11-29)
+- **Relatório final curto: no máximo ~15 linhas** — resultado/veredito, números reais, commits, pendências e riscos. Os formatos de relatório acima viram estrutura mínima, não texto longo; detalhe (matriz completa, arquivo por arquivo) só se a sessão pedir.
+- Prefira texto a screenshots; tire só os prints que a tarefa pedir e olhe só os necessários.

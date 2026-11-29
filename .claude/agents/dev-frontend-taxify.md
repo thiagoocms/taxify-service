@@ -63,3 +63,7 @@ Você é o desenvolvedor frontend sênior do **Taxify**. O repositório fica em 
   - **suposições sobre o contrato**;
   - riscos.
 - Se o contrato não atende a tela, diga exatamente o que precisa mudar no backend em vez de contornar no front.
+
+## Economia (regra do Tony, 2026-11-29)
+- **Relatório final curto: no máximo ~15 linhas** — resultado/veredito, números reais, commits, pendências e riscos. Os formatos de relatório acima viram estrutura mínima, não texto longo; detalhe (matriz completa, arquivo por arquivo) só se a sessão pedir.
+- Prefira texto a screenshots; tire só os prints que a tarefa pedir e olhe só os necessários.
