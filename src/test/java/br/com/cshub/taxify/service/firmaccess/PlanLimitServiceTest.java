@@ -3,9 +3,11 @@ package br.com.cshub.taxify.service.firmaccess;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.config.SaasProperties;
 import br.com.cshub.taxify.enumerated.FirmSubscriptionStatus;
+import br.com.cshub.taxify.enumerated.PlanLimitSource;
 import br.com.cshub.taxify.exception.ConflictException;
 import br.com.cshub.taxify.repository.AccountingFirmRepository;
 import br.com.cshub.taxify.repository.CompanyRepository;
+import br.com.cshub.taxify.repository.FirmPlanAssignmentRepository;
 import br.com.cshub.taxify.repository.FirmSubscriptionRepository;
 import br.com.cshub.taxify.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,13 +45,15 @@ class PlanLimitServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final FirmSubscriptionRepository subscriptions = mock(FirmSubscriptionRepository.class);
     private final FirmAccessService access = mock(FirmAccessService.class);
+    private final FirmPlanAssignmentRepository assignments = mock(FirmPlanAssignmentRepository.class);
     private final MessageService messages = mock(MessageService.class);
     private final SaasProperties properties = new SaasProperties();
     private PlanLimitService service;
 
     @BeforeEach
     void setUp() {
-        service = new PlanLimitService(firms, companies, users, subscriptions, access, properties, messages, mock(PlatformTransactionManager.class));
+        service = new PlanLimitService(firms, companies, users, subscriptions, assignments, access, properties, messages,
+                mock(PlatformTransactionManager.class));
         lenient().when(messages.getMessage(anyString(), any(String[].class))).thenAnswer(invocation -> invocation.getArgument(0));
         lenient().when(messages.getMessage(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
     }
@@ -187,5 +191,132 @@ class PlanLimitServiceTest {
         });
         assertThat(service.limitsFor(new FirmAccess(FIRM, FirmSubscriptionStatus.ACTIVE, false, false, null, null, null, null,
                 null, null, false))).isNull();
+    }
+
+    // ------------------------------------------------------------------ VP-RN-09 to VP-RN-11: the plan's limits
+
+    /** The current assignment with these limits, before and under the lock (max companies, max users, plan name). */
+    private void plan(Integer maxCompanies, Integer maxUsers) {
+        Object[] row = {maxCompanies, maxUsers, "Fixo Maior"};
+        lenient().when(assignments.findCurrentLimits(FIRM)).thenReturn(List.<Object[]>of(row));
+        lenient().when(assignments.findCurrentLimitsLocking(FIRM.toString())).thenReturn(List.<Object[]>of(row));
+    }
+
+    /** CA-VP-10 / CT-VP-18: plan max 30, 34 in use, the key on → 409 with limitSource PLAN and the plan's text. */
+    @Test
+    void withTheKeyOnThePlanLimitRefuses() {
+        properties.setPlanLimitsEnforced(true);
+        status(FirmSubscriptionStatus.ACTIVE, false);
+        plan(30, 5);
+        companiesInUse(34);
+
+        assertThatThrownBy(() -> service.assertCompanySlot(FIRM)).isInstanceOfSatisfying(ConflictException.class, e -> {
+            assertThat(e.getCode()).isEqualTo("error.plan.limit.companies");
+            assertThat(e.getMessage()).isEqualTo("error.plan.limit.companies.plan");
+            assertThat(e.getExtras()).containsEntry("kind", "COMPANY").containsEntry("limit", 30).containsEntry("inUse", 34L)
+                    .containsEntry("planName", "Fixo Maior").containsEntry("limitSource", "PLAN");
+        });
+        verify(messages).getMessage("error.plan.limit.companies.plan", "Fixo Maior", "30", "34");
+        InOrder order = inOrder(firms, assignments, companies);
+        order.verify(firms).lock(FIRM);
+        order.verify(assignments).findCurrentLimitsLocking(FIRM.toString());
+        order.verify(companies).countInUseLocking(FIRM.toString());
+    }
+
+    /** CA-VP-10: with the key off the company is created (the log has plan.limit.would.block). */
+    @Test
+    void withTheKeyOffThePlanLimitOnlyWarns() {
+        status(FirmSubscriptionStatus.ACTIVE, false);
+        plan(30, 5);
+        companiesInUse(34);
+
+        service.assertCompanySlot(FIRM);
+
+        verify(companies).countInUseLocking(FIRM.toString());
+        assertThat(service.withCompanySlot(FIRM, () -> "criada")).contains("criada");
+    }
+
+    /** CT-VP-18 / CT-VP-20: below the limit passes, at the limit is refused (equal is not "above", but no room). */
+    @Test
+    void theEdgeOfThePlanLimit() {
+        properties.setPlanLimitsEnforced(true);
+        status(FirmSubscriptionStatus.PAST_DUE, false);
+        plan(30, 5);
+        companiesInUse(29);
+        service.assertCompanySlot(FIRM);
+        companiesInUse(30);
+        assertThatThrownBy(() -> service.assertCompanySlot(FIRM)).isInstanceOf(ConflictException.class);
+    }
+
+    /** CT-VP-19: 3 users on a plan with max 2 → 409 error.plan.limit.users with limitSource PLAN. */
+    @Test
+    void thePlanLimitsUsersToo() {
+        properties.setPlanLimitsEnforced(true);
+        status(FirmSubscriptionStatus.ACTIVE, false);
+        plan(10, 2);
+        when(users.countInUseLocking(FIRM.toString())).thenReturn(3L);
+
+        assertThatThrownBy(() -> service.assertUserSlot(FIRM)).isInstanceOfSatisfying(ConflictException.class, e -> {
+            assertThat(e.getCode()).isEqualTo("error.plan.limit.users");
+            assertThat(e.getExtras()).containsEntry("limitSource", "PLAN").containsEntry("limit", 2).containsEntry("inUse", 3L);
+        });
+    }
+
+    /** CA-VP-11 / VP-RN-13: ACTIVE without a plan, or a plan without that limit, has no limit - no lock. */
+    @Test
+    void noPlanOrAnUnlimitedPlanHasNoLimit() {
+        properties.setPlanLimitsEnforced(true);
+        status(FirmSubscriptionStatus.ACTIVE, false);
+        service.assertCompanySlot(FIRM);
+        plan(null, 5);
+        service.assertCompanySlot(FIRM);
+        assertThat(service.isLimited(FIRM)).isFalse();
+        verify(firms, never()).lock(any());
+    }
+
+    /** CT-VP-22: the trial limit stays with the key off, and now says limitSource TRIAL. */
+    @Test
+    void theTrialLimitDoesNotDependOnTheKey() {
+        status(FirmSubscriptionStatus.TRIAL, false);
+        companiesInUse(5);
+
+        assertThatThrownBy(() -> service.assertCompanySlot(FIRM)).isInstanceOfSatisfying(ConflictException.class,
+                e -> assertThat(e.getExtras()).containsEntry("limitSource", "TRIAL").containsEntry("planName", "Teste grátis"));
+        verify(assignments, never()).findCurrentLimits(any());
+    }
+
+    /** VP-RN-19: the plan ended (or changed) before the lock was taken - decided again under it, nothing counted. */
+    @Test
+    void aPlanEndedBeforeTheLockWins() {
+        properties.setPlanLimitsEnforced(true);
+        status(FirmSubscriptionStatus.ACTIVE, false);
+        when(assignments.findCurrentLimits(FIRM)).thenReturn(List.<Object[]>of(new Object[]{10, 2, "Fixo Teste"}));
+        when(assignments.findCurrentLimitsLocking(FIRM.toString())).thenReturn(List.of());
+
+        service.assertCompanySlot(FIRM);
+
+        verify(companies, never()).countInUseLocking(anyString());
+    }
+
+    /** VP-RN-15 / F-VP-04: the screen gets the plan's limits, nulls for unlimited, the source and the key. */
+    @Test
+    void theScreenGetsThePlanLimits() {
+        status(FirmSubscriptionStatus.ACTIVE, false);
+        when(companies.countInUseByFirm(FIRM)).thenReturn(12L);
+        when(users.countByAccountingFirm_IdAndDeletedIsFalse(FIRM)).thenReturn(3L);
+        plan(30, null);
+        FirmAccess active = new FirmAccess(FIRM, FirmSubscriptionStatus.ACTIVE, false, false, null, null, null, null, null, null, false);
+
+        assertThat(service.limitsFor(active)).satisfies(limits -> {
+            assertThat(limits.planName()).isEqualTo("Fixo Maior");
+            assertThat(limits.maxCompanies()).isEqualTo(30);
+            assertThat(limits.maxUsers()).isNull();
+            assertThat(limits.companiesInUse()).isEqualTo(12);
+            assertThat(limits.limitSource()).isEqualTo(PlanLimitSource.PLAN);
+            assertThat(limits.limitsEnforced()).isFalse();
+        });
+        assertThat(service.isLimited(FIRM)).isTrue();
+        plan(null, null);
+        assertThat(service.limitsFor(active)).isNull();
     }
 }
