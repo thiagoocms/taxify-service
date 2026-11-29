@@ -136,16 +136,17 @@ public class NsuLotWriter {
                 failureRepository.insertStillFailing(streamId, failure.lotFrom(), failure.lotTo(), found,
                         FiscalXmlEnvelopeReader.VERSION, now);
             }
-            failureRepository.finishAttempt(failure.id(), ReadFailureStatus.RESOLVED, FiscalXmlEnvelopeReader.VERSION, now);
+        }
+        int closed = failureRepository.finishAttempt(failure.id(), lotRow || clean ? ReadFailureStatus.RESOLVED
+                : ReadFailureStatus.STILL_FAILING, FiscalXmlEnvelopeReader.VERSION, now);
+        if (lotRow) {
             for (String sibling : siblingIds) {
-                failureRepository.finishAttempt(sibling, ReadFailureStatus.RESOLVED, FiscalXmlEnvelopeReader.VERSION, now);
+                closed += failureRepository.finishAttempt(sibling, ReadFailureStatus.RESOLVED, FiscalXmlEnvelopeReader.VERSION, now);
             }
-        } else {
-            failureRepository.finishAttempt(failure.id(), clean ? ReadFailureStatus.RESOLVED : ReadFailureStatus.STILL_FAILING,
-                    FiscalXmlEnvelopeReader.VERSION, now);
         }
         if (clean) {
-            counters.readFailuresResolved += 1 + (lotRow ? siblingIds.size() : 0); // N2-RN-42
+            // N2-RN-42: only the rows this UPDATE really closed (one closed meanwhile by another write is not counted twice)
+            counters.readFailuresResolved += closed;
         }
         statsRepository.add(streamId, statDay, counters, nowRecife);
         return clean;
