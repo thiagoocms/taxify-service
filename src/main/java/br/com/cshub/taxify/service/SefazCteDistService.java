@@ -18,6 +18,7 @@ import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelopeReader;
 import br.com.cshub.taxify.integration.sefaz.A1Certificate;
 import br.com.cshub.taxify.integration.sefaz.SefazCteDistClient;
 import br.com.cshub.taxify.integration.sefaz.SefazCteDistResponse;
+import br.com.cshub.taxify.integration.sefaz.SefazProperties;
 import br.com.cshub.taxify.repository.CaptureRunRepository;
 import br.com.cshub.taxify.repository.SefazCteDistControlRepository;
 import br.com.cshub.taxify.service.capture.CaptureFailureClassifier;
@@ -63,6 +64,8 @@ public class SefazCteDistService {
         DISABLED,
         /** Another run holds the company, or SEFAZ's wait is still on: nothing asked (CTD-RN-07, 17). */
         NOT_RESERVED,
+        /** "Capturar agora" for a company outside CTD-RN-01 (UF not covered, no certificate of the root): skipped. */
+        NOT_ELIGIBLE,
         /** The run happened (it may have failed: see the status). */
         RAN
     }
@@ -85,6 +88,8 @@ public class SefazCteDistService {
     private final SefazCertificatePreconditions preconditions;
     private final SefazCteDistClient client;
     private final SefazCteProperties properties;
+    private final SefazProperties sefazProperties;
+    private final CompanyCertificateService certificateService;
     private final FiscalXmlIntegrationService ingestion;
     private final CaptureRunRepository captureRunRepository;
     private final TransactionTemplate transactions;
@@ -93,10 +98,12 @@ public class SefazCteDistService {
     private CaptureStageRecorder stageRecorder = CaptureStageRecorder.noop();
 
     public SefazCteDistService(SefazCteDistControlRepository controlRepository, CompanyCertificateService certificateService,
-                               SefazCteDistClient client, SefazCteProperties properties, FiscalXmlIntegrationService ingestion,
-                               CaptureRunRepository captureRunRepository, PlatformTransactionManager transactionManager,
-                               Clock clock) {
+                               SefazCteDistClient client, SefazCteProperties properties, SefazProperties sefazProperties,
+                               FiscalXmlIntegrationService ingestion, CaptureRunRepository captureRunRepository,
+                               PlatformTransactionManager transactionManager, Clock clock) {
         this.controlRepository = controlRepository;
+        this.certificateService = certificateService;
+        this.sefazProperties = sefazProperties;
         this.preconditions = new SefazCertificatePreconditions(certificateService);
         this.client = client;
         this.properties = properties;
@@ -111,6 +118,21 @@ public class SefazCteDistService {
         if (stageRecorder != null) {
             this.stageRecorder = stageRecorder;
         }
+    }
+
+    /**
+     * CTD-RN-18: the CT-e step of "Capturar agora", after the NF-e: the same reservation and wait, up to
+     * {@code TAXIFY_SEFAZ_CTE_MANUAL_MAX_BATCHES} batches; skipped when the channel is off or the company is outside
+     * CTD-RN-01 (the plan is checked by the caller, as for the NF-e; a blocked firm cannot write).
+     */
+    public Outcome captureNow(Company company) {
+        if (!properties.isEnabled()) {
+            return Outcome.skipped(Result.DISABLED);
+        }
+        if (!sefazProperties.coversUf(company.getUf()) || certificateService.resolve(company).isEmpty()) {
+            return Outcome.skipped(Result.NOT_ELIGIBLE);
+        }
+        return capture(company, properties.getManualMaxBatches());
     }
 
     /**
@@ -138,8 +160,10 @@ public class SefazCteDistService {
             run.fail(CaptureFailureCode.INTERNAL_ERROR, null);
         }
         SefazCteDistControl.Status status = run.status();
+        Instant end = clock.instant();
         try {
-            controlRepository.finish(companyId, owner, status, run.counters, run.nextQueryAt, clock.instant());
+            // CTD-RN-16: a run that did not get up to date is due again now - behind the companies not served yet
+            controlRepository.finish(companyId, owner, status, run.counters, run.nextQueryAt == null ? end : run.nextQueryAt, end);
         } catch (RuntimeException e) {
             log.warn("sefaz.cte.finish.failed company={} error={}", companyId, e.getClass().getSimpleName());
         }

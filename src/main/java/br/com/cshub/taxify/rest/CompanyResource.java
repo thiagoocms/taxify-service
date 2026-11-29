@@ -5,6 +5,7 @@ import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.dto.company.CompanyCertificateDTO;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.service.CompanyCertificateService;
+import br.com.cshub.taxify.service.SefazCteDistService;
 import br.com.cshub.taxify.service.SefazDistService;
 import br.com.cshub.taxify.service.SefazNotesService;
 import br.com.cshub.taxify.dto.company.SefazNotesDTO;
@@ -50,6 +51,7 @@ public class CompanyResource extends AbstractCrudResource<UUID, CompanyDTO, Comp
     private final CompanyRegistrationService registrationService;
     private final CompanyCertificateService certificateService;
     private final SefazDistService sefazDistService;
+    private final SefazCteDistService sefazCteDistService;
     private final SefazNotesService sefazNotesService;
     private final br.com.cshub.taxify.service.NfseAdnService nfseAdnService;
     private final br.com.cshub.taxify.service.NfseAdnScheduler nfseAdnScheduler;
@@ -59,7 +61,8 @@ public class CompanyResource extends AbstractCrudResource<UUID, CompanyDTO, Comp
     @Autowired
     protected CompanyResource(CompanyService service, CompanyTaxRegimeService taxRegimeService,
                               CompanyRegistrationService registrationService, CompanyCertificateService certificateService,
-                              SefazDistService sefazDistService, SefazNotesService sefazNotesService,
+                              SefazDistService sefazDistService, SefazCteDistService sefazCteDistService,
+                              SefazNotesService sefazNotesService,
                               CompanyValidation companyValidation, MessageService messageService,
                               br.com.cshub.taxify.service.NfseAdnService nfseAdnService,
                               br.com.cshub.taxify.service.NfseAdnScheduler nfseAdnScheduler) {
@@ -71,6 +74,7 @@ public class CompanyResource extends AbstractCrudResource<UUID, CompanyDTO, Comp
         this.registrationService = registrationService;
         this.certificateService = certificateService;
         this.sefazDistService = sefazDistService;
+        this.sefazCteDistService = sefazCteDistService;
         this.companyValidation = companyValidation;
         this.messageService = messageService;
     }
@@ -94,7 +98,10 @@ public class CompanyResource extends AbstractCrudResource<UUID, CompanyDTO, Comp
         return ResponseEntity.ok(certificateService.delete(id));
     }
 
-    /** Runs the SEFAZ capture now (still respecting SEFAZ's one-hour wait) - only with SEFAZ as a source on the plan. */
+    /**
+     * Runs the SEFAZ capture now (still respecting SEFAZ's one-hour wait) - only with SEFAZ as a source on the plan: the
+     * NF-e, then the CT-e (CTD-RN-18; skipped while the scheduler holds the company or SEFAZ's wait is on).
+     */
     @PostMapping("/{id}/sefaz/capturar")
     public ResponseEntity<CompanyCertificateDTO> captureFromSefaz(@PathVariable UUID id) {
         Company company = companyValidation.checkExist(id);
@@ -102,6 +109,7 @@ public class CompanyResource extends AbstractCrudResource<UUID, CompanyDTO, Comp
             throw new BadRequestException("error.sefaz.not.in.plan", messageService.getMessage("error.sefaz.not.in.plan"));
         }
         sefazDistService.capture(company);
+        sefazCteDistService.captureNow(company);
         return ResponseEntity.ok(certificateService.status(id));
     }
 

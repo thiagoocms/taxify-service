@@ -1,5 +1,29 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.config.SefazCteProperties;
+import br.com.cshub.taxify.enumerated.PlanServiceEnum;
+import br.com.cshub.taxify.integration.sefaz.SefazDistClient;
+import br.com.cshub.taxify.integration.sefaz.SefazDistResponse;
+import br.com.cshub.taxify.integration.sefaz.SefazEventClient;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import br.com.cshub.taxify.domain.capture.cte.CteNsu;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.certificate.CompanyCertificate;
@@ -78,8 +102,21 @@ class SefazCteCaptureIntegrationTest {
     FiscalXmlIntegrationService ingestion;
     @Autowired
     TransportDocumentQueryService transportQueries;
+    @Autowired
+    MockMvc mvc;
+    @Autowired
+    ObjectMapper json;
+    @Autowired
+    PasswordEncoder passwordEncoder;
+    @Autowired
+    SefazCteProperties cteProperties;
     @MockitoBean
     SefazCteDistClient sefaz;
+    /** The NF-e of "Capturar agora" runs too - against a fake as well, never the real SEFAZ. */
+    @MockitoBean
+    SefazDistClient nfeSefaz;
+    @MockitoBean
+    SefazEventClient nfeEvents;
     @MockitoSpyBean
     CompanyCertificateService certificateService;
 
@@ -87,6 +124,8 @@ class SefazCteCaptureIntegrationTest {
     UUID e1;
     UUID e2;
     final List<UUID> companies = new ArrayList<>();
+    final List<String> users = new ArrayList<>();
+    final String prefix = "itctd" + Integer.toHexString(new java.util.Random().nextInt(0xfffff)) + ".";
     final A1Certificate certificate = mock(A1Certificate.class);
 
     @BeforeEach
@@ -94,7 +133,10 @@ class SefazCteCaptureIntegrationTest {
         String url = jdbc.execute((Connection c) -> c.getMetaData().getURL());
         Assumptions.assumeTrue(url != null && (url.startsWith("jdbc:mysql://localhost:") || url.startsWith("jdbc:mysql://127.0.0.1:")),
                 "only against a local MySQL - connected to " + url);
-        reset(sefaz);
+        reset(sefaz, nfeSefaz);
+        cteProperties.setEnabled(true);
+        when(nfeSefaz.fetch(any(), any(), any(), any())).thenReturn(new SefazDistResponse("137", null, "000000000000000",
+                "000000000000000", List.of()));
         firmId = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO accounting_firms (id, deleted, created_date, created_by, name) VALUES (?, 0, ?, 'it', 'Escritorio CTe SEFAZ')",
                 firmId, Timestamp.valueOf(NOW));
@@ -150,6 +192,21 @@ class SefazCteCaptureIntegrationTest {
             jdbc.update("DELETE FROM documents WHERE id = ?", document);
         }
         companies.clear();
+        for (String user : users) {
+            for (String table : List.of("users_companies", "user_access_profiles", "user_notification_settings")) {
+                jdbc.update("DELETE FROM " + table + " WHERE user_id = ?", user);
+            }
+            String document = jdbc.queryForObject("SELECT document_id FROM users WHERE id = ?", String.class, user);
+            jdbc.update("DELETE FROM users WHERE id = ?", user);
+            jdbc.update("DELETE FROM documents WHERE id = ?", document);
+        }
+        users.clear();
+        for (String plan : jdbc.queryForList("SELECT id FROM plans WHERE accounting_firm_id = ?", String.class, firmId)) {
+            jdbc.update("DELETE FROM subscriptions WHERE plan_id = ?", plan);
+            jdbc.update("DELETE FROM plan_services WHERE plan_id = ?", plan);
+        }
+        jdbc.update("DELETE FROM plans WHERE accounting_firm_id = ?", firmId);
+        cteProperties.setEnabled(true);
         jdbc.update("DELETE FROM firm_subscriptions WHERE accounting_firm_id = ?", firmId);
         jdbc.update("DELETE FROM accounting_firms WHERE id = ?", firmId);
         firmId = null;
@@ -337,7 +394,7 @@ class SefazCteCaptureIntegrationTest {
         String key = NsuXmls.key(CARRIER, "2611", "64", 23);
         return ("<GTVeProc xmlns=\"http://www.portalfiscal.inf.br/cte\" versao=\"4.00\"><GTVe><infCte Id=\"CTe" + key + "\" versao=\"4.00\">"
                 + "<ide><mod>64</mod><dhEmi>" + DH + "</dhEmi></ide><emit><CNPJ>" + CARRIER + "</CNPJ></emit><rem><CNPJ>" + E1
-                + "</CNPJ></rem></infCte></GTVe></GTVeProc>").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                + "</CNPJ></rem></infCte></GTVe></GTVeProc>").getBytes(StandardCharsets.UTF_8);
     }
 
     static byte[] simplified() {
@@ -345,6 +402,147 @@ class SefazCteCaptureIntegrationTest {
         return ("<cteSimpProc xmlns=\"http://www.portalfiscal.inf.br/cte\" versao=\"4.00\"><CTeSimp><infCte Id=\"CTe" + key
                 + "\" versao=\"4.00\"><ide><mod>57</mod><tpCTe>5</tpCTe><dhEmi>" + DH + "</dhEmi></ide><emit><CNPJ>" + CARRIER
                 + "</CNPJ></emit><toma><CNPJ>" + E1 + "</CNPJ></toma></infCte></CTeSimp></cteSimpProc>")
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    // ================================================================== plan, users and HTTP (fictitious)
+
+    static final String PASSWORD = "SenhaDeTeste2026";
+
+    void sefazPlan(UUID... companiesWithPlan) {
+        String plan = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO plans (id, deleted, created_date, created_by, name, accounting_firm_id) VALUES (?, 0, ?, 'it', 'Plano SEFAZ', ?)",
+                plan, Timestamp.valueOf(NOW), firmId);
+        for (PlanServiceEnum service : List.of(PlanServiceEnum.FISCAL_XML_IMPORT, PlanServiceEnum.SEFAZ_INTEGRATION)) {
+            jdbc.update("INSERT INTO plan_services (plan_id, service) VALUES (?, ?)", plan, service.name());
+        }
+        for (UUID company : companiesWithPlan) {
+            jdbc.update("INSERT INTO subscriptions (id, deleted, created_date, created_by, start_date, end_date, company_id, plan_id)"
+                    + " VALUES (?, 0, ?, 'it', '2026-01-01', '2027-12-31', ?, ?)", UUID.randomUUID().toString(), Timestamp.valueOf(NOW),
+                    company.toString(), plan);
+        }
+    }
+
+    String user(String login, String profile, UUID... portfolio) {
+        String id = UUID.randomUUID().toString();
+        String document = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO documents (id, deleted, created_date, created_by, number, type) VALUES (?, 0, ?, 'it', ?, 'CPF')",
+                document, Timestamp.valueOf(NOW), "52998224725");
+        jdbc.update("INSERT INTO users (id, deleted, created_date, created_by, profile, accounting_firm_id, document_id, login,"
+                        + " name, email, password) VALUES (?, 0, ?, 'it', ?, ?, ?, ?, ?, ?, ?)",
+                id, Timestamp.valueOf(NOW), profile, firmId, document, prefix + login, "Pessoa Ficticia " + login,
+                login + "." + prefix + "@exemplo.test", passwordEncoder.encode(PASSWORD));
+        for (UUID company : portfolio) {
+            jdbc.update("INSERT INTO users_companies (user_id, company_id, role, deleted, created_date, created_by)"
+                    + " VALUES (?, ?, 'MEMBER', 0, ?, 'it')", id, company.toString(), Timestamp.valueOf(NOW));
+        }
+        users.add(id);
+        return id;
+    }
+
+    String token(String login) throws Exception {
+        String auth = Base64.getEncoder().encodeToString((prefix + login + ":" + PASSWORD).getBytes(StandardCharsets.UTF_8));
+        MvcResult result = mvc.perform(post("/api/v1/auth").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"auth\":\"" + auth + "\"}")).andReturn();
+        assertThat(result.getResponse().getStatus()).as("login " + login).isEqualTo(200);
+        return json.readTree(result.getResponse().getContentAsString()).get("token").asText();
+    }
+
+    MvcResult call(MockHttpServletRequestBuilder request, String token) throws Exception {
+        return mvc.perform(request.header("Authorization", "Bearer " + token)).andReturn();
+    }
+
+    JsonNode body(MvcResult result) throws Exception {
+        return json.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    // ================================================================== B-CTD-04: the button and two instances
+
+    @Test
+    void theButtonCapturesTheCteAfterTheNfeAndShowsTheBlock() throws Exception {
+        sefazPlan(e1);
+        user("admin", "ADMIN");
+        String admin = token("admin");
+        byte[] k1 = NsuXmls.cte("57", CARRIER, OTHER, OTHER, null, E1, DH, 61, List.of());
+        answer(E1, 0, batch("138", 1, 1, k1));
+
+        MvcResult result = call(post("/api/v1/companies/" + e1 + "/sefaz/capturar"), admin);
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        JsonNode cte = body(result).get("cte");
+        assertThat(cte.get("enabled").asBoolean()).isTrue();
+        assertThat(cte.get("lastStatus").asText()).isEqualTo("OK");
+        assertThat(cte.get("lastNewDocuments").asInt()).isEqualTo(1);
+        assertThat(cte.get("nextQueryAt").asText()).endsWith("-03:00");
+        assertThat(cte.get("failureCode").isNull()).isTrue();
+        verify(nfeSefaz).fetch(any(), eq("PE"), eq(E1), any());
+        verify(sefaz).fetch(certificate, "PE", E1, CteNsu.ZERO);
+
+        // CT-23 / CA-CTD-06: in SEFAZ's wait the button runs the NF-e only; the block shows the next query
+        reset(sefaz);
+        MvcResult again = call(post("/api/v1/companies/" + e1 + "/sefaz/capturar"), admin);
+        assertThat(again.getResponse().getStatus()).isEqualTo(200);
+        verify(sefaz, never()).fetch(any(), any(), any(), any());
+        assertThat(body(again).get("cte").get("nextQueryAt").asText()).isEqualTo(cte.get("nextQueryAt").asText());
+    }
+
+    @Test
+    void theButtonWithTheChannelOffLeavesTheCteAlone() throws Exception {
+        // CA-CTD-03: the NF-e as today, no CT-e call, the NSU stays
+        sefazPlan(e1);
+        user("admin", "ADMIN");
+        cteProperties.setEnabled(false);
+
+        MvcResult result = call(post("/api/v1/companies/" + e1 + "/sefaz/capturar"), token("admin"));
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(body(result).get("cte").get("enabled").asBoolean()).isFalse();
+        verify(sefaz, never()).fetch(any(), any(), any(), any());
+        verify(nfeSefaz).fetch(any(), any(), any(), any());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM sefaz_cte_dist_control WHERE company_id = ?", Integer.class,
+                e1.toString())).isZero();
+    }
+
+    @Test
+    void aFailureShowsOnlyTheCodeAndTheTextOfTheTaxify() throws Exception {
+        sefazPlan(e1);
+        user("admin", "ADMIN");
+        answer(E1, 0, new SefazCteDistResponse("215", null, null, List.of()));
+
+        JsonNode cte = body(call(post("/api/v1/companies/" + e1 + "/sefaz/capturar"), token("admin"))).get("cte");
+
+        assertThat(cte.get("lastStatus").asText()).isEqualTo("ERRO");
+        assertThat(cte.get("failureCode").asText()).isEqualTo("SEFAZ_REJECTED");
+        assertThat(cte.get("failureMessage").asText()).isEqualTo("A SEFAZ recusou a consulta (cStat 215).");
+    }
+
+    @Test
+    void twoInstancesAtTheSameMinuteCallSefazOnce() throws Exception {
+        // CA-CTD-09 / CT-13
+        AtomicInteger calls = new AtomicInteger();
+        CountDownLatch inside = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(sefaz.fetch(any(), any(), eq(E1), any())).thenAnswer(invocation -> {
+            calls.incrementAndGet();
+            inside.countDown();
+            release.await(10, TimeUnit.SECONDS);
+            return new SefazCteDistResponse("137", CteNsu.ZERO, CteNsu.ZERO, List.of());
+        });
+        Company company = load(e1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<SefazCteDistService.Outcome> a = pool.submit(() -> service.capture(company, 20));
+            assertThat(inside.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<SefazCteDistService.Outcome> b = pool.submit(() -> service.capture(company, 20));
+            SefazCteDistService.Outcome second = b.get(10, TimeUnit.SECONDS);
+            release.countDown();
+            SefazCteDistService.Outcome first = a.get(10, TimeUnit.SECONDS);
+            assertThat(first.result()).isEqualTo(SefazCteDistService.Result.RAN);
+            assertThat(second.result()).isEqualTo(SefazCteDistService.Result.NOT_RESERVED);
+            assertThat(calls.get()).isEqualTo(1);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
     }
 }

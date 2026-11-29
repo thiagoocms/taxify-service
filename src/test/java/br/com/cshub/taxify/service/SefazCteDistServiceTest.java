@@ -17,6 +17,7 @@ import br.com.cshub.taxify.enumerated.RetrievalMode;
 import br.com.cshub.taxify.integration.sefaz.A1Certificate;
 import br.com.cshub.taxify.integration.sefaz.SefazCteDistClient;
 import br.com.cshub.taxify.integration.sefaz.SefazCteDistResponse;
+import br.com.cshub.taxify.integration.sefaz.SefazProperties;
 import br.com.cshub.taxify.repository.CaptureRunRepository;
 import br.com.cshub.taxify.repository.SefazCteDistControlRepository;
 import br.com.cshub.taxify.service.capture.CaptureStageRecorder;
@@ -48,7 +49,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -93,8 +93,8 @@ class SefazCteDistServiceTest {
         when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
         properties = new SefazCteProperties();
         properties.setPauseMillis(0);
-        service = new SefazCteDistService(repository, certificateService, client, properties, ingestion, runs, transactions,
-                Clock.fixed(NOW, ZoneId.of("America/Recife")));
+        service = new SefazCteDistService(repository, certificateService, client, properties, new SefazProperties(), ingestion, runs,
+                transactions, Clock.fixed(NOW, ZoneId.of("America/Recife")));
         service.setStageRecorder(stages);
 
         company = new Company(UUID.randomUUID());
@@ -197,7 +197,8 @@ class SefazCteDistServiceTest {
         ArgumentCaptor<CteRunCounters> counters = ArgumentCaptor.captor();
         ArgumentCaptor<Instant> next = ArgumentCaptor.captor();
         finishedStatus(counters, next);
-        assertThat(next.getValue()).isNull();
+        // not up to date: due again at once, behind the companies not served yet (CTD-RN-16)
+        assertThat(next.getValue()).isEqualTo(NOW);
         verify(client, times(20)).fetch(any(), any(), any(), any());
     }
 
@@ -260,7 +261,7 @@ class SefazCteDistServiceTest {
         ArgumentCaptor<CteRunCounters> counters = ArgumentCaptor.captor();
         ArgumentCaptor<Instant> next = ArgumentCaptor.captor();
         assertThat(finishedStatus(counters, next)).isEqualTo(SefazCteDistControl.Status.ERRO);
-        assertThat(next.getValue()).isNull();
+        assertThat(next.getValue()).isEqualTo(NOW);
         verify(stages).failure(company.getId(), CaptureStage.SEFAZ_CTE_DIST, CaptureFailureCode.SEFAZ_REJECTED, "215");
     }
 
@@ -370,15 +371,26 @@ class SefazCteDistServiceTest {
     }
 
     @Test
+    void theButtonSkipsACompanyOutsideTheRule() throws Exception {
+        // CTD-RN-18: no certificate of the root, or the channel off - skipped, no error, nothing asked
+        when(certificateService.resolve(company)).thenReturn(Optional.empty());
+        assertThat(service.captureNow(company).result()).isEqualTo(SefazCteDistService.Result.NOT_ELIGIBLE);
+        properties.setEnabled(false);
+        assertThat(service.captureNow(company).result()).isEqualTo(SefazCteDistService.Result.DISABLED);
+        verify(client, never()).fetch(any(), any(), any(), any());
+        verify(repository, never()).reserve(any(), any(), any(), any());
+    }
+
+    @Test
     void theManualLimitIsHonoured() throws Exception {
         when(client.fetch(eq(certificate), eq("PE"), eq(CNPJ), any())).thenAnswer(invocation -> {
             long from = ((CteNsu) invocation.getArgument(3)).value();
             return response("138", from + 50, 9000, ctes(1, (int) from + 1));
         });
 
-        service.capture(company, properties.getManualMaxBatches());
+        service.captureNow(company);
 
         verify(client, times(5)).fetch(any(), any(), any(), any());
-        verify(repository, times(1)).finish(eq(company.getId()), anyString(), any(), any(), isNull(), any());
+        verify(repository, times(1)).finish(eq(company.getId()), anyString(), any(), any(), eq(NOW), any());
     }
 }

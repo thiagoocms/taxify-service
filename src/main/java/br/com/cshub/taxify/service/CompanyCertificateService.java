@@ -1,5 +1,20 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.config.ClockConfig;
+import br.com.cshub.taxify.config.SefazCteProperties;
+import br.com.cshub.taxify.domain.capture.CaptureStageStatus;
+import br.com.cshub.taxify.domain.capture.cte.SefazCteDistControl;
+import br.com.cshub.taxify.enumerated.CaptureFailureCode;
+import br.com.cshub.taxify.enumerated.CaptureStage;
+import br.com.cshub.taxify.repository.CaptureStageStatusRepository;
+import br.com.cshub.taxify.repository.SefazCteDistControlRepository;
+import br.com.cshub.taxify.service.capture.CaptureFailureClassifier;
+import br.com.cshub.taxify.service.capture.CaptureSituationRules;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
 import br.com.cshub.taxify.common.DocumentNumbers;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.SecretCipher;
@@ -46,6 +61,7 @@ public class CompanyCertificateService {
     static final String PLAIN_FILE_SUFFIX = ".pfx";
     static final String ENCRYPTED_PASSWORD_PREFIX = "enc:";
     static final String PLAIN_PASSWORD_PREFIX = "plain:";
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final CompanyCertificateRepository repository;
     private final SefazDistControlRepository controlRepository;
@@ -197,6 +213,68 @@ public class CompanyCertificateService {
         return digits != null && digits.length() == 14 ? digits : null;
     }
 
+    /** The CT-e block (CTD-RN-18); absent in tests built without it. */
+    private SefazCteDistControlRepository cteControlRepository;
+    private CaptureStageStatusRepository stageRepository;
+    private SefazCteProperties cteProperties;
+
+    @Autowired(required = false)
+    public void setCte(SefazCteDistControlRepository cteControlRepository, CaptureStageStatusRepository stageRepository,
+                       SefazCteProperties cteProperties) {
+        this.cteControlRepository = cteControlRepository;
+        this.stageRepository = stageRepository;
+        this.cteProperties = cteProperties;
+    }
+
+    /**
+     * CTD-RN-18, section 7: the CT-e channel of the company from its control row and the stage {@code SEFAZ_CTE_DIST} -
+     * codes and the i18n texts only, never a text of SEFAZ.
+     */
+    private CompanyCertificateDTO.CteStatus cteStatus(UUID companyId, CompanyCertificate certificate) {
+        if (cteControlRepository == null || cteProperties == null) {
+            return null;
+        }
+        boolean enabled = cteProperties.isEnabled();
+        Optional<SefazCteDistControl> found = cteControlRepository.find(companyId);
+        if (found.isEmpty() || found.get().lastRunAt() == null) {
+            return new CompanyCertificateDTO.CteStatus(enabled, null, null, null, null,
+                    found.map(control -> recife(control.nextQueryAt())).orElse(null), null, null, null, null, false);
+        }
+        SefazCteDistControl control = found.get();
+        CaptureStageStatus stage = stageRepository == null ? null : stageRepository.findByCompanyIds(List.of(companyId)).stream()
+                .filter(row -> row.getStage() == CaptureStage.SEFAZ_CTE_DIST).findFirst().orElse(null);
+        CaptureFailureCode failure = stage != null && stage.isFailure() ? CaptureFailureCode.parse(stage.getFailureCode()) : null;
+        String failureMessage = null;
+        if (failure != null) {
+            LocalDate until = certificate == null || certificate.getValidUntil() == null ? null : certificate.getValidUntil().toLocalDate();
+            CaptureSituationRules.Reason reason = CaptureSituationRules.failureReason(new CaptureSituationRules.StageFacts(
+                    CaptureStage.SEFAZ_CTE_DIST, true, stage.getLastOutcomeAt(), stage.getLastSuccessAt(), stage.getLastFailureAt(),
+                    failure, CaptureFailureClassifier.providerStatus(stage.getProviderStatus()), null, null,
+                    stage.getConsecutiveFailures()), until);
+            failureMessage = message(reason);
+        }
+        CaptureFailureCode warning = stage != null && !stage.isFailure() ? CaptureFailureCode.parse(stage.getWarningCode()) : null;
+        String warningMessage = control.lastNsuJumped() ? messageService.getMessage("capture.warning.nsu.jumped.cte")
+                : warning == null ? null : messageService.getMessage(warning.messageKey());
+        return new CompanyCertificateDTO.CteStatus(enabled, recife(control.lastRunAt()),
+                control.lastStatus() == null ? null : control.lastStatus().name(), control.lastNewDocuments(), control.lastEvents(),
+                recife(control.nextQueryAt()), failure == null ? null : failure.name(), failureMessage,
+                warning == null ? null : warning.name(), warningMessage, control.lastNsuJumped());
+    }
+
+    private String message(CaptureSituationRules.Reason reason) {
+        String[] args = new String[reason.args().length];
+        for (int i = 0; i < args.length; i++) {
+            Object arg = reason.args()[i];
+            args[i] = arg instanceof LocalDate date ? date.format(DATE) : String.valueOf(arg);
+        }
+        return args.length == 0 ? messageService.getMessage(reason.key()) : messageService.getMessage(reason.key(), args);
+    }
+
+    private static OffsetDateTime recife(Instant instant) {
+        return instant == null ? null : instant.atZone(ClockConfig.RECIFE).toOffsetDateTime();
+    }
+
     private CompanyCertificateDTO toDto(Company company, CompanyCertificate certificate, SefazDistControl control) {
         CompanyCertificateDTO.SefazStatus sefaz = control == null ? null : new CompanyCertificateDTO.SefazStatus(
                 control.getLastRunAt(), control.getLastStatus() == null ? null : control.getLastStatus().name(),
@@ -204,13 +282,13 @@ public class CompanyCertificateService {
                 control.getUltNsu(), control.getMaxNsu());
         if (certificate == null) {
             return new CompanyCertificateDTO(false, false, null, null, null, null, null, null, false,
-                    cipher.isConfigured(), sefazInPlan(company.getId()), sefaz);
+                    cipher.isConfigured(), sefazInPlan(company.getId()), sefaz, cteStatus(company.getId(), null));
         }
         Company owner = certificate.getCompany();
         return new CompanyCertificateDTO(true, !owner.getId().equals(company.getId()), owner.getId(), owner.getName(),
                 certificate.getSubjectName(), certificate.getCnpj(), certificate.getValidFrom(), certificate.getValidUntil(),
                 certificate.getValidUntil().isBefore(LocalDateTime.now()), cipher.isConfigured(),
-                sefazInPlan(company.getId()), sefaz);
+                sefazInPlan(company.getId()), sefaz, cteStatus(company.getId(), certificate));
     }
 
     private void deleteQuietly(String location) {
