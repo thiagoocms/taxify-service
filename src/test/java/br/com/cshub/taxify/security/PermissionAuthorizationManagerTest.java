@@ -63,7 +63,9 @@ class PermissionAuthorizationManagerTest {
             "MyAccountResource#changePassword", "MyAccountResource#notificationSettings",
             "MyAccountResource#updateNotificationSettings",
             // Reforma Tributária: the features on (CE-RN-15) and the IBS/CBS reference rates (AL-RN-06) - law text, any profile
-            "ReformResource#features", "ReformResource#ibsCbsRates");
+            "ReformResource#features", "ReformResource#ibsCbsRates",
+            // the showcase of Taxify plans (CC-RN-03): every profile of the firm sees it, only the ADMIN contracts
+            "TaxifyBillingResource#plans");
 
     /**
      * F1-RN-08 / CA1-10: every POST/PUT/PATCH/DELETE is a write - blocked for a read-only firm - unless it is one of
@@ -197,7 +199,7 @@ class PermissionAuthorizationManagerTest {
         }
         // Taxify plan catalog (spec 2026-11-29, CC-RN-01, CC-RN-22): the platform admin's only
         for (String endpoint : java.util.List.of("list", "modules", "detail", "create", "update", "replaceFirms", "delete",
-                "createVersion", "updateVersion", "publishVersion",
+                "createVersion", "updateVersion", "publishVersion", "preview",
                 "history")) {
             assertThat(rule(br.com.cshub.taxify.rest.PlatformPlanResource.class, endpoint))
                     .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());

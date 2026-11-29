@@ -15,6 +15,8 @@ import br.com.cshub.taxify.security.AllowedWhenBlocked;
 import br.com.cshub.taxify.security.PlatformAdminOnly;
 import br.com.cshub.taxify.service.platformplan.PlatformPlanService;
 import br.com.cshub.taxify.service.platformplan.PlatformPlanVersionService;
+import br.com.cshub.taxify.service.taxifybilling.PlanShowcaseService;
+import br.com.cshub.taxify.dto.taxifybilling.PlanShowcaseDTO;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -44,10 +46,13 @@ public class PlatformPlanResource {
 
     private final PlatformPlanService service;
     private final PlatformPlanVersionService versionService;
+    private final PlanShowcaseService showcaseService;
 
-    public PlatformPlanResource(PlatformPlanService service, PlatformPlanVersionService versionService) {
+    public PlatformPlanResource(PlatformPlanService service, PlatformPlanVersionService versionService,
+                                PlanShowcaseService showcaseService) {
         this.service = service;
         this.versionService = versionService;
+        this.showcaseService = showcaseService;
     }
 
     @GetMapping
@@ -60,6 +65,14 @@ public class PlatformPlanResource {
     @GetMapping("/modules")
     public ResponseEntity<List<PlanFeatureDTO>> modules() {
         return ResponseEntity.ok(service.features());
+    }
+
+    /** CC-RN-03: the showcase as that firm sees it (any firm without {@code firmId}), optionally with the drafts. */
+    @GetMapping("/preview")
+    public ResponseEntity<PlanShowcaseDTO> preview(@RequestParam(required = false) UUID firmId,
+                                                   @RequestParam(defaultValue = "false") boolean includeDrafts,
+                                                   @RequestParam(required = false) Integer companies) {
+        return ResponseEntity.ok(showcaseService.preview(firmId, includeDrafts, companies));
     }
 
     @GetMapping("/{id}")
