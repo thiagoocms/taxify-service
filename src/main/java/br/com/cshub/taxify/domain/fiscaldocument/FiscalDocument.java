@@ -68,7 +68,11 @@ import java.util.stream.Stream;
                 @Index(name = "idx_fd_company_type_direction_issue", columnList = "company_id, document_type, direction, issue_date"),
                 @Index(name = "idx_fd_company_type_source_created", columnList = "company_id, document_type, source_system, created_date"),
                 @Index(name = "idx_fd_purge", columnList = "xml_purged_at, issue_date"),
-                @Index(name = "idx_fd_type_metadata_version", columnList = "document_type, metadata_version")
+                @Index(name = "idx_fd_type_metadata_version", columnList = "document_type, metadata_version"),
+                // V91_17: the assessment's grouped reads and the retentions' NFS-e of a competence
+                @Index(name = "idx_fd_company_issue_cover",
+                        columnList = "company_id, issue_date, document_type, direction, status, deleted, review_status"),
+                @Index(name = "idx_fd_company_type_competence", columnList = "company_id, document_type, nfse_competence")
         })
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
 @DiscriminatorColumn(name = "document_type", length = 10, discriminatorType = DiscriminatorType.STRING)

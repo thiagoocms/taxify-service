@@ -157,7 +157,8 @@ public interface GoodsInvoiceRepository extends AbstractJpaRepository<GoodsInvoi
 
     /**
      * NSU-RN-37: the months with an outbound, non-canceled NFC-e of each company in [from, to). Row: company id, year,
-     * month. One query for the assessment screen (uses {@code idx_fd_company_type_direction_issue}).
+     * month. One query per slice of companies of the assessment screen (InListChunks: per-company range of
+     * {@code idx_fd_company_type_issue} / {@code idx_fd_company_issue_cover}, never every NFC-e of the database).
      */
     @Query("select d.company.id, year(d.issueDate), month(d.issueDate) from Nfce d where d.company.id in :companyIds"
             + " and d.deleted = false and d.direction = " + OUTBOUND + " and d.status <> " + CANCELED
