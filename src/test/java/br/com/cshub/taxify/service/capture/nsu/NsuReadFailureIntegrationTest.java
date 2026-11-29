@@ -277,6 +277,8 @@ class NsuReadFailureIntegrationTest {
         assertThat(sieg.singleCalls.get()).isEqualTo(1);
         assertThat(failures()).extracting(row -> row.get("status")).containsOnly("RESOLVED");
         assertThat(documentsOf(company1)).isEqualTo(4);
+        // N2-RN-42: only the NSU row that was really resolved counts (the lot row that only spawned it did not)
+        assertThat(((Number) stats().get("read_failures_resolved")).intValue()).isEqualTo(1);
     }
 
     @Test
@@ -298,6 +300,19 @@ class NsuReadFailureIntegrationTest {
         captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
         assertThat(sieg.singleCalls.get()).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM capture_read_failures WHERE id = ?", String.class, id)).isEqualTo("IGNORED_TYPE");
+    }
+
+    @Test
+    void aCteOsOfModel67CountsApartFromTheOtherUnsupportedModels() {
+        cursorAt(0);
+        sieg.documents.put(1L, NsuXmls.cte("67", E1, OUTSIDER, OUTSIDER, null, E1, "2026-11-12T10:00:00-03:00", 1, List.of()));
+        sieg.documents.put(2L, NsuXmls.nfe("58", E1, OUTSIDER, "2026-11-10T10:00:00-03:00", 2, "5102", "10.00"));
+        sieg.last = 2;
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(((Number) stats().get("unsupported_cte_os")).intValue()).isEqualTo(1);
+        assertThat(((Number) stats().get("unsupported_other")).intValue()).isEqualTo(1);
+        assertThat(failures()).isEmpty();
+        assertThat(documentsOf(company1)).isZero();
     }
 
     @Test

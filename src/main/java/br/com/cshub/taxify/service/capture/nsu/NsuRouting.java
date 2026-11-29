@@ -26,7 +26,7 @@ import java.util.UUID;
  */
 public final class NsuRouting {
 
-    public enum Outcome { STORE, EVENT, OLD_EVENT, UNMATCHED, TOO_OLD, CFE, UNSUPPORTED, UNREADABLE }
+    public enum Outcome { STORE, EVENT, OLD_EVENT, UNMATCHED, TOO_OLD, CFE, UNSUPPORTED, UNSUPPORTED_CTE_OS, UNREADABLE }
 
     /** {@code failure}: only on {@code UNREADABLE} (N2-RN-29, 30) - the reason and root element of the file. */
     public record Decision(Outcome outcome, Set<UUID> companies, ReadFailure failure) {
@@ -88,7 +88,7 @@ public final class NsuRouting {
             case CFE:
                 return Decision.of(Outcome.CFE);
             case UNSUPPORTED:
-                return Decision.of(Outcome.UNSUPPORTED);
+                return Decision.of(envelope.cteOs() ? Outcome.UNSUPPORTED_CTE_OS : Outcome.UNSUPPORTED);
             case UNREADABLE:
                 return Decision.unreadable(envelope.failure() == null ? ReadFailureReason.NOT_XML : envelope.failure(),
                         envelope.rootElement());

@@ -18,9 +18,10 @@ import java.util.Set;
  * @param reference    issue instant (or the authorization one when the document has no issue date); null = none
  * @param failure      N2-RN-29: why an {@code UNREADABLE} envelope was not read (null on a read one)
  * @param rootElement  N2-RN-30: the local name of the root element when it is a plain schema name, else null
+ * @param cteOs        N2-RN-42: an {@code UNSUPPORTED} CT-e of model 67 (CT-e OS), counted apart from the other models
  */
 public record FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String> participants, Instant reference,
-                                ReadFailureReason failure, String rootElement) {
+                                ReadFailureReason failure, String rootElement, boolean cteOs) {
 
     public static final FiscalXmlEnvelope UNREADABLE = unreadable(ReadFailureReason.NOT_XML, null);
 
@@ -30,21 +31,26 @@ public record FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String
     }
 
     public FiscalXmlEnvelope(FiscalXmlKind kind, String accessKey, Set<String> participants, Instant reference) {
-        this(kind, accessKey, participants, reference, null, null);
+        this(kind, accessKey, participants, reference, null, null, false);
     }
 
     public static FiscalXmlEnvelope of(FiscalXmlKind kind) {
         return new FiscalXmlEnvelope(kind, null, Set.of(), null);
     }
 
+    /** A CT-e of model 67 (CT-e OS): unsupported like the other models, but counted apart (N2-RN-42). */
+    public static FiscalXmlEnvelope unsupportedCteOs() {
+        return new FiscalXmlEnvelope(FiscalXmlKind.UNSUPPORTED, null, Set.of(), null, null, null, true);
+    }
+
     /** A file that was not read, with the reason and, when known, the root element (N2-RN-29). */
     public static FiscalXmlEnvelope unreadable(ReadFailureReason reason, String rootElement) {
-        return new FiscalXmlEnvelope(FiscalXmlKind.UNREADABLE, null, Set.of(), null, reason, rootElement);
+        return new FiscalXmlEnvelope(FiscalXmlKind.UNREADABLE, null, Set.of(), null, reason, rootElement, false);
     }
 
     /** The same envelope with the root element it came from. */
     public FiscalXmlEnvelope withRoot(String root) {
-        return new FiscalXmlEnvelope(kind, accessKey, participants, reference, failure, root);
+        return new FiscalXmlEnvelope(kind, accessKey, participants, reference, failure, root, cteOs);
     }
 
     /**

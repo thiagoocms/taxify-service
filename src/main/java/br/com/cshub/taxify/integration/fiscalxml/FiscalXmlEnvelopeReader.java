@@ -37,6 +37,7 @@ public class FiscalXmlEnvelopeReader {
     private static final String NFE_MODEL = "55";
     private static final String NFCE_MODEL = "65";
     private static final String CTE_MODEL = "57";
+    private static final String CTE_OS_MODEL = "67";
 
     /**
      * N2-RN-29: the version of the reader, raised with every fix of it. A read failure recorded with an older version is
@@ -104,6 +105,9 @@ public class FiscalXmlEnvelopeReader {
     private FiscalXmlEnvelope transport(Document document, Element infCte) {
         Element ide = first(infCte, "ide");
         String model = trimmed(text(ide, "mod"));
+        if (CTE_OS_MODEL.equals(model)) {
+            return FiscalXmlEnvelope.unsupportedCteOs();
+        }
         if (!CTE_MODEL.equals(model)) {
             return FiscalXmlEnvelope.of(FiscalXmlKind.UNSUPPORTED);
         }

@@ -63,7 +63,10 @@ class NsuRoutingTest {
     void aCfeAndAnotherModelAreOnlyCounted() {
         assertThat(route(NsuXmls.cfe(), Set.of()).outcome()).isEqualTo(NsuRouting.Outcome.CFE);
         byte[] cteOs = NsuXmls.cte("67", E2, E1, E3, "3", null, "2026-11-10T10:00:00-03:00", 9, List.of());
-        assertThat(route(cteOs, Set.of()).outcome()).isEqualTo(NsuRouting.Outcome.UNSUPPORTED);
+        assertThat(route(cteOs, Set.of()).outcome()).isEqualTo(NsuRouting.Outcome.UNSUPPORTED_CTE_OS);
+        // another model (58) stays plain UNSUPPORTED
+        byte[] other = NsuXmls.nfe("58", E1, E2, "2026-11-10T10:00:00-03:00", 10, "5102", "10.00");
+        assertThat(route(other, Set.of()).outcome()).isEqualTo(NsuRouting.Outcome.UNSUPPORTED);
         assertThat(route("not xml".getBytes(StandardCharsets.UTF_8), Set.of()).outcome()).isEqualTo(NsuRouting.Outcome.UNREADABLE);
     }
 

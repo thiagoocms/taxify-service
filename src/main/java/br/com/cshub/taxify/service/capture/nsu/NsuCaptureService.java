@@ -689,6 +689,9 @@ public class NsuCaptureService {
             List<ReadFailure> failing = new ArrayList<>();
             List<NsuLotWriter.Routed> routed = timed(() -> route(xmls, xmlNsus, counters, failing), false);
             counters.parseErrors = 0; // the same documents were counted when they were first read
+            if (failing.isEmpty()) {
+                counters.readFailuresResolved++; // N2-RN-42
+            }
             // a lot row closes (each NSU that still fails gets a row of its own); an NSU row stays while it still fails
             boolean lotRow = row.nsu() == null;
             ReadFailureStatus status = failing.isEmpty() || lotRow ? ReadFailureStatus.RESOLVED : ReadFailureStatus.STILL_FAILING;
@@ -735,6 +738,7 @@ public class NsuCaptureService {
                     case TOO_OLD -> batchCounters.discardedTooOld++;
                     case CFE -> batchCounters.unsupportedCfe++;
                     case UNSUPPORTED -> batchCounters.unsupportedOther++;
+                    case UNSUPPORTED_CTE_OS -> batchCounters.unsupportedCteOs++;
                     case UNREADABLE -> {
                         ReadFailure failure = decision.failure();
                         if (failure.reason() == ReadFailureReason.UNKNOWN_ROOT && unsupportedRoots.contains(failure.rootElement())) {
