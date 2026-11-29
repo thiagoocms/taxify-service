@@ -305,6 +305,48 @@ class NsuCaptureIntegrationTest {
         assertThat(((Number) stats().get("duplicated")).intValue()).isEqualTo(2);
     }
 
+    // ------------------------------------------------------------------ events of the national NFS-e (FD-RN-07, NSU-RN-06)
+
+    @Test
+    void theNationalNfseEventsCancelTheNoteInAnyOrderAndTheOutsidersOnesLeaveNothing() {
+        cursorAt(0);
+        String early = NsuXmls.nfseKey(E1, 201);
+        String shared = NsuXmls.nfseKey(E1, 202);
+        // the cancellation before its note: kept by the key and applied when the note arrives
+        sieg.documents.put(1L, NsuXmls.nfseEvent("101101", early, E1, "2026-11-20T10:00:00-03:00"));
+        sieg.documents.put(2L, NsuXmls.nfse(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", 201));
+        // a note of E1 to E2: one row per company
+        sieg.documents.put(3L, NsuXmls.nfse(E1, E2, "2026-11-10T10:00:00-03:00", 202));
+        // P-NSU-09: the event of somebody who is no client is discarded in memory
+        sieg.documents.put(4L, NsuXmls.nfseEvent("101101", NsuXmls.nfseKey(OUTSIDER, 203), OUTSIDER, "2026-11-20T10:00:00-03:00"));
+        sieg.first = 1;
+        sieg.last = 4;
+
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+
+        assertThat(jdbc.queryForObject("SELECT status FROM fiscal_documents WHERE company_id = ? AND access_key = ?", String.class,
+                company1.toString(), early)).isEqualTo("CANCELED");
+        assertThat(jdbc.queryForObject("SELECT canceled_at FROM fiscal_documents WHERE company_id = ? AND access_key = ?",
+                LocalDateTime.class, company1.toString(), early)).isEqualTo(LocalDateTime.of(2026, 11, 20, 10, 0));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_document_events e JOIN fiscal_documents d ON d.id = e.document_id"
+                + " WHERE e.company_id = ? AND e.access_key = ? AND e.event_type = '101101'", Integer.class, company1.toString(), early))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_document_events WHERE access_key = ?", Integer.class,
+                NsuXmls.nfseKey(OUTSIDER, 203))).isZero();
+        Map<String, Object> stats = stats();
+        assertThat(stats).containsEntry("events_stored", 1).containsEntry("unmatched", 1).containsEntry("parse_errors", 0);
+
+        // the substitution of the shared note, later: the provider by the author, the taker because it holds the key
+        sieg.documents.put(5L, NsuXmls.nfseEvent("105102", shared, E1, "2026-11-21T09:00:00-03:00"));
+        sieg.last = 5;
+        clock.set(NOW.plusMinutes(20));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+
+        assertThat(jdbc.queryForList("SELECT status FROM fiscal_documents WHERE access_key = ? AND company_id IN (?, ?)", String.class,
+                shared, company1.toString(), company2.toString())).containsExactly("CANCELED", "CANCELED");
+        assertThat(((Number) stats().get("parse_errors")).intValue()).isZero();
+    }
+
     // ------------------------------------------------------------------ CT-NSU-12, 15, 16 (NSU-RN-07a, 10)
 
     @Test

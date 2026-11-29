@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.retention;
 
+import br.com.cshub.taxify.common.InListChunks;
 import br.com.cshub.taxify.common.IssuePeriod;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
@@ -83,12 +84,14 @@ public class RetentionCalculator {
         Map<UUID, Company> byId = companies.stream().collect(Collectors.toMap(Company::getId, Function.identity(), (a, b) -> a));
         Map<UUID, CompanyTaxRegimeService.RegimeAt> regimes = regimeService.regimesAt(companies, month);
 
-        for (Nfse s : serviceInvoiceRepository.findForRetentions(byId.keySet(), month.atDay(1), month.atEndOfMonth())) {
+        // in slices of companies: the optimizer keeps the per-company range of the indexes (InListChunks)
+        for (Nfse s : InListChunks.query(byId.keySet(),
+                chunk -> serviceInvoiceRepository.findForRetentions(chunk, month.atDay(1), month.atEndOfMonth()))) {
             Company company = byId.get(s.getCompany().getId());
             fromServiceInvoice(company, s, month, regime(regimes, company), retentions, issues);
         }
-        for (GoodsInvoice d : documentRepository.findForRetentions(byId.keySet(), IssuePeriod.monthStart(month),
-                IssuePeriod.monthEndExclusive(month))) {
+        for (GoodsInvoice d : InListChunks.query(byId.keySet(), chunk -> documentRepository.findForRetentions(chunk,
+                IssuePeriod.monthStart(month), IssuePeriod.monthEndExclusive(month)))) {
             Company company = byId.get(d.getCompany().getId());
             fromGoodsNote(company, d, month, regime(regimes, company), retentions, issues);
         }

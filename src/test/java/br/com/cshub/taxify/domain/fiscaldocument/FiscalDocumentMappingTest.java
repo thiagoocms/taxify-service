@@ -200,7 +200,11 @@ class FiscalDocumentMappingTest {
                 Map.entry("idx_fd_company_type_direction_issue", List.of("company_id", "document_type", "direction", "issue_date")),
                 Map.entry("idx_fd_company_type_source_created", List.of("company_id", "document_type", "source_system", "created_date")),
                 Map.entry("idx_fd_purge", List.of("xml_purged_at", "issue_date")),
-                Map.entry("idx_fd_type_metadata_version", List.of("document_type", "metadata_version")));
+                Map.entry("idx_fd_type_metadata_version", List.of("document_type", "metadata_version")),
+                // V91_17 (perf/retencoes-apuracao)
+                Map.entry("idx_fd_company_issue_cover", List.of("company_id", "issue_date", "document_type", "direction", "status",
+                        "deleted", "review_status")),
+                Map.entry("idx_fd_company_type_competence", List.of("company_id", "document_type", "nfse_competence")));
         assertThat(indexes("fiscal_document_items"))
                 .containsOnly(Map.entry("idx_fdi_document_cfop_amount", List.of("document_id", "cfop", "total_amount")),
                         Map.entry("idx_fdi_document_effective_cfop", List.of("document_id", "effective_cfop")));

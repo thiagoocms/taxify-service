@@ -5,6 +5,15 @@
 > não for mudado abaixo. Texto em português; identificadores em inglês. Prefixo desta spec: `N2`.
 >
 > Migrations: depois da V90_6 (V90_7 em diante). As V91 a V93 estão reservadas pelas specs da Reforma.
+>
+> **Atualização de 2026-11-29 (eventos da NFS-e nacional):** a raiz `evento` no namespace
+> `http://www.sped.fazenda.gov.br/nfse` (evento da NFS-e nacional, leiaute `evento_v1.00.xsd`/`tiposEventos_v1.00.xsd`)
+> deixa de ser `NFSE_UNPARSED`: o `FiscalXmlEnvelopeReader` e o `FiscalEventParser` leem `infPedReg/chNFSe`,
+> `CNPJAutor`/`CPFAutor`, `dhEvento` e o tipo do grupo `eNNNNNN`, e o evento segue a NSU-RN-03/23/36 e a FD-RN-07 como os
+> de NF-e/CT-e (vira `FiscalDocumentEvent`; o cancelamento 101101 e o 105102 cancelam a NFS-e, o mesmo conjunto da RN-16
+> do ADN; o que chega antes da nota é ligado quando ela chega). Sem chave = `EVENT_WITHOUT_KEY`. O `VERSION` do leitor
+> **não** sobe (subir dispararia o reprocesso automático de todas as falhas abertas); as linhas antigas saem pelo
+> reprocesso da plataforma com `ids` (N2-RN-32).
 
 ## 0. Status e decisões
 

@@ -2,6 +2,7 @@ package br.com.cshub.taxify.integration.fiscalxml;
 
 import br.com.cshub.taxify.enumerated.FiscalXmlKind;
 import br.com.cshub.taxify.enumerated.ReadFailureReason;
+import br.com.cshub.taxify.integration.nfse.NfseEventXml;
 import br.com.cshub.taxify.integration.nfse.NfseXml;
 import org.springframework.stereotype.Component;
 import org.w3c.dom.Document;
@@ -27,7 +28,8 @@ import static br.com.cshub.taxify.integration.fiscalxml.FiscalXmlDom.text;
  *
  * <p>Reference instant (NSU-RN-25): {@code ide/dhEmi} (layout 4.00), else {@code ide/dEmi} (older layouts, the start of
  * the day in Recife), else the authorization ({@code infProt/dhRecbto}); for an event, {@code infEvento/dhEvento}; for
- * an NFS-e, its issue date (local time of Recife when the layout has no offset). An instant with an offset is kept as
+ * an NFS-e, its issue date (local time of Recife when the layout has no offset); for an event of the national NFS-e
+ * ({@link NfseEventXml}), {@code infPedReg/dhEvento}. An instant with an offset is kept as
  * the instant it names, so the comparison with the limit is in Recife (CT-NSU-19).
  */
 @Component
@@ -61,7 +63,8 @@ public class FiscalXmlEnvelopeReader {
         String rootName = root == null ? "" : localName(root);
         String rootNamespace = root == null ? null : root.getNamespaceURI();
         try {
-            FiscalXmlEnvelope envelope = nfse ? nfse(xml) : classify(document, root, rootName);
+            FiscalXmlEnvelope envelope = NfseEventXml.isNationalEvent(root) ? nfseEvent(root)
+                    : nfse ? nfse(xml) : classify(document, root, rootName);
             return envelope.withRoot(rootName, rootNamespace);
         } catch (Exception e) {
             return FiscalXmlEnvelope.unreadable(nfse ? ReadFailureReason.NFSE_UNPARSED : ReadFailureReason.UNKNOWN_ROOT, rootName)
@@ -135,6 +138,17 @@ public class FiscalXmlEnvelopeReader {
         addDigits(participants, directText(infEvento, "CNPJ"));
         addDigits(participants, directText(infEvento, "CPF"));
         return new FiscalXmlEnvelope(FiscalXmlKind.EVENT, digits(key), participants, instant(text(infEvento, "dhEvento")));
+    }
+
+    /** An event of the national NFS-e (chNFSe, the author, infPedReg/dhEvento) - read like the NF-e/CT-e events. */
+    private FiscalXmlEnvelope nfseEvent(Element root) {
+        NfseEventXml event = NfseEventXml.read(root).orElseThrow();
+        if (event.accessKey() == null) {
+            return FiscalXmlEnvelope.unreadable(ReadFailureReason.EVENT_WITHOUT_KEY, localName(root));
+        }
+        Set<String> participants = new HashSet<>();
+        addDigits(participants, event.authorDocument());
+        return new FiscalXmlEnvelope(FiscalXmlKind.EVENT, event.accessKey(), participants, instant(event.eventAt()));
     }
 
     private FiscalXmlEnvelope nfse(byte[] xml) {
