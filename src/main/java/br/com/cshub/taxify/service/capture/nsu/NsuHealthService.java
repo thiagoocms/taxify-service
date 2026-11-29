@@ -39,6 +39,9 @@ import java.util.UUID;
 @Service
 public class NsuHealthService {
 
+    /** NSU-RN-10: how long an NSU not delivered whose reconsulta expired keeps the stream in GAP_NOT_RECOVERED. */
+    static final Duration NOT_DELIVERED_LOST_WINDOW = Duration.ofHours(24);
+
     /** One firm's stream, as the screens and the alert need it. {@code stream} is null while it never ran. */
     public record FirmHealth(UUID firmId, Row row, NsuModeService.Mode mode, Stream stream, NsuHealth.Result health, OpenCounts readFailures,
                              DayStats today, boolean overdue, Instant lastUpToDateAt) {
@@ -93,21 +96,24 @@ public class NsuHealthService {
         }
         List<String> streamIds = streams.values().stream().map(Stream::id).toList();
         Map<String, DayStats> today = statsRepository.dayStats(streamIds, LocalDate.now(clock));
-        Map<String, OpenCounts> failures = failureRepository.openCounts(streamIds, now.minus(Duration.ofHours(48)));
+        Map<String, OpenCounts> failures = failureRepository.openCounts(streamIds, now.minus(Duration.ofHours(48)),
+                now.minus(NOT_DELIVERED_LOST_WINDOW));
         Set<UUID> gaps = new HashSet<>(taskRepository.findFirmsWithOpenTaskBefore(firmIds, RecoveryTaskOrigin.NSU_GAP,
                 RecoveryTaskStatus.PENDING, LocalDateTime.now(clock).minusHours(24)));
         NsuHealth.Thresholds limits = new NsuHealth.Thresholds(properties.getHealthAttentionStaleMinutes(),
                 properties.getHealthCriticalStaleMinutes(), properties.getHealthCriticalFailures());
         for (Row row : rows) {
             Stream stream = streams.get(row.firmId());
-            OpenCounts open = stream == null ? new OpenCounts(0, 0, 0) : failures.getOrDefault(stream.id(), new OpenCounts(0, 0, 0));
+            OpenCounts open = stream == null ? OpenCounts.NONE : failures.getOrDefault(stream.id(), OpenCounts.NONE);
             DayStats day = stream == null ? DayStats.NONE : today.getOrDefault(stream.id(), DayStats.NONE);
             boolean overdue = modeService.overdue(row);
             Instant upToDate = stream == null ? null
                     : stream.lastUpToDateAt() != null ? stream.lastUpToDateAt() : stream.firstLoadDoneAt();
             NsuHealth.Facts facts = new NsuHealth.Facts(stream == null ? null : stream.failureCode(),
                     stream == null ? null : stream.warningCode(), stream == null ? 0 : stream.consecutiveFailures(),
-                    stream != null && stream.firstLoadDoneAt() != null, upToDate, gaps.contains(row.firmId()),
+                    stream != null && stream.firstLoadDoneAt() != null, upToDate,
+                    // NSU-RN-10: a hole is "not recovered" only once its reconsulta expired
+                    gaps.contains(row.firmId()) || open.notDeliveredLost() > 0,
                     open.pendingOverLimit(), open.stillFailing(), day.skippedNsu(), overdue,
                     stream != null && stream.firstLoadWaitingAt() != null, // N2-RN-25: no turn in the last tick
                     stream == null ? null : stream.credentialChangedAt());

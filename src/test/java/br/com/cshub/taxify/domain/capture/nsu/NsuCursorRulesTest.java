@@ -130,36 +130,63 @@ class NsuCursorRulesTest {
         LongStream.rangeClosed(101, 130).forEach(all::add);
         NsuAdvance advance = NsuAdvance.after(101, 130, all, null, 0, 5);
         assertThat(advance.cursor()).isEqualTo(130);
-        assertThat(advance.missingCursor()).isNull();
         assertThat(advance.skipped()).isEmpty();
     }
 
     @Test
-    void anIncompleteBatchStopsBeforeTheFirstMissingNsu() {
+    void anIncompleteBatchSkipsTheMissingNsusAtOnceAndGoesToItsEnd() {
         // CT-NSU-12: 1,000,001..1,000,050 without 1,000,020 and 1,000,035
         Set<Long> delivered = new HashSet<>();
         LongStream.rangeClosed(1_000_001, 1_000_050).filter(n -> n != 1_000_020 && n != 1_000_035).forEach(delivered::add);
         NsuAdvance advance = NsuAdvance.after(1_000_001, 1_000_050, delivered, null, 0, 5);
-        assertThat(advance.cursor()).isEqualTo(1_000_019);
-        assertThat(advance.missingCursor()).isEqualTo(1_000_020);
-        assertThat(advance.missingAttempts()).isEqualTo(1);
+        assertThat(advance.cursor()).isEqualTo(1_000_050);
+        assertThat(advance.skipped()).containsExactly(1_000_020L, 1_000_035L);
+        assertThat(advance.missingCursor()).isNull();
     }
 
     @Test
-    void anNsuMissingForFiveTicksIsSkippedAndTheCursorGoesOn() {
-        // CT-NSU-16: NSU 120 never comes; on the 5th tick it is skipped
+    void aMissingNsuLeftByTheOldRuleNeverHoldsTheNextBatch() {
+        // the stream stopped at 120 under the old rule (3 ticks): with the batch delivering anything it goes on
         Set<Long> delivered = new HashSet<>();
-        LongStream.rangeClosed(120, 150).filter(n -> n != 120).forEach(delivered::add);
-        NsuAdvance tick = NsuAdvance.after(120, 150, delivered, null, 0, 5);
+        LongStream.rangeClosed(121, 150).forEach(delivered::add);
+        NsuAdvance advance = NsuAdvance.after(120, 150, delivered, 120L, 3, 5);
+        assertThat(advance.cursor()).isEqualTo(150);
+        assertThat(advance.skipped()).containsExactly(120L);
+        assertThat(advance.missingCursor()).isNull();
+        assertThat(advance.missingAttempts()).isZero();
+    }
+
+    @Test
+    void aWhollyEmptyBatchIsHeldForMaxRetriesTicksThenSkippedWhole() {
+        // nothing delivered looks like the provider not answering: the cursor stays, then the batch goes after 5 ticks
+        NsuAdvance tick = NsuAdvance.after(120, 122, Set.of(), null, 0, 5);
+        assertThat(tick.cursor()).isEqualTo(119);
+        assertThat(tick.skipped()).isEmpty();
+        assertThat(tick.missingCursor()).isEqualTo(120);
+        assertThat(tick.missingAttempts()).isEqualTo(1);
         for (int attempt = 2; attempt <= 4; attempt++) {
-            tick = NsuAdvance.after(120, 150, delivered, tick.missingCursor(), tick.missingAttempts(), 5);
+            tick = NsuAdvance.after(120, 122, Set.of(), tick.missingCursor(), tick.missingAttempts(), 5);
             assertThat(tick.cursor()).isEqualTo(119);
             assertThat(tick.missingAttempts()).isEqualTo(attempt);
         }
-        NsuAdvance fifth = NsuAdvance.after(120, 150, delivered, tick.missingCursor(), tick.missingAttempts(), 5);
-        assertThat(fifth.skipped()).containsExactly(120L);
-        assertThat(fifth.cursor()).isEqualTo(150);
+        NsuAdvance fifth = NsuAdvance.after(120, 122, Set.of(), tick.missingCursor(), tick.missingAttempts(), 5);
+        assertThat(fifth.cursor()).isEqualTo(122);
+        assertThat(fifth.skipped()).containsExactly(120L, 121L, 122L);
         assertThat(fifth.missingCursor()).isNull();
+        assertThatThrownBy(() -> NsuAdvance.after(5, 4, Set.of(), null, 0, 5)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void theReconsultaOfAnNsuNotDeliveredWaitsLongerEachTimeAndEndsAfterMaxRetries() {
+        // NSU-RN-10: first after 5 min, then 10, 20, 40 min; with max-retries 5 the 5th empty answer expires the row
+        Instant now = Instant.parse("2026-11-29T13:00:00Z");
+        assertThat(NotDeliveredRetry.firstAt(now)).isEqualTo(now.plusSeconds(300));
+        assertThat(NotDeliveredRetry.next(1, 5, now)).contains(now.plusSeconds(600));
+        assertThat(NotDeliveredRetry.next(2, 5, now)).contains(now.plusSeconds(1_200));
+        assertThat(NotDeliveredRetry.next(4, 5, now)).contains(now.plusSeconds(4_800));
+        assertThat(NotDeliveredRetry.next(5, 5, now)).isEmpty();
+        assertThat(NotDeliveredRetry.next(1, 0, now)).isEmpty(); // at least one attempt
+        assertThat(NotDeliveredRetry.next(15, 30, now)).contains(now.plus(NotDeliveredRetry.MAX_DELAY));
     }
 
     @Test

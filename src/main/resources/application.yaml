@@ -316,6 +316,9 @@ taxify:
     range-check-minutes: ${TAXIFY_SIEG_NSU_RANGE_CHECK_MINUTES:15}
     tick-budget-seconds: ${TAXIFY_SIEG_NSU_TICK_BUDGET_SECONDS:60}
     lease-seconds: ${TAXIFY_SIEG_NSU_LEASE_SECONDS:300}
+    # NSU que o SIEG não entrega é pulado na hora (NSU-RN-10); este é o número de reconsultas dele (espera 5, 10, 20... min)
+    # até expirar; os ticks que um lote inteiro vazio espera antes de ser pulado; e as falhas seguidas de gravação de um
+    # lote antes de isolá-lo (NSU-RN-08).
     max-retries: ${TAXIFY_SIEG_NSU_MAX_RETRIES:5}
     # Alcance: mês corrente + N meses anteriores (1 = corrente e anterior).
     start-months-back: ${TAXIFY_SIEG_NSU_START_MONTHS_BACK:1}

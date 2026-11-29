@@ -17,6 +17,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import javax.sql.DataSource;
 import java.sql.PreparedStatement;
+import br.com.cshub.taxify.repository.CaptureReadFailureRepository;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.service.FirmIntegrationService;
 import br.com.cshub.taxify.service.capture.ProviderRateLimiter;
@@ -113,6 +114,8 @@ class NsuCaptureIntegrationTest {
     private NsuLotWriter lotWriter;
     @Autowired
     private CaptureStreamRepository streamRepository;
+    @Autowired
+    private CaptureReadFailureRepository failureRepository;
     @Autowired
     private ProviderRateLimiter rateLimiter;
     @Autowired
@@ -305,27 +308,125 @@ class NsuCaptureIntegrationTest {
     // ------------------------------------------------------------------ CT-NSU-12, 15, 16 (NSU-RN-07a, 10)
 
     @Test
-    void aShortBatchIsAskedOneByOneAndAMissingNsuIsRetriedThenSkipped() {
+    void aShortBatchIsAskedOneByOneAndAMissingNsuIsSkippedAtOnceWhileTheCycleGoesOn() {
         cursorAt(0);
-        for (long nsu = 1; nsu <= 10; nsu++) {
-            sieg.documents.put(nsu, NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", (int) nsu));
-        }
+        // a stream held by the old rule (the cursor stopped before NSU 4): the new advance clears it
+        jdbc.update("UPDATE capture_stream SET missing_cursor = 4, missing_attempts = 3 WHERE scope_id = ?", firmId.toString());
+        documents(60);
         sieg.gone.add(4L);
-        sieg.last = 10;
+        sieg.last = 60;
 
         captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
-        assertThat(sieg.singleCalls.get()).isEqualTo(10);
-        assertThat(documentsOf(company1)).isEqualTo(9);
-        assertThat(stream().cursor()).isEqualTo(3);
-        assertThat(stream().missingCursor()).isEqualTo(4);
-        assertThat(stream().missingAttempts()).isEqualTo(1);
-
-        // max-retries=2: the second tick gives NSU 4 up and goes to the end
-        clock.set(NOW.plusMinutes(5));
-        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
-        assertThat(stream().cursor()).isEqualTo(10);
+        // NSU-RN-10: NSU 4 is skipped at once and the next batch (51..60) runs in the same cycle
+        assertThat(sieg.batchCalls.get()).isEqualTo(2);
+        assertThat(sieg.singleCalls.get()).isEqualTo(50); // the short batch one by one; no reconsulta yet (due in 5 min)
+        assertThat(documentsOf(company1)).isEqualTo(59);
+        assertThat(stream().cursor()).isEqualTo(60);
+        assertThat(stream().missingCursor()).isNull();
+        assertThat(stream().missingAttempts()).isZero();
         assertThat(stream().warningCode()).isEqualTo("NSU_SKIPPED");
         assertThat(((Number) stats().get("skipped_nsu")).intValue()).isEqualTo(1);
+        assertThat(notDelivered()).containsExactly(Map.of("nsu", 4L, "status", "PENDING", "attempts", 0, "lot_from", 1L,
+                "lot_to", 50L, "content", 0));
+    }
+
+    @Test
+    void threeNsusMissingInTheMiddleOfABatchAreAllSkippedAndRecorded() {
+        // CT-NSU-12 (scaled): 1..50 without 20, 21 and 35; the cursor passes them and 51..60 come in the same cycle
+        cursorAt(0);
+        documents(60);
+        sieg.gone.addAll(List.of(20L, 21L, 35L));
+        sieg.last = 60;
+
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(stream().cursor()).isEqualTo(60);
+        assertThat(documentsOf(company1)).isEqualTo(57);
+        assertThat(((Number) stats().get("skipped_nsu")).intValue()).isEqualTo(3);
+        assertThat(notDelivered()).extracting(row -> row.get("nsu")).containsExactly(20L, 21L, 35L);
+        assertThat(notDelivered()).allSatisfy(row -> assertThat(row.get("status")).isEqualTo("PENDING"));
+    }
+
+    @Test
+    void theReconsultaFindsTheNsuLaterStoresItAndResolvesTheRow() {
+        cursorAt(0);
+        documents(10);
+        sieg.gone.add(4L);
+        sieg.last = 10;
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(documentsOf(company1)).isEqualTo(9);
+
+        // the provider delivers NSU 4 now; the reconsulta is due 5 min after the skip
+        sieg.gone.clear();
+        sieg.singleCalls.set(0);
+        clock.set(NOW.plusMinutes(6));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(sieg.singleCalls.get()).isEqualTo(1);
+        assertThat(documentsOf(company1)).isEqualTo(10);
+        assertThat(stream().cursor()).isEqualTo(10);
+        assertThat(notDelivered()).singleElement().satisfies(row -> {
+            assertThat(row.get("status")).isEqualTo("RESOLVED");
+            assertThat(row.get("attempts")).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void aReconsultaThatNeverFindsTheNsuWaitsLongerThenExpires() {
+        // max-retries=2 in this class: two empty reconsultas and the row expires (GAP_NOT_RECOVERED for 24 h)
+        cursorAt(0);
+        documents(10);
+        sieg.gone.add(4L);
+        sieg.last = 10;
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        sieg.singleCalls.set(0);
+
+        clock.set(NOW.plusMinutes(6));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(sieg.singleCalls.get()).isEqualTo(1);
+        assertThat(notDelivered()).singleElement().satisfies(row -> {
+            assertThat(row.get("status")).isEqualTo("STILL_FAILING");
+            assertThat(row.get("attempts")).isEqualTo(1);
+        });
+
+        // the next one waits 10 min: not due 5 min later
+        clock.set(NOW.plusMinutes(11));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(sieg.singleCalls.get()).isEqualTo(1);
+
+        clock.set(NOW.plusMinutes(17));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(sieg.singleCalls.get()).isEqualTo(2);
+        assertThat(notDelivered()).singleElement().satisfies(row -> {
+            assertThat(row.get("status")).isEqualTo("EXPIRED");
+            assertThat(row.get("attempts")).isEqualTo(2);
+        });
+        assertThat(stream().cursor()).isEqualTo(10);
+        Instant at = clock.instant();
+        CaptureReadFailureRepository.OpenCounts counts = failureRepository.openCounts(List.of(stream().id()),
+                at.minusSeconds(48 * 3600), at.minusSeconds(24 * 3600)).get(stream().id());
+        assertThat(counts.notDeliveredLost()).isEqualTo(1);
+        assertThat(counts.open()).isZero();
+
+        // expired: never asked again
+        clock.set(NOW.plusHours(3));
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(sieg.singleCalls.get()).isEqualTo(2);
+    }
+
+    private void documents(int count) {
+        for (long nsu = 1; nsu <= count; nsu++) {
+            sieg.documents.put(nsu, NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", (int) nsu));
+        }
+    }
+
+    /** The NOT_DELIVERED rows of the stream, by NSU; {@code content} = the columns that would name the document. */
+    private List<Map<String, Object>> notDelivered() {
+        return jdbc.queryForList("SELECT nsu, status, attempts, lot_from, lot_to,"
+                + " (root_element IS NOT NULL) + (root_namespace IS NOT NULL) + (ingestion_reason IS NOT NULL) AS content"
+                + " FROM capture_read_failures WHERE stream_id = ? AND reason = 'NOT_DELIVERED' ORDER BY nsu", stream().id())
+                .stream().map(row -> Map.<String, Object>of("nsu", ((Number) row.get("nsu")).longValue(),
+                        "status", row.get("status"), "attempts", ((Number) row.get("attempts")).intValue(),
+                        "lot_from", ((Number) row.get("lot_from")).longValue(), "lot_to", ((Number) row.get("lot_to")).longValue(),
+                        "content", ((Number) row.get("content")).intValue())).toList();
     }
 
     // ------------------------------------------------------------------ CT-NSU-13, 16 (NSU-RN-22, 23)
