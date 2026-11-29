@@ -4,6 +4,9 @@ import br.com.cshub.taxify.constants.AppConstants;
 import br.com.cshub.taxify.dto.platformplan.PlanEventDTO;
 import br.com.cshub.taxify.dto.platformplan.PlanFeatureDTO;
 import br.com.cshub.taxify.dto.platformplan.PlanFirmsDTO;
+import br.com.cshub.taxify.dto.platformplan.PlanPublishDTO;
+import br.com.cshub.taxify.dto.platformplan.PlanVersionDTO;
+import br.com.cshub.taxify.dto.platformplan.PlanVersionUpdateDTO;
 import br.com.cshub.taxify.dto.platformplan.PlatformPlanDTO;
 import br.com.cshub.taxify.dto.platformplan.PlatformPlanDetailDTO;
 import br.com.cshub.taxify.dto.platformplan.PlatformPlanSummaryDTO;
@@ -11,6 +14,7 @@ import br.com.cshub.taxify.enumerated.PlanVisibility;
 import br.com.cshub.taxify.security.AllowedWhenBlocked;
 import br.com.cshub.taxify.security.PlatformAdminOnly;
 import br.com.cshub.taxify.service.platformplan.PlatformPlanService;
+import br.com.cshub.taxify.service.platformplan.PlatformPlanVersionService;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -39,9 +43,11 @@ import java.util.UUID;
 public class PlatformPlanResource {
 
     private final PlatformPlanService service;
+    private final PlatformPlanVersionService versionService;
 
-    public PlatformPlanResource(PlatformPlanService service) {
+    public PlatformPlanResource(PlatformPlanService service, PlatformPlanVersionService versionService) {
         this.service = service;
+        this.versionService = versionService;
     }
 
     @GetMapping
@@ -83,6 +89,30 @@ public class PlatformPlanResource {
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         service.deletePlan(id);
         return ResponseEntity.ok().build();
+    }
+
+    /** A new DRAFT, copy of the published version; 409 {@code error.platform.plan.draft.exists}. */
+    @PostMapping("/{id}/versions")
+    public ResponseEntity<PlanVersionDTO> createVersion(@PathVariable UUID id) {
+        return ResponseEntity.ok(versionService.create(id));
+    }
+
+    /**
+     * Only a DRAFT: 409 {@code error.platform.plan.version.immutable}; 400 {@code error.platform.plan.tiers.invalid},
+     * {@code .price.invalid}, {@code .module.invalid}, {@code .limit.invalid}, {@code .discount.invalid},
+     * {@code .version.invalid} (fields at fault at the top: {@code invalidField}, {@code tier}, {@code module}...).
+     */
+    @PutMapping("/{id}/versions/{versionId}")
+    public ResponseEntity<PlanVersionDTO> updateVersion(@PathVariable UUID id, @PathVariable UUID versionId,
+                                                        @RequestBody PlanVersionUpdateDTO body) {
+        return ResponseEntity.ok(versionService.update(id, versionId, body));
+    }
+
+    /** The DRAFT becomes PUBLISHED and the previous one SUPERSEDED; 400 {@code error.platform.reason.required}. */
+    @PostMapping("/{id}/versions/{versionId}/publish")
+    public ResponseEntity<PlanVersionDTO> publishVersion(@PathVariable UUID id, @PathVariable UUID versionId,
+                                                         @RequestBody(required = false) PlanPublishDTO body) {
+        return ResponseEntity.ok(versionService.publish(id, versionId, body == null ? null : body.reason()));
     }
 
     @GetMapping("/{id}/history")

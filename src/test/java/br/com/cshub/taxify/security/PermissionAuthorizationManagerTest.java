@@ -90,7 +90,8 @@ class PermissionAuthorizationManagerTest {
             "PlatformNsuResource#configure",
             // @AllowedWhenBlocked - /platform/** (F1-RN-09): the Taxify plan catalog (spec 2026-11-29, CC-RN-01)
             "PlatformPlanResource#create", "PlatformPlanResource#update", "PlatformPlanResource#replaceFirms",
-            "PlatformPlanResource#delete",
+            "PlatformPlanResource#delete", "PlatformPlanResource#createVersion", "PlatformPlanResource#updateVersion",
+            "PlatformPlanResource#publishVersion",
             // @AllowedWhenBlocked - accepting the new terms writes no fiscal data (NSU-RN-38)
             "TermsAcceptanceResource#accept",
             // @AllowedWhenBlocked - password is a credential, the notice a personal preference (P-SN-05, AV-RN-08)
@@ -196,6 +197,7 @@ class PermissionAuthorizationManagerTest {
         }
         // Taxify plan catalog (spec 2026-11-29, CC-RN-01, CC-RN-22): the platform admin's only
         for (String endpoint : java.util.List.of("list", "modules", "detail", "create", "update", "replaceFirms", "delete",
+                "createVersion", "updateVersion", "publishVersion",
                 "history")) {
             assertThat(rule(br.com.cshub.taxify.rest.PlatformPlanResource.class, endpoint))
                     .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
