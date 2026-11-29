@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.support.CurrentPlanStubs;
 import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
 import br.com.cshub.taxify.domain.certificate.CompanyCertificate;
 import br.com.cshub.taxify.domain.company.Company;
@@ -59,8 +60,10 @@ class SefazDistSchedulerTest {
         CompanyCertificate certificate = new CompanyCertificate();
         certificate.setCompany(headOffice);
         when(certificateRepository.findAllWithCompany()).thenReturn(List.of(certificate));
-        when(companyRepository.findByAccountingFirm_IdAndDeletedIsFalseOrderByNameAsc(firm.getId()))
-                .thenReturn(List.of(headOffice, branch, company("99888777000100", "PE")));
+        Company other = company("99888777000100", "PE");
+        when(companyRepository.findByAccountingFirm_IdInAndDeletedIsFalseOrderByNameAsc(any()))
+                .thenReturn(List.of(headOffice, branch, other));
+        CurrentPlanStubs.fromPerCompanyStubs(subscriptionRepository, headOffice.getId(), branch.getId(), other.getId());
         plan(headOffice, PlanServiceEnum.FISCAL_XML_IMPORT, PlanServiceEnum.SEFAZ_INTEGRATION);
         plan(branch, PlanServiceEnum.FISCAL_XML_IMPORT, PlanServiceEnum.SIEG_INTEGRATION, PlanServiceEnum.SEFAZ_INTEGRATION);
     }

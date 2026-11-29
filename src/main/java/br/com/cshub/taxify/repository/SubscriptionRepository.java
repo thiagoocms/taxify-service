@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.repository;
 
 import br.com.cshub.taxify.common.AbstractJpaRepository;
+import br.com.cshub.taxify.domain.subscription.CurrentPlanServiceRow;
 import br.com.cshub.taxify.domain.subscription.Subscription;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -33,4 +34,16 @@ public interface SubscriptionRepository extends AbstractJpaRepository<Subscripti
     @Query("select s.company.id, s.startDate, s.id, s.plan.id from Subscription s"
             + " where s.deleted = false and s.startDate <= :day and s.endDate >= :day")
     List<Object[]> findCurrentPlans(@Param("day") LocalDate day);
+
+    /**
+     * Every "vigente" subscription on {@code day} with each service of its plan (one row per service; a plan without
+     * services, or no plan, gives one row with a null service) - the same filter as
+     * {@link #findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc},
+     * for every company in one query. The schedulers pick each company's most recent one in memory
+     * ({@code CurrentPlans}).
+     */
+    @Query("select new br.com.cshub.taxify.domain.subscription.CurrentPlanServiceRow(s.company.id, s.startDate, s.id, ps)"
+            + " from Subscription s left join s.plan p left join p.services ps"
+            + " where s.deleted = false and s.startDate <= :day and s.endDate >= :day")
+    List<CurrentPlanServiceRow> findCurrentPlanServices(@Param("day") LocalDate day);
 }

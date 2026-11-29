@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.support.CurrentPlanStubs;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.document.Document;
 import br.com.cshub.taxify.domain.plan.Plan;
@@ -85,6 +86,7 @@ class FiscalXmlSyncSchedulerSavingsTest {
                 any(), any(), any())).thenReturn(Optional.of(subscription));
         lenient().when(companyRepository.findAll()).thenReturn(List.of(company));
         lenient().when(syncControlRepository.findAllCompanyIds()).thenReturn(List.of(company.getId()));
+        CurrentPlanStubs.fromPerCompanyStubs(subscriptionRepository, () -> List.of(company.getId()));
     }
 
     private FiscalXmlSyncScheduler scheduler(LocalDateTime recifeNow) {

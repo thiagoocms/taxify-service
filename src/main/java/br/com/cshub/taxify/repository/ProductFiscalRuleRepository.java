@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.repository;
 
 import br.com.cshub.taxify.common.AbstractJpaRepository;
+import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.fiscalrule.ProductFiscalRule;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -25,9 +26,13 @@ public interface ProductFiscalRuleRepository extends AbstractJpaRepository<Produ
     boolean existsDuplicate(@Param("companyId") UUID companyId, @Param("productCode") String productCode,
                             @Param("supplier") String supplierDocument, @Param("id") UUID id);
 
-    /** Companies (not deleted) with at least one active rule - the ones the scheduled rectification has work for. */
-    @Query("select distinct r.company from ProductFiscalRule r where r.deleted = false and r.company.deleted = false")
-    List<br.com.cshub.taxify.domain.company.Company> findCompaniesWithRules();
+    /**
+     * Companies (not deleted) with at least one active rule - the ones the scheduled rectification has work for - with
+     * the CNPJ in the same query (the eager document would cost one more query per batch of companies).
+     */
+    @Query("select c from Company c join fetch c.document where c.deleted = false and exists"
+            + " (select 1 from ProductFiscalRule r where r.company = c and r.deleted = false)")
+    List<Company> findCompaniesWithRules();
 
     @Query("select max(r.lastModifiedDate) from ProductFiscalRule r where r.company.id = :companyId")
     Optional<LocalDateTime> findMaxLastModifiedDateByCompanyId(UUID companyId);

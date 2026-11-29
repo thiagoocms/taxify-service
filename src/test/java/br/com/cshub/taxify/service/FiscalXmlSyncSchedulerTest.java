@@ -7,6 +7,7 @@ import br.com.cshub.taxify.domain.plan.Plan;
 import br.com.cshub.taxify.domain.subscription.Subscription;
 import br.com.cshub.taxify.domain.xml.FiscalXmlSyncControl;
 import br.com.cshub.taxify.enumerated.CaptureSide;
+import br.com.cshub.taxify.support.CurrentPlanStubs;
 import br.com.cshub.taxify.support.InMemoryCaptureCounts;
 import java.time.YearMonth;
 import br.com.cshub.taxify.enumerated.DocumentTypeEnum;
@@ -28,11 +29,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -67,6 +70,8 @@ class FiscalXmlSyncSchedulerTest {
     private Company companyC;
     private Company companyD;
     private Company companyE;
+    /** The companies the batch query of the current plans answers for (from the per-company stubs). */
+    private final Set<UUID> knownCompanies = new LinkedHashSet<>();
 
     @BeforeEach
     void setUp() {
@@ -88,6 +93,8 @@ class FiscalXmlSyncSchedulerTest {
         lenient().when(subscriptionRepository.findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
                         any(), any(), any()))
                 .thenReturn(Optional.of(entitledSubscription()));
+        Stream.of(companyA, companyB, companyC, companyD, companyE).map(Company::getId).forEach(knownCompanies::add);
+        CurrentPlanStubs.fromPerCompanyStubs(subscriptionRepository, () -> knownCompanies);
     }
 
     @Test
@@ -498,6 +505,7 @@ class FiscalXmlSyncSchedulerTest {
             Company company = new Company(UUID.randomUUID());
             company.setDocument(new Document("11594485000105", DocumentTypeEnum.CNPJ));
             companies.add(company);
+            knownCompanies.add(company.getId());
             FiscalXmlSyncControl row = controlFor(company, 0);
             row.setId(UUID.randomUUID());
             rows.add(row);

@@ -117,9 +117,19 @@ public class FirmAccessService {
         return firmId != null && accessOf(firmId).allowsAutomaticRoutines();
     }
 
-    /** Um portão por rodada de agendador: lembra a resposta de cada escritório e conta os pulados para o log. */
+    /**
+     * Um portão por rodada de agendador: lembra a resposta de cada escritório e conta os pulados para o log. O
+     * {@link RoutineGate#prefetch} responde vários escritórios numa consulta só ({@link #accessOf(Collection)}).
+     */
     public RoutineGate routineGate(String routine) {
-        return new RoutineGate(routine, this::allowsAutomaticRoutines);
+        return new RoutineGate(routine, this::allowsAutomaticRoutines, this::allowAutomaticRoutines);
+    }
+
+    /** {@link #allowsAutomaticRoutines} de vários escritórios, numa consulta. */
+    public Map<UUID, Boolean> allowAutomaticRoutines(Collection<UUID> firmIds) {
+        Map<UUID, Boolean> result = new HashMap<>();
+        accessOf(firmIds).forEach((firmId, access) -> result.put(firmId, access.allowsAutomaticRoutines()));
+        return result;
     }
 
     /** Força a nova leitura na mesma requisição (depois de uma mudança feita nela). */

@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.support.CurrentPlanStubs;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.document.Document;
 import br.com.cshub.taxify.domain.plan.Plan;
@@ -22,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -50,6 +52,9 @@ class FiscalXmlRectificationSchedulerTest {
     private FiscalXmlRectificationProperties properties;
     private FiscalXmlRectificationScheduler scheduler;
 
+    /** The companies the batch query of the current plans answers for (from the per-company stubs). */
+    private final List<UUID> knownCompanies = new ArrayList<>();
+
     @BeforeEach
     void setUp() {
         properties = new FiscalXmlRectificationProperties();
@@ -57,6 +62,7 @@ class FiscalXmlRectificationSchedulerTest {
                 subscriptionRepository, rectificationService, properties, br.com.cshub.taxify.service.firmaccess.FirmAccessTestSupport.allowAll());
         when(ruleRepository.findMaxLastModifiedDateByCompanyId(any())).thenReturn(Optional.empty());
         when(documentRepository.findIssuedBetween(any(), any(), any())).thenReturn(List.of());
+        CurrentPlanStubs.fromPerCompanyStubs(subscriptionRepository, () -> knownCompanies);
     }
 
     @Test
@@ -165,6 +171,7 @@ class FiscalXmlRectificationSchedulerTest {
 
     private Company companyWith() {
         Company company = new Company(UUID.randomUUID());
+        knownCompanies.add(company.getId());
         company.setDocument(new Document("11594485000105", DocumentTypeEnum.CNPJ));
         return company;
     }

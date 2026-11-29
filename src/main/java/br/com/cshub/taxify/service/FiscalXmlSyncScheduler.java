@@ -10,6 +10,7 @@ import br.com.cshub.taxify.service.capture.CapturePriorityService;
 import br.com.cshub.taxify.service.capture.CaptureStageRecorder;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlSide;
 import br.com.cshub.taxify.domain.company.Company;
+import br.com.cshub.taxify.domain.subscription.CurrentPlans;
 import br.com.cshub.taxify.domain.subscription.Subscription;
 import br.com.cshub.taxify.domain.fiscaldocument.CaptureCounts;
 import br.com.cshub.taxify.domain.fiscaldocument.CapturePeriodCount;
@@ -78,12 +79,17 @@ import java.util.stream.Collectors;
  *
  * <p>Only companies entitled to {@link PlanServiceEnum#FISCAL_XML_IMPORT} with SIEG as a source
  * ({@link PlanServiceEnum#SIEG_INTEGRATION}) are actually
- * synced: {@link #hasFiscalXmlImportEntitlement} requires a currently "vigente" (active -
+ * synced: {@link #entitledPlans} requires a currently "vigente" (active -
  * {@code startDate <= today <= endDate}) {@link Subscription} whose {@link
  * br.com.cshub.taxify.domain.plan.Plan} includes that service. {@link
  * #ensureControlRowsExist} still seeds a control row for every company of a firm not blocked (F1-RN-10) -
  * the control table stays a complete picture of every company, it's only the actual
  * provider call that's gated by the plan.
+ *
+ * <p>The selection costs a fixed number of queries per tick, whatever the number of companies: the companies (with the
+ * CNPJ), the control rows (with the company and the CNPJ), the situation of every firm ({@link RoutineGate#prefetch}) and
+ * the current plan of every company ({@link CurrentPlans}) are each read once - only the companies of the batch cost
+ * queries of their own.
  *
  * <p>A provider's rate limit is account-wide, not per company (SIEG: 2 requests/minute
  * total), so once there are more companies than that limit allows per tick, trying to
@@ -208,9 +214,12 @@ public class FiscalXmlSyncScheduler {
         LocalDate today = properties.getReferenceDate() != null ? properties.getReferenceDate() : LocalDate.now(clock);
 
         // F1-RN-10: no capture for a blocked, suspended, canceled or unverified firm
-        List<FiscalXmlSyncControl> controls = syncControlRepository.findAllWithCompany().stream()
+        List<FiscalXmlSyncControl> all = syncControlRepository.findAllWithCompany();
+        gate.prefetch(all.stream().map(control -> firmOf(control.getCompany())).toList());
+        CurrentPlans plans = entitledPlans(today);
+        List<FiscalXmlSyncControl> controls = all.stream()
                 .filter(control -> gate.allows(control.getCompany()))
-                .filter(control -> hasFiscalXmlImportEntitlement(control.getCompany(), today))
+                .filter(control -> plans.importsFrom(control.getCompany().getId(), PlanServiceEnum.SIEG_INTEGRATION))
                 .toList();
         gate.logSkipped();
         if (recoveryService != null) {
@@ -291,20 +300,19 @@ public class FiscalXmlSyncScheduler {
     }
 
     /**
-     * "Vigente" - {@code startDate <= today <= endDate} - and the plan attached to that
-     * subscription lists {@link PlanServiceEnum#FISCAL_XML_IMPORT} and, as the source,
-     * {@link PlanServiceEnum#SIEG_INTEGRATION} among its services (SEFAZ is SefazDistScheduler's). No
-     * active subscription, or an active one on a plan without this service, both mean
-     * "not entitled" - the company is simply left out of the tick (its control row is
-     * untouched, not deleted or flagged).
+     * The current plan of every company, in one query: "vigente" - {@code startDate <= today <= endDate} - and the most
+     * recent start ({@link CurrentPlans}). A company is entitled when that plan lists {@link PlanServiceEnum#FISCAL_XML_IMPORT}
+     * and, as the source, {@link PlanServiceEnum#SIEG_INTEGRATION} (SEFAZ is SefazDistScheduler's). No active
+     * subscription, or an active one on a plan without this service, both mean "not entitled" - the company is simply
+     * left out of the tick (its control row is untouched, not deleted or flagged).
      */
-    private boolean hasFiscalXmlImportEntitlement(Company company, LocalDate today) {
-        return subscriptionRepository
-                .findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
-                        company.getId(), today, today)
-                .map(Subscription::getPlan)
-                .map(plan -> PlanServiceEnum.importsFrom(plan.getServices(), PlanServiceEnum.SIEG_INTEGRATION))
-                .orElse(false);
+    private CurrentPlans entitledPlans(LocalDate today) {
+        return CurrentPlans.of(subscriptionRepository.findCurrentPlanServices(today));
+    }
+
+    /** The company's firm id, read from the proxy without loading the firm (null = none). */
+    private static UUID firmOf(Company company) {
+        return company == null || company.getAccountingFirm() == null ? null : company.getAccountingFirm().getId();
     }
 
     /**
@@ -320,6 +328,8 @@ public class FiscalXmlSyncScheduler {
         }
 
         Set<UUID> withControl = new HashSet<>(syncControlRepository.findAllCompanyIds());
+        // every company's firm is asked below (the skipped count of the log) - answered here in one query
+        gate.prefetch(companies.stream().map(FiscalXmlSyncScheduler::firmOf).toList());
         for (Company company : companies) {
             // a blocked firm's company gets its row on the first tick after the firm is reactivated
             boolean blocked = company.getAccountingFirm() != null && !gate.allowsFirm(company.getAccountingFirm().getId());

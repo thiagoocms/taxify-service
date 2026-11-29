@@ -1,7 +1,7 @@
 package br.com.cshub.taxify.service;
 
 import br.com.cshub.taxify.common.IssuePeriod;
-import br.com.cshub.taxify.domain.subscription.Subscription;
+import br.com.cshub.taxify.domain.subscription.CurrentPlans;
 import br.com.cshub.taxify.enumerated.PlanServiceEnum;
 import br.com.cshub.taxify.repository.SubscriptionRepository;
 import br.com.cshub.taxify.domain.company.Company;
@@ -71,22 +71,19 @@ public class FiscalXmlRectificationScheduler {
     List<Company> candidates() {
         LocalDate today = LocalDate.now();
         // F1-RN-10 (decision 15): no automatic rectification for a blocked firm
-        RoutineGate gate = firmAccessService.routineGate("rectification");
-        List<Company> result = ruleRepository.findCompaniesWithRules().stream()
-                .filter(gate::allows)
-                .filter(company -> entitled(company, today))
-                .toList();
+        // a fixed number of queries, whatever the number of companies: the firms' situation and the plans, once each
+        List<Company> withRules = ruleRepository.findCompaniesWithRules();
+        RoutineGate gate = firmAccessService.routineGate("rectification").prefetch(withRules.stream()
+                .map(company -> company.getAccountingFirm() == null ? null : company.getAccountingFirm().getId()).toList());
+        List<Company> allowed = withRules.stream().filter(gate::allows).toList();
         gate.logSkipped();
-        return result;
-    }
-
-    private boolean entitled(Company company, LocalDate today) {
-        return subscriptionRepository
-                .findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
-                        company.getId(), today, today)
-                .map(Subscription::getPlan)
-                .map(plan -> plan.getServices() != null && plan.getServices().contains(PlanServiceEnum.FISCAL_XML_IMPORT))
-                .orElse(false);
+        if (allowed.isEmpty()) {
+            return List.of();
+        }
+        CurrentPlans plans = CurrentPlans.of(subscriptionRepository.findCurrentPlanServices(today));
+        return allowed.stream()
+                .filter(company -> plans.includes(company.getId(), PlanServiceEnum.FISCAL_XML_IMPORT))
+                .toList();
     }
 
     private void rectifyCompany(Company company) {

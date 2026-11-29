@@ -2,7 +2,7 @@ package br.com.cshub.taxify.service;
 
 import br.com.cshub.taxify.domain.certificate.CompanyCertificate;
 import br.com.cshub.taxify.domain.company.Company;
-import br.com.cshub.taxify.domain.subscription.Subscription;
+import br.com.cshub.taxify.domain.subscription.CurrentPlans;
 import br.com.cshub.taxify.enumerated.PlanServiceEnum;
 import br.com.cshub.taxify.integration.sefaz.SefazProperties;
 import br.com.cshub.taxify.repository.CompanyCertificateRepository;
@@ -16,6 +16,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -91,7 +92,11 @@ public class SefazDistScheduler {
         }
     }
 
-    /** Companies of the covered UFs whose firm holds a certificate of their CNPJ root, entitled today. */
+    /**
+     * Companies of the covered UFs whose firm holds a certificate of their CNPJ root, entitled today. A fixed number of
+     * queries, whatever the number of firms and companies: the certificates, the firms' situation, the firms'
+     * companies and every company's current plan, once each.
+     */
     List<Company> candidates() {
         Map<UUID, Set<String>> rootsByFirm = certificateRepository.findAllWithCompany().stream()
                 .map(CompanyCertificate::getCompany)
@@ -100,27 +105,29 @@ public class SefazDistScheduler {
                         Collectors.mapping(company -> CompanyCertificateService.cnpjOf(company).substring(0, 8), Collectors.toSet())));
         LocalDate today = LocalDate.now();
         // F1-RN-10: the capture (and the manifestation that goes with it) stops for a blocked firm; the NSU stays as it was
-        RoutineGate gate = firmAccessService.routineGate("sefaz");
-        List<Company> result = rootsByFirm.entrySet().stream()
-                .filter(entry -> gate.allowsFirm(entry.getKey()))
-                .flatMap(entry -> companyRepository.findByAccountingFirm_IdAndDeletedIsFalseOrderByNameAsc(entry.getKey()).stream()
+        RoutineGate gate = firmAccessService.routineGate("sefaz").prefetch(rootsByFirm.keySet());
+        Map<UUID, Set<String>> allowed = new LinkedHashMap<>();
+        rootsByFirm.forEach((firmId, roots) -> {
+            if (gate.allowsFirm(firmId)) {
+                allowed.put(firmId, roots);
+            }
+        });
+        gate.logSkipped();
+        if (allowed.isEmpty()) {
+            return List.of();
+        }
+        // by firm, each firm's companies by name (the order of the query)
+        Map<UUID, List<Company>> companiesByFirm = companyRepository.findByAccountingFirm_IdInAndDeletedIsFalseOrderByNameAsc(allowed.keySet())
+                .stream().collect(Collectors.groupingBy(company -> company.getAccountingFirm().getId()));
+        CurrentPlans plans = CurrentPlans.of(subscriptionRepository.findCurrentPlanServices(today));
+        return allowed.entrySet().stream()
+                .flatMap(entry -> companiesByFirm.getOrDefault(entry.getKey(), List.of()).stream()
                         .filter(company -> {
                             String cnpj = CompanyCertificateService.cnpjOf(company);
                             return cnpj != null && entry.getValue().contains(cnpj.substring(0, 8));
                         }))
                 .filter(company -> properties.coversUf(company.getUf()))
-                .filter(company -> entitled(company, today))
+                .filter(company -> plans.importsFrom(company.getId(), PlanServiceEnum.SEFAZ_INTEGRATION))
                 .toList();
-        gate.logSkipped();
-        return result;
-    }
-
-    private boolean entitled(Company company, LocalDate today) {
-        return subscriptionRepository
-                .findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
-                        company.getId(), today, today)
-                .map(Subscription::getPlan)
-                .map(plan -> PlanServiceEnum.importsFrom(plan.getServices(), PlanServiceEnum.SEFAZ_INTEGRATION))
-                .orElse(false);
     }
 }

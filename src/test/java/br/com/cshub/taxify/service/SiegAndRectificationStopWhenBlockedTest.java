@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.support.CurrentPlanStubs;
 import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.document.Document;
@@ -103,6 +104,7 @@ class SiegAndRectificationStopWhenBlockedTest {
         when(provider.sync(any())).thenReturn(new FiscalXmlSyncResult(0, 0, 0));
         when(subscriptions.findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
                 any(), any(), any())).thenReturn(Optional.of(entitled(PlanServiceEnum.FISCAL_XML_IMPORT, PlanServiceEnum.SIEG_INTEGRATION)));
+        CurrentPlanStubs.fromPerCompanyStubs(subscriptions, companyA.getId(), companyB.getId());
         when(companies.findAll()).thenReturn(List.of(companyA, companyB));
         when(controls.findAllCompanyIds()).thenReturn(List.of(companyA.getId(), companyB.getId()));
         when(controls.findAllWithCompany()).thenReturn(List.of(control(companyA), control(companyB)));
@@ -129,6 +131,7 @@ class SiegAndRectificationStopWhenBlockedTest {
         when(rules.findCompaniesWithRules()).thenReturn(List.of(companyA, companyB));
         when(subscriptions.findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
                 any(), any(), any())).thenReturn(Optional.of(entitled(PlanServiceEnum.FISCAL_XML_IMPORT)));
+        CurrentPlanStubs.fromPerCompanyStubs(subscriptions, companyA.getId(), companyB.getId());
         FiscalXmlRectificationScheduler scheduler = new FiscalXmlRectificationScheduler(mock(GoodsInvoiceRepository.class), rules,
                 subscriptions, mock(FiscalXmlRectificationService.class), new br.com.cshub.taxify.integration.fiscalxml.FiscalXmlRectificationProperties(),
                 access);

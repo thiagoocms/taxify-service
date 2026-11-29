@@ -73,7 +73,8 @@ public class NsuCaptureScheduler {
 
     void runAll() {
         List<Row> firms = modeService.activeFirms();
-        RoutineGate gate = firmAccessService.routineGate("sieg-nsu");
+        // the situation of every firm in one query, not one per firm
+        RoutineGate gate = firmAccessService.routineGate("sieg-nsu").prefetch(firms.stream().map(Row::firmId).toList());
         for (Row firm : firms) {
             if (!gate.allowsFirm(firm.firmId())) {
                 continue;

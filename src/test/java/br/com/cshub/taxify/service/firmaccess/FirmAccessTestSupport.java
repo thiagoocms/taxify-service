@@ -6,10 +6,13 @@ import br.com.cshub.taxify.domain.firmaccess.FirmSubscription;
 import br.com.cshub.taxify.repository.FirmSubscriptionRepository;
 
 import java.time.Clock;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -30,7 +33,7 @@ public final class FirmAccessTestSupport {
         FirmAccessService service = mock(FirmAccessService.class);
         lenient().when(service.routineGate(anyString()))
                 .thenAnswer(invocation -> new RoutineGate(invocation.getArgument(0), firmId -> !blocked.contains(firmId)));
-        lenient().when(service.allowsAutomaticRoutines(org.mockito.ArgumentMatchers.any()))
+        lenient().when(service.allowsAutomaticRoutines(any()))
                 .thenAnswer(invocation -> invocation.getArgument(0) != null && !blocked.contains(invocation.<UUID>getArgument(0)));
         return service;
     }
@@ -46,6 +49,11 @@ public final class FirmAccessTestSupport {
             lenient().when(repository.findByAccountingFirmIdAndDeletedIsFalse(subscription.getAccountingFirmId()))
                     .thenAnswer(invocation -> Optional.of(subscription));
         }
+        // the schedulers' round asks every firm at once (RoutineGate#prefetch) - the same in-memory subscriptions
+        lenient().when(repository.findByAccountingFirmIdInAndDeletedIsFalse(any())).thenAnswer(invocation -> {
+            Collection<UUID> firmIds = invocation.getArgument(0);
+            return Arrays.stream(subscriptions).filter(subscription -> firmIds.contains(subscription.getAccountingFirmId())).toList();
+        });
         PlatformAdminService platform = mock(PlatformAdminService.class);
         return new FirmAccessService(repository, platform, mock(CurrentUserService.class), clock);
     }
