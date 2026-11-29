@@ -6,6 +6,8 @@ import br.com.cshub.taxify.enumerated.FiscalXmlKind;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelopeReader;
 import br.com.cshub.taxify.repository.FiscalDocumentReferenceRepository;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.util.Arrays;
 import br.com.cshub.taxify.config.ClockConfig;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -892,35 +894,65 @@ public class FiscalXmlIntegrationService {
      *
      * @return new events stored
      */
-    @Transactional
     public int refreshRecentEvents(UUID companyId, FiscalXmlSide side, LocalDate from, LocalDate to) {
-        Company company = findCompanyWithCnpj(companyId.toString());
-        if (properties.isEventsOnlyWithRecentNotes() && !goodsInvoiceRepository.existsIssuedBetween(
-                company.getId(), side.ownIssue(), IssuePeriod.start(from.minusDays(1)), IssuePeriod.endExclusive(to))) {
-            log.info("Event sweep for company {} ({}): no note issued from {} to {} - no request spent", company.getId(), side, from, to);
+        SweepTarget target = inTransaction(true, () -> sweepTarget(companyId, side, from, to));
+        if (target == null) {
             return 0;
         }
-        String cnpj = DocumentNumbers.onlyDigits(company.getDocument().getNumber());
-        String apiKey = firmIntegrationService.getApiKey(company.getAccountingFirm().getId(), IntegrationType.SIEG);
         int events = 0;
         OldEvents oldEvents = new OldEvents(LocalDateTime.now(clock));
         for (int page = 0; page < EVENT_SWEEP_MAX_PAGES; page++) {
             SiegDownloadXmlsRequest request = new SiegDownloadXmlsRequest(TIPO_XML_NFE, PAGE_SIZE, page * PAGE_SIZE,
                     startOfDayUtc(from), endOfDayUtc(to),
-                    side == FiscalXmlSide.ISSUED ? cnpj : null,
-                    side == FiscalXmlSide.RECEIVED ? cnpj : null,
+                    side == FiscalXmlSide.ISSUED ? target.cnpj() : null,
+                    side == FiscalXmlSide.RECEIVED ? target.cnpj() : null,
                     true);
-            XmlDownloadResultDTO result = persistAll(company, siegClient.downloadXmls(request, apiKey), null,
-                    DocumentSourceKey.SIEG, DocumentSourceKey.SIEG.currentRetrievalMode(), true, oldEvents::record);
+            // the SIEG request (paced by its rate limit) runs outside any transaction: only the storing of a page holds
+            // row locks, and it commits before the next request - a long sweep never blocks the NSU's inserts
+            List<byte[]> xmls = siegClient.downloadXmls(request, target.apiKey());
+            XmlDownloadResultDTO result = inTransaction(false, () -> persistAll(companyForBatch(companyId), xmls, null,
+                    DocumentSourceKey.SIEG, DocumentSourceKey.SIEG.currentRetrievalMode(), true, oldEvents::record));
             events += result.totalEventsRecorded();
             if (result.totalXmlsCounted() < PAGE_SIZE) {
                 break;
             }
         }
         if (oldEvents.count > 0 && periodEventsListener != null) {
-            periodEventsListener.oldEventsFound(company.getAccountingFirm().getId(), oldEvents.count);
+            periodEventsListener.oldEventsFound(target.firmId(), oldEvents.count);
         }
         return events;
+    }
+
+    /** What a sweep needs of the company and the firm, read once; null = no note to be canceled, SIEG is not asked. */
+    private SweepTarget sweepTarget(UUID companyId, FiscalXmlSide side, LocalDate from, LocalDate to) {
+        Company company = findCompanyWithCnpj(companyId.toString());
+        if (properties.isEventsOnlyWithRecentNotes() && !goodsInvoiceRepository.existsIssuedBetween(
+                company.getId(), side.ownIssue(), IssuePeriod.start(from.minusDays(1)), IssuePeriod.endExclusive(to))) {
+            log.info("Event sweep for company {} ({}): no note issued from {} to {} - no request spent", company.getId(), side, from, to);
+            return null;
+        }
+        UUID firmId = company.getAccountingFirm().getId();
+        return new SweepTarget(DocumentNumbers.onlyDigits(company.getDocument().getNumber()), firmId,
+                firmIntegrationService.getApiKey(firmId, IntegrationType.SIEG));
+    }
+
+    private record SweepTarget(String cnpj, UUID firmId, String apiKey) {
+    }
+
+    private <T> T inTransaction(boolean readOnly, java.util.function.Supplier<T> work) {
+        if (transactions == null) {
+            return work.get();
+        }
+        TransactionTemplate template = new TransactionTemplate(transactions);
+        template.setReadOnly(readOnly);
+        return template.execute(status -> work.get());
+    }
+
+    private PlatformTransactionManager transactions;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactions) {
+        this.transactions = transactions;
     }
 
     /** N2-RN-07: the new events of a sweep whose {@code dhEvento} is more than 24 h before they were stored. */
