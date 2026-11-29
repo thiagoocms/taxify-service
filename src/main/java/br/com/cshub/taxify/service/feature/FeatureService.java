@@ -84,10 +84,10 @@ public class FeatureService {
         return moduleEnabled() ? contextResolver.current() : FeatureContext.anonymous();
     }
 
-    /** The revision of the photo in use; 0 without one (module off or never loaded). */
+    /** The revision of the photo in use; 0 without one or with the module off (the photo is not used then). */
     public long revision() {
         FeatureFlagSnapshot current = snapshot.get();
-        return current == null ? 0L : current.revision();
+        return current == null || !moduleEnabled() ? 0L : current.revision();
     }
 
     private boolean evaluate(FeatureDefinition definition, FeatureContext context) {
