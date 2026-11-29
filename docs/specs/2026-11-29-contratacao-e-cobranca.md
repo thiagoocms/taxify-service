@@ -19,6 +19,7 @@
 | Entrega | O que é | Situação |
 |---|---|---|
 | **1. Vitrine de planos** | Tela real de planos e contratação, em produção, com o checkout **desligado**: o botão final registra o interesse e avisa a CS Hub. **Catálogo dinâmico** no console (decisão do Tony de 2026-11-29): preço fixo ou por faixa de empresas, mensal e anual, plano público ou privado, versões imutáveis, trilha | **Pronta para implementar já.** Não depende de gateway, preço ou jurídico. Os valores aparecem como "a definir" ou "provisório" até o Tony decidir (P-CC-01, modelo já decidido) |
+| **1b. Vínculo escritório × plano** | Console vincula e troca o plano do escritório (versão vigente, faixa, ciclo, início), valor calculado e guardado, limites do plano (desligados por chave), "Seu plano" em `/assinatura`. Sem gateway. Spec própria: [2026-11-29-vinculo-escritorio-plano.md](2026-11-29-vinculo-escritorio-plano.md) | **Pronta para implementar** |
 | 2. Checkout e liberação | Porta `PaymentGateway`, adaptador FAKE, checkout hospedado, webhook idempotente, liberação imediata | Pode ser desenvolvida e testada com o FAKE. **Ligar** depende de P-CC-01 a P-CC-03, P-CC-11 |
 | 3. Régua, troca, cancelamento, conciliação | Inadimplência com bloqueio e reativação, troca de plano, cancelamento, conciliação diária, estorno | Desenvolvimento com o FAKE. Ligar depende de P-CC-04 e P-CC-05 |
 | 4. Adaptador do gateway real | Implementação do provedor escolhido e homologação no sandbox dele | **Bloqueada por P-CC-02** |
