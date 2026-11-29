@@ -190,6 +190,26 @@ public final class CaptureSituationRules {
 
     // ------------------------------------------------------------------ SEFAZ and ADN (CP-RN-07)
 
+    /** CTD-RN-02: the CT-e reason for "off" when {@code TAXIFY_SEFAZ_CTE_ENABLED=false}. */
+    public static final String CTE_DISABLED = "capture.reason.cte.disabled";
+
+    /**
+     * CTD-RN-21: the CT-e channel of the SEFAZ - the rules of the other direct channels (CP-RN-07, CNC-RN-01 to 07),
+     * with {@code FORA_DO_PLANO} "Captura de CT-e pela SEFAZ desligada" when the channel is off (CTD-RN-02). The blocked
+     * firm comes first.
+     */
+    public static Verdict cte(DirectFacts facts, boolean enabled, Clock clock) {
+        if (facts.firmAllowed() && !enabled) {
+            return Verdict.of(CaptureSituation.FORA_DO_PLANO, new Reason(CTE_DISABLED));
+        }
+        return direct(facts, clock);
+    }
+
+    /** The SEFAZ distributions (NF-e and CT-e) ask with the company's UF (cUFAutor). */
+    private static boolean sefazChannel(CaptureChannel channel) {
+        return channel == CaptureChannel.SEFAZ || channel == CaptureChannel.SEFAZ_CTE;
+    }
+
     public static Verdict direct(DirectFacts facts, Clock clock) {
         if (!facts.firmAllowed()) {
             return Verdict.of(CaptureSituation.BLOQUEADA, new Reason("capture.reason.blocked"));
@@ -199,13 +219,13 @@ public final class CaptureSituationRules {
             return Verdict.of(CaptureSituation.FORA_DO_PLANO, new Reason(facts.hasSubscription()
                     ? "capture.reason." + channel + ".not.in.plan" : "capture.reason.no.subscription"));
         }
-        if (facts.channel() == CaptureChannel.SEFAZ && !facts.ufMissing() && !facts.ufCovered()) {
+        if (sefazChannel(facts.channel()) && !facts.ufMissing() && !facts.ufCovered()) {
             return Verdict.of(CaptureSituation.FORA_DO_PLANO, new Reason("capture.reason.sefaz.uf.not.covered"));
         }
         if (facts.cnpjMissing()) {
             return failure(CaptureFailureCode.COMPANY_WITHOUT_CNPJ, null);
         }
-        if (facts.channel() == CaptureChannel.SEFAZ && facts.ufMissing()) {
+        if (sefazChannel(facts.channel()) && facts.ufMissing()) {
             return failure(CaptureFailureCode.COMPANY_WITHOUT_UF, null);
         }
         if (!facts.certificatePresent()) {
@@ -270,17 +290,18 @@ public final class CaptureSituationRules {
 
     /**
      * BLOQUEADA com o escritório bloqueado; senão a pior situação entre os canais com direito e configurados: COM_ERRO
-     * &gt; NUNCA_TENTADA &gt; ATRASADA &gt; PENDENTE &gt; EM_DIA. Empate: SIEG, SEFAZ, ADN. NOT_CONFIGURED fica de fora, como
+     * &gt; NUNCA_TENTADA &gt; ATRASADA &gt; PENDENTE &gt; EM_DIA. Empate: a ordem dos canais (SIEG, SEFAZ, ADN, SEFAZ_CTE -
+     * o CT-e entra na situação geral, CTD-RN-21). NOT_CONFIGURED fica de fora, como
      * FORA_DO_PLANO (CNC-RN-04). Sem nenhum canal sobrando: NOT_CONFIGURED se algum canal está sem certificado, senão
      * FORA_DO_PLANO.
      */
-    public static Verdict company(boolean firmAllowed, Verdict sieg, Verdict sefaz, Verdict adn) {
+    public static Verdict company(boolean firmAllowed, Verdict... channels) {
         if (!firmAllowed) {
             return Verdict.of(CaptureSituation.BLOQUEADA, new Reason("capture.reason.blocked"));
         }
         Verdict worst = null;
         boolean notConfigured = false;
-        for (Verdict verdict : List.of(sieg, sefaz, adn)) {
+        for (Verdict verdict : channels) {
             if (verdict.situation() == CaptureSituation.NOT_CONFIGURED) {
                 notConfigured = true;
                 continue;

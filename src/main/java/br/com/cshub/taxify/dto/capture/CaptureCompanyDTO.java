@@ -22,8 +22,9 @@ public record CaptureCompanyDTO(UUID companyId, String companyName, String estab
                                 List<String> recoveringMonths,
                                 Memory memory) {
 
+    /** {@code SEFAZ_CTE}: the CT-e of the SEFAZ (CTD-RN-21, additive) - the same {@link Direct}. */
     public record Channels(@JsonProperty("SIEG") Sieg sieg, @JsonProperty("SEFAZ") Direct sefaz,
-                           @JsonProperty("ADN") Direct adn) {
+                           @JsonProperty("ADN") Direct adn, @JsonProperty("SEFAZ_CTE") Direct sefazCte) {
     }
 
     /**
@@ -93,7 +94,12 @@ public record CaptureCompanyDTO(UUID companyId, String companyName, String estab
     }
 
     /** Última nota gravada por tipo e origem ({@code created_date}); null = "Nunca". */
-    public record LastDocuments(Nfe nfe, Nfse nfse) {
+    public record LastDocuments(Nfe nfe, Nfse nfse, Cte cte) {
+    }
+
+    /** The last CT-e stored by origin (CTD-RN-21): SIEG, SEFAZ_DFE (the SEFAZ distribution) and UPLOAD. */
+    public record Cte(@JsonProperty("SIEG") OffsetDateTime sieg, @JsonProperty("SEFAZ_DFE") OffsetDateTime sefazDfe,
+                      @JsonProperty("UPLOAD") OffsetDateTime upload) {
     }
 
     public record Nfe(@JsonProperty("SIEG") OffsetDateTime sieg, @JsonProperty("SEFAZ_DIST") OffsetDateTime sefazDist,

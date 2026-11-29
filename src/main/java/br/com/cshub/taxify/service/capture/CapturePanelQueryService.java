@@ -12,6 +12,8 @@ import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.config.CapturePanelProperties;
 import br.com.cshub.taxify.config.CapturePriorityProperties;
 import br.com.cshub.taxify.config.ClockConfig;
+import br.com.cshub.taxify.config.SefazCteProperties;
+import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.domain.capture.nsu.NsuFirstLoadEstimate;
 import br.com.cshub.taxify.domain.capture.CapturePriorityRequest;
 import br.com.cshub.taxify.domain.user.User;
@@ -203,13 +205,16 @@ public class CapturePanelQueryService {
         long missingCompanies = 0;
         long missingSefaz = 0;
         long missingAdn = 0;
+        long missingCte = 0;
         for (Evaluated item : inScope) {
             byStatus.merge(item.overall.situation().name(), 1L, Long::sum);
             boolean sefazMissing = missingCertificate(item, CaptureChannel.SEFAZ);
             boolean adnMissing = missingCertificate(item, CaptureChannel.ADN);
+            boolean cteMissing = missingCertificate(item, CaptureChannel.SEFAZ_CTE);
             missingSefaz += sefazMissing ? 1 : 0;
             missingAdn += adnMissing ? 1 : 0;
-            missingCompanies += sefazMissing || adnMissing ? 1 : 0;
+            missingCte += cteMissing ? 1 : 0;
+            missingCompanies += sefazMissing || adnMissing || cteMissing ? 1 : 0;
             if (item.row.lastAttemptAt() != null && (lastAttempt == null || item.row.lastAttemptAt().isAfter(lastAttempt))) {
                 lastAttempt = item.row.lastAttemptAt();
             }
@@ -229,7 +234,7 @@ public class CapturePanelQueryService {
 
         return new CapturePanelResponseDTO(
                 new CapturePanelResponseDTO.Summary(byStatus,
-                        new CapturePanelResponseDTO.MissingCertificate(missingCompanies, missingSefaz, missingAdn), offset(lastAttempt)),
+                        new CapturePanelResponseDTO.MissingCertificate(missingCompanies, missingSefaz, missingAdn, missingCte), offset(lastAttempt)),
                 queueDto(context, scope, neverAttempted),
                 new CapturePanelResponseDTO.Page(content, filtered.size(), totalPages, filter.page(), filter.size()));
     }
@@ -368,13 +373,20 @@ public class CapturePanelQueryService {
                 false, true, cnpj == null, certificate != null, certificateUntil,
                 row.adnRow(), jvmToRecife(row.adnLastRunAt()), row.adnLastStatus(), stages.get(CaptureStage.NFSE_ADN));
 
+        // CTD-RN-21: the CT-e channel - same certificate and UF as the NF-e; its times are kept in UTC
+        DirectFacts cte = new DirectFacts(CaptureChannel.SEFAZ_CTE, firmAllowed, CaptureEntitlement.sefaz(services),
+                hasSubscription, ufMissing, !ufMissing && sefazProperties.coversUf(row.uf()), cnpj == null, certificate != null,
+                certificateUntil, row.cteRow(), utcToRecife(row.cteLastRunAt()), row.cteLastStatus(),
+                stages.get(CaptureStage.SEFAZ_CTE_DIST));
+
         Verdict siegVerdict = CaptureSituationRules.sieg(sieg, context.rulesClock);
         Verdict sefazVerdict = CaptureSituationRules.direct(sefaz, context.rulesClock);
         Verdict adnVerdict = CaptureSituationRules.direct(adn, context.rulesClock);
-        Verdict overall = CaptureSituationRules.company(firmAllowed, siegVerdict, sefazVerdict, adnVerdict);
+        Verdict cteVerdict = CaptureSituationRules.cte(cte, cteEnabled(), context.rulesClock);
+        Verdict overall = CaptureSituationRules.company(firmAllowed, siegVerdict, sefazVerdict, adnVerdict, cteVerdict);
         LocalDateTime estimate = estimate(row.companyId(), context);
-        return new Evaluated(row, sieg, sefaz, adn, siegVerdict, sefazVerdict, adnVerdict, overall, stages, certificate,
-                position, estimate, normalize(row.name()), context.openByCompany.get(row.companyId()));
+        return new Evaluated(row, sieg, sefaz, adn, cte, siegVerdict, sefazVerdict, adnVerdict, cteVerdict, overall, stages,
+                certificate, position, estimate, normalize(row.name()), context.openByCompany.get(row.companyId()));
     }
 
     /** CP-RN-12: próxima execução + floor(posição / vagas) × intervalo (a posição da API, que começa em 0). */
@@ -407,6 +419,7 @@ public class CapturePanelQueryService {
     private boolean matches(Evaluated item, Filter filter, Context context) {
         if (filter.missingCertificate() && !(filter.channel() == null
                 ? missingCertificate(item, CaptureChannel.SEFAZ) || missingCertificate(item, CaptureChannel.ADN)
+                || missingCertificate(item, CaptureChannel.SEFAZ_CTE)
                 : missingCertificate(item, filter.channel()))) {
             return false;
         }
@@ -415,7 +428,7 @@ public class CapturePanelQueryService {
                 case SIEG -> item.siegVerdict.situation();
                 case SEFAZ -> item.sefazVerdict.situation();
                 case ADN -> item.adnVerdict.situation();
-                case SEFAZ_CTE -> item.sefazVerdict.situation();
+                case SEFAZ_CTE -> item.cteVerdict.situation();
             };
             if (!filter.situations().contains(situation)) {
                 return false;
@@ -430,13 +443,13 @@ public class CapturePanelQueryService {
         return true;
     }
 
-    /** SEFAZ or ADN without the A1 certificate of the company or of the head office (CNC-RN-07, CNC-RN-08); SIEG never. */
+    /** SEFAZ, ADN or SEFAZ_CTE without the A1 of the company or of the head office (CNC-RN-07, 08; CTD-RN-21); SIEG never. */
     private static boolean missingCertificate(Evaluated item, CaptureChannel channel) {
         Verdict verdict = switch (channel) {
             case SIEG -> null;
             case SEFAZ -> item.sefazVerdict;
             case ADN -> item.adnVerdict;
-            case SEFAZ_CTE -> null;
+            case SEFAZ_CTE -> item.cteVerdict;
         };
         return verdict != null && verdict.situation() == CaptureSituation.NOT_CONFIGURED;
     }
@@ -476,10 +489,23 @@ public class CapturePanelQueryService {
     // ------------------------------------------------------------------ page extras (step 4)
 
     record PageExtras(Map<UUID, Map<String, LocalDateTime>> invoices, Map<UUID, Map<String, LocalDateTime>> serviceInvoices,
+                      Map<UUID, Map<String, LocalDateTime>> transportDocuments,
                       Map<UUID, Set<YearMonth>> recoveries, Map<String, String> userNames,
                       Map<UUID, NsuModeService.Mode> nsuModes, Map<UUID, CaptureStreamRepository.Stream> nsuStreams,
                       Map<UUID, NsuHealthService.FirmHealth> nsuHealth,
                       boolean detail) {
+    }
+
+    /** CTD-RN-02: the CT-e switch; absent (tests built without it) = on, the default. */
+    private SefazCteProperties cteProperties;
+
+    @Autowired(required = false)
+    public void setCteProperties(SefazCteProperties cteProperties) {
+        this.cteProperties = cteProperties;
+    }
+
+    private boolean cteEnabled() {
+        return cteProperties == null || cteProperties.isEnabled();
     }
 
     /** The NSU of the page's firms (one query each, captura SIEG por NSU); empty without the NSU service. */
@@ -502,9 +528,14 @@ public class CapturePanelQueryService {
         List<UUID> ids = detail ? page.stream().map(item -> item.row.companyId()).toList() : List.of();
         Map<UUID, Map<String, LocalDateTime>> invoices = new HashMap<>();
         Map<UUID, Map<String, LocalDateTime>> serviceInvoices = new HashMap<>();
+        Map<UUID, Map<String, LocalDateTime>> transportDocuments = new HashMap<>();
         for (var note : panelRepository.lastDocuments(ids)) {
             (note.service() ? serviceInvoices : invoices).computeIfAbsent(note.companyId(), key -> new HashMap<>())
                     .merge(note.source(), note.at(), CapturePanelQueryService::later);
+            if (note.cte() && note.sourceKey() != null) {
+                transportDocuments.computeIfAbsent(note.companyId(), key -> new HashMap<>())
+                        .merge(note.sourceKey(), note.at(), CapturePanelQueryService::later);
+            }
         }
         Map<UUID, Set<YearMonth>> recoveries = new HashMap<>();
         for (var task : panelRepository.openRecoveries(ids)) {
@@ -551,7 +582,8 @@ public class CapturePanelQueryService {
                 log.warn("capture.panel.nsu.unavailable error={}", SqlErrors.describe(e));
             }
         }
-        return new PageExtras(invoices, serviceInvoices, recoveries, names, nsuModes, nsuStreams, nsuHealth, detail);
+        return new PageExtras(invoices, serviceInvoices, transportDocuments, recoveries, names, nsuModes, nsuStreams, nsuHealth,
+                detail);
     }
 
     private static LocalDateTime later(LocalDateTime a, LocalDateTime b) {
@@ -566,10 +598,12 @@ public class CapturePanelQueryService {
     private CaptureCompanyDTO toDto(Evaluated item, Context context, Scope scope, PageExtras extras, boolean withDetail) {
         CompanyRow row = item.row;
         CaptureCompanyDTO.Channels channels = new CaptureCompanyDTO.Channels(siegDto(item, context, scope, extras),
-                directDto(item.sefazVerdict, item.sefazFacts, item.certificate, row, row.sefazLastRunAt(), row.sefazLastStatus(),
-                        row.sefazNextQueryAt(), context),
-                directDto(item.adnVerdict, item.adnFacts, item.certificate, row, row.adnLastRunAt(), row.adnLastStatus(),
-                        row.adnNextQueryAt(), context));
+                directDto(item.sefazVerdict, item.sefazFacts, item.certificate, row, offset(jvmToRecife(row.sefazLastRunAt())),
+                        row.sefazLastStatus(), offset(jvmToRecife(row.sefazNextQueryAt())), context),
+                directDto(item.adnVerdict, item.adnFacts, item.certificate, row, offset(jvmToRecife(row.adnLastRunAt())),
+                        row.adnLastStatus(), offset(jvmToRecife(row.adnNextQueryAt())), context),
+                directDto(item.cteVerdict, item.cteFacts, item.certificate, row, offset(row.cteLastRunAt()), row.cteLastStatus(),
+                        offset(row.cteNextQueryAt()), context));
         String statusReason = text(item.overall.reason());
         return new CaptureCompanyDTO(row.companyId(), row.name(), establishment(row.document()), row.active(),
                 scope.platform() ? row.firmId() : null, scope.platform() ? row.firmName() : null,
@@ -668,7 +702,7 @@ public class CapturePanelQueryService {
     }
 
     private CaptureCompanyDTO.Direct directDto(Verdict verdict, DirectFacts facts, CertificateRow certificate, CompanyRow row,
-                                               LocalDateTime lastRunAt, String lastStatus, LocalDateTime nextQueryAt, Context context) {
+                                               OffsetDateTime lastRunAt, String lastStatus, OffsetDateTime nextQueryAt, Context context) {
         if (verdict.situation() == CaptureSituation.FORA_DO_PLANO && !facts.planHasService()) {
             return new CaptureCompanyDTO.Direct(verdict.situation().name(), text(verdict.reason()), null, null, null, null, null, null);
         }
@@ -684,8 +718,8 @@ public class CapturePanelQueryService {
                     expired, expiringSoon, warning);
         }
         CaptureFailureCode code = verdict.situation() == CaptureSituation.COM_ERRO ? verdict.failureCode() : null;
-        return new CaptureCompanyDTO.Direct(verdict.situation().name(), text(verdict.reason()), offset(jvmToRecife(lastRunAt)),
-                lastStatus, offset(jvmToRecife(nextQueryAt)), certificateDto, code == null ? null : code.name(),
+        return new CaptureCompanyDTO.Direct(verdict.situation().name(), text(verdict.reason()), lastRunAt,
+                lastStatus, nextQueryAt, certificateDto, code == null ? null : code.name(),
                 code == null ? null : text(verdict.reason()));
     }
 
@@ -709,13 +743,15 @@ public class CapturePanelQueryService {
     private static Map<CaptureStage, StageFacts> stagesForLastFailure(Evaluated item) {
         boolean hideSefaz = CaptureSituationRules.hidesOpenStageFailure(item.sefazVerdict);
         boolean hideAdn = CaptureSituationRules.hidesOpenStageFailure(item.adnVerdict);
-        if (!hideSefaz && !hideAdn) {
+        boolean hideCte = CaptureSituationRules.hidesOpenStageFailure(item.cteVerdict);
+        if (!hideSefaz && !hideAdn && !hideCte) {
             return item.stages;
         }
         Map<CaptureStage, StageFacts> kept = new EnumMap<>(CaptureStage.class);
         item.stages.forEach((stage, facts) -> {
             boolean hidden = facts != null && facts.failure()
-                    && ((hideSefaz && stage == CaptureStage.SEFAZ_DIST) || (hideAdn && stage == CaptureStage.NFSE_ADN));
+                    && ((hideSefaz && stage == CaptureStage.SEFAZ_DIST) || (hideAdn && stage == CaptureStage.NFSE_ADN)
+                    || (hideCte && stage == CaptureStage.SEFAZ_CTE_DIST));
             if (!hidden) {
                 kept.put(stage, facts);
             }
@@ -771,11 +807,15 @@ public class CapturePanelQueryService {
         UUID companyId = item.row.companyId();
         Map<String, LocalDateTime> invoices = extras.invoices().getOrDefault(companyId, Map.of());
         Map<String, LocalDateTime> services = extras.serviceInvoices().getOrDefault(companyId, Map.of());
+        Map<String, LocalDateTime> transport = extras.transportDocuments().getOrDefault(companyId, Map.of());
         return new CaptureCompanyDTO.LastDocuments(
                 new CaptureCompanyDTO.Nfe(offset(jvmToRecife(invoices.get("SIEG"))), offset(jvmToRecife(invoices.get("SEFAZ_DIST"))),
                         offset(jvmToRecife(invoices.get("UPLOAD")))),
                 new CaptureCompanyDTO.Nfse(offset(jvmToRecife(services.get("SIEG"))), offset(jvmToRecife(services.get("ADN"))),
-                        offset(jvmToRecife(services.get("UPLOAD")))));
+                        offset(jvmToRecife(services.get("UPLOAD")))),
+                new CaptureCompanyDTO.Cte(offset(jvmToRecife(transport.get(DocumentSourceKey.SIEG.value()))),
+                        offset(jvmToRecife(transport.get(DocumentSourceKey.SEFAZ_DFE.value()))),
+                        offset(jvmToRecife(transport.get(DocumentSourceKey.UPLOAD.value())))));
     }
 
     private static List<String> recoveringMonths(Evaluated item, PageExtras extras) {
@@ -888,6 +928,11 @@ public class CapturePanelQueryService {
         return jvm == null ? null : jvm.atZone(ZoneId.systemDefault()).withZoneSameInstant(ClockConfig.RECIFE).toLocalDateTime();
     }
 
+    /** An instant of {@code sefaz_cte_dist_control} (UTC, CTD-RN-17) as the local time of Recife the rules compare. */
+    static LocalDateTime utcToRecife(Instant utc) {
+        return utc == null ? null : LocalDateTime.ofInstant(utc, ClockConfig.RECIFE);
+    }
+
     static OffsetDateTime offset(LocalDateTime recife) {
         return recife == null ? null : recife.atZone(ClockConfig.RECIFE).toOffsetDateTime();
     }
@@ -977,7 +1022,8 @@ public class CapturePanelQueryService {
     }
 
     private record Evaluated(CompanyRow row, SiegFacts siegFacts, DirectFacts sefazFacts, DirectFacts adnFacts,
-                             Verdict siegVerdict, Verdict sefazVerdict, Verdict adnVerdict, Verdict overall,
+                             DirectFacts cteFacts, Verdict siegVerdict, Verdict sefazVerdict, Verdict adnVerdict,
+                             Verdict cteVerdict, Verdict overall,
                              Map<CaptureStage, StageFacts> stages, CertificateRow certificate, Integer position,
                              LocalDateTime estimate, String normalizedName, CapturePriorityRequest priorityRequest) {
 

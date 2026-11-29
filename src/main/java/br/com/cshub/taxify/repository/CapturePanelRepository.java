@@ -9,9 +9,11 @@ import org.springframework.stereotype.Repository;
 import javax.sql.DataSource;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -34,7 +36,7 @@ public class CapturePanelRepository {
         this.jdbc = new NamedParameterJdbcTemplate(dataSource);
     }
 
-    /** Uma empresa do escopo com o controle da SIEG, da SEFAZ e do ADN (passo 1). */
+    /** Uma empresa do escopo com o controle da SIEG, da SEFAZ (NF-e e CT-e; o do CT-e em UTC) e do ADN (passo 1). */
     public record CompanyRow(UUID companyId, String name, boolean active, String uf, UUID firmId, String firmName,
                              String document, boolean siegRow, LocalDateTime lastAttemptAt, int receivedTotalSieg,
                              int receivedImported, LocalDateTime receivedCheckedAt, Integer issuedTotalSieg,
@@ -44,7 +46,8 @@ public class CapturePanelRepository {
                              String issuedPrevMonth, Integer issuedPrevTotalSieg, Integer issuedPrevImported,
                              boolean sefazRow, LocalDateTime sefazLastRunAt, String sefazLastStatus, LocalDateTime sefazNextQueryAt,
                              boolean adnRow, LocalDateTime adnLastRunAt, String adnLastStatus, LocalDateTime adnNextQueryAt,
-                             Integer receivedStoredAnySource, Integer issuedStoredAnySource) {
+                             Integer receivedStoredAnySource, Integer issuedStoredAnySource,
+                             boolean cteRow, Instant cteLastRunAt, String cteLastStatus, Instant cteNextQueryAt) {
     }
 
     /** Uma linha da fila SIEG da plataforma (passo 3): o que a ordem do agendador usa. */
@@ -68,8 +71,11 @@ public class CapturePanelRepository {
                            String warningCode, Integer warningCount, int consecutiveFailures) {
     }
 
-    /** {@code service}: an NFS-e (otherwise an NF-e, NFC-e or CT-e). */
-    public record LastNoteRow(UUID companyId, boolean service, String source, LocalDateTime at) {
+    /**
+     * {@code service}: an NFS-e (otherwise an NF-e, NFC-e or CT-e); {@code source}: the legacy name (SEFAZ_DIST, ADN);
+     * {@code cte}/{@code sourceKey}: a CT-e and its origin as stored (SIEG, SEFAZ_DFE, UPLOAD - CTD-RN-21).
+     */
+    public record LastNoteRow(UUID companyId, boolean service, String source, LocalDateTime at, boolean cte, String sourceKey) {
     }
 
     public record RecoveryRow(UUID companyId, LocalDate periodStart) {
@@ -80,13 +86,15 @@ public class CapturePanelRepository {
             + " x.id AS x_id, x.last_attempt_at,"
             + " x.received_events_checked_on, x.issued_events_checked_on, x.service_invoices_checked_on,"
             + " sd.id AS sd_id, sd.last_run_at AS sd_last_run_at, sd.last_status AS sd_last_status, sd.next_query_at AS sd_next_query_at,"
-            + " na.id AS na_id, na.last_run_at AS na_last_run_at, na.last_status AS na_last_status, na.next_query_at AS na_next_query_at"
+            + " na.id AS na_id, na.last_run_at AS na_last_run_at, na.last_status AS na_last_status, na.next_query_at AS na_next_query_at,"
+            + " sc.id AS sc_id, sc.last_run_at AS sc_last_run_at, sc.last_status AS sc_last_status, sc.next_query_at AS sc_next_query_at"
             + " FROM companies c"
             + " JOIN accounting_firms af ON af.id = c.accounting_firm_id"
             + " LEFT JOIN documents d ON d.id = c.document_id"
             + " LEFT JOIN fiscal_xml_sync_control x ON x.company_id = c.id AND x.deleted = 0"
             + " LEFT JOIN sefaz_dist_control sd ON sd.company_id = c.id AND sd.deleted = 0"
             + " LEFT JOIN nfse_adn_control na ON na.company_id = c.id AND na.deleted = 0"
+            + " LEFT JOIN sefaz_cte_dist_control sc ON sc.company_id = c.id AND sc.deleted = 0"
             + " WHERE c.deleted = 0";
 
     /** The SIEG NF-e counts per side and month (FD-RN-32) of the companies of the same scope - one query. */
@@ -161,7 +169,9 @@ public class CapturePanelRepository {
                     issuedPrev == null ? null : issuedPrev.importedTotal(),
                     rs.getString("sd_id") != null, time(rs, "sd_last_run_at"), rs.getString("sd_last_status"), time(rs, "sd_next_query_at"),
                     rs.getString("na_id") != null, time(rs, "na_last_run_at"), rs.getString("na_last_status"), time(rs, "na_next_query_at"),
-                    received == null ? null : received.storedAnySource(), issued == null ? null : issued.storedAnySource());
+                    received == null ? null : received.storedAnySource(), issued == null ? null : issued.storedAnySource(),
+                    rs.getString("sc_id") != null, utcInstant(rs, "sc_last_run_at"), rs.getString("sc_last_status"),
+                    utcInstant(rs, "sc_next_query_at"));
         });
     }
 
@@ -247,7 +257,8 @@ public class CapturePanelRepository {
                         + " GROUP BY company_id, document_type, source_system",
                 new MapSqlParameterSource("ids", ids(companyIds)),
                 (rs, i) -> new LastNoteRow(uuid(rs, "company_id"), "NFSE".equals(rs.getString("document_type")),
-                        LegacySourceNames.toLegacyName(DocumentSourceKey.of(rs.getString("source_system"))), time(rs, "at")));
+                        LegacySourceNames.toLegacyName(DocumentSourceKey.of(rs.getString("source_system"))), time(rs, "at"),
+                        "CTE".equals(rs.getString("document_type")), rs.getString("source_system")));
     }
 
     /** Meses bloqueados ainda em recuperação (tarefas PENDING) das empresas da página. */
@@ -282,6 +293,12 @@ public class CapturePanelRepository {
 
     private static LocalDateTime time(ResultSet rs, String column) throws SQLException {
         return rs.getObject(column, LocalDateTime.class);
+    }
+
+    /** An instant kept in UTC ({@code sefaz_cte_dist_control}, CTD-RN-17). */
+    private static Instant utcInstant(ResultSet rs, String column) throws SQLException {
+        LocalDateTime value = rs.getObject(column, LocalDateTime.class);
+        return value == null ? null : value.toInstant(ZoneOffset.UTC);
     }
 
     private static LocalDate date(ResultSet rs, String column) throws SQLException {

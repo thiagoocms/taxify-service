@@ -1,5 +1,9 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlTotalsDTO;
+import br.com.cshub.taxify.dto.fiscalxml.XmlSearchFilterDTO;
+import br.com.cshub.taxify.repository.FiscalDocumentSourceQueryRepository;
+import java.time.LocalDate;
 import br.com.cshub.taxify.config.SefazCteProperties;
 import br.com.cshub.taxify.enumerated.PlanServiceEnum;
 import br.com.cshub.taxify.integration.sefaz.SefazDistClient;
@@ -119,6 +123,10 @@ class SefazCteCaptureIntegrationTest {
     SefazEventClient nfeEvents;
     @MockitoSpyBean
     CompanyCertificateService certificateService;
+    @MockitoSpyBean
+    FiscalDocumentSourceQueryRepository sourceQueries;
+    @Autowired
+    FiscalXmlQueryService noteQueries;
 
     String firmId;
     UUID e1;
@@ -430,8 +438,11 @@ class SefazCteCaptureIntegrationTest {
                 document, Timestamp.valueOf(NOW), "52998224725");
         jdbc.update("INSERT INTO users (id, deleted, created_date, created_by, profile, accounting_firm_id, document_id, login,"
                         + " name, email, password) VALUES (?, 0, ?, 'it', ?, ?, ?, ?, ?, ?, ?)",
-                id, Timestamp.valueOf(NOW), profile, firmId, document, prefix + login, "Pessoa Ficticia " + login,
-                login + "." + prefix + "@exemplo.test", passwordEncoder.encode(PASSWORD));
+                id, Timestamp.valueOf(NOW), "FISCAL".equals(profile) ? "EMPLOYEE" : profile, firmId, document, prefix + login,
+                "Pessoa Ficticia " + login, login + "." + prefix + "@exemplo.test", passwordEncoder.encode(PASSWORD));
+        if ("FISCAL".equals(profile)) {
+            jdbc.update("INSERT INTO user_access_profiles (user_id, access_profile) VALUES (?, 'FISCAL')", id);
+        }
         for (UUID company : portfolio) {
             jdbc.update("INSERT INTO users_companies (user_id, company_id, role, deleted, created_date, created_by)"
                     + " VALUES (?, ?, 'MEMBER', 0, ?, 'it')", id, company.toString(), Timestamp.valueOf(NOW));
@@ -544,5 +555,126 @@ class SefazCteCaptureIntegrationTest {
             release.countDown();
             pool.shutdownNow();
         }
+    }
+
+    // ================================================================== B-CTD-05: the panel and the CT-e screens
+
+    @Test
+    void thePanelShowsTheCteChannelItsStageAndTheLastCteByOrigin() throws Exception {
+        // CTD-RN-21: SEFAZ_CTE in channels, SEFAZ_CTE_DIST in stages, lastDocuments.cte by origin
+        sefazPlan(e1);
+        user("admin", "ADMIN");
+        String admin = token("admin");
+        answer(E1, 0, batch("138", 1, 1, NsuXmls.cte("57", CARRIER, OTHER, OTHER, null, E1, DH, 71, List.of())));
+        service.capture(load(e1), 20);
+
+        JsonNode detail = body(call(get("/api/v1/capture-panel/companies/" + e1), admin));
+
+        JsonNode channel = detail.get("channels").get("SEFAZ_CTE");
+        assertThat(channel.get("status").asText()).isEqualTo("EM_DIA");
+        assertThat(channel.get("lastStatus").asText()).isEqualTo("OK");
+        assertThat(channel.get("lastRunAt").asText()).endsWith("-03:00");
+        assertThat(channel.get("nextQueryAt").asText()).endsWith("-03:00");
+        assertThat(channel.get("certificate").get("present").asBoolean()).isTrue();
+        assertThat(detail.get("stages").findValuesAsString("stage")).contains("SEFAZ_CTE_DIST");
+        assertThat(detail.get("lastDocuments").get("cte").get("SEFAZ_DFE").isNull()).isFalse();
+        assertThat(detail.get("lastDocuments").get("cte").get("SIEG").isNull()).isTrue();
+        assertThat(detail.toString()).doesNotContain(E1);
+    }
+
+    @Test
+    void withoutCertificateTheChannelIsNotConfiguredAndCounted() throws Exception {
+        // CA-CTD-13: E3 without its own certificate nor the head office's
+        UUID e3 = company(NsuXmls.E3, "Sem Certificado Ficticia");
+        sefazPlan(e1, e3);
+        user("admin", "ADMIN");
+        String admin = token("admin");
+
+        JsonNode panel = body(call(get("/api/v1/capture-panel"), admin));
+        JsonNode detail = body(call(get("/api/v1/capture-panel/companies/" + e3), admin));
+        JsonNode filtered = body(call(get("/api/v1/capture-panel").param("canal", "SEFAZ_CTE").param("missingCertificate", "true"), admin));
+
+        assertThat(detail.get("channels").get("SEFAZ_CTE").get("status").asText()).isEqualTo("NOT_CONFIGURED");
+        assertThat(panel.get("summary").get("missingCertificate").get("sefazCte").asLong()).isEqualTo(1);
+        assertThat(panel.get("summary").get("missingCertificate").get("companies").asLong()).isEqualTo(1);
+        assertThat(filtered.get("page").get("content").findValuesAsString("companyId")).containsExactly(e3.toString());
+        // e1 has a certificate and was never read: NUNCA_TENTADA, and it counts in the company's situation (P-CTD-03)
+        assertThat(body(call(get("/api/v1/capture-panel/companies/" + e1), admin)).get("channels").get("SEFAZ_CTE")
+                .get("status").asText()).isEqualTo("NUNCA_TENTADA");
+    }
+
+    @Test
+    void withTheChannelOffThePanelSaysSo() throws Exception {
+        // CA-CTD-03 / CTD-RN-02
+        sefazPlan(e1);
+        user("admin", "ADMIN");
+        cteProperties.setEnabled(false);
+
+        JsonNode channel = body(call(get("/api/v1/capture-panel/companies/" + e1), token("admin"))).get("channels").get("SEFAZ_CTE");
+
+        assertThat(channel.get("status").asText()).isEqualTo("FORA_DO_PLANO");
+        assertThat(channel.get("reason").asText()).isEqualTo("Captura de CT-e pela SEFAZ desligada");
+    }
+
+    @Test
+    void theCteScreensShowTheOriginsFilterByOneAndKeepThePortfolio() throws Exception {
+        // CA-CTD-11, CT-17, CT-18, CT-19
+        byte[] note = NsuXmls.nfe(OTHER, E1, DH, 81);
+        String noteKey = NsuXmls.key(OTHER, "2611", "55", 81);
+        ingestion.importManual(e1.toString(), note);
+        byte[] k1 = NsuXmls.cte("57", CARRIER, OTHER, OTHER, null, E1, DH, 82, List.of(noteKey));
+        byte[] k6 = NsuXmls.cte("57", CARRIER, OTHER, OTHER, null, E1, DH, 83, List.of());
+        ingestion.importManual(e1.toString(), k1);
+        jdbc.update("UPDATE fiscal_document_sources s JOIN fiscal_documents d ON d.id = s.document_id SET s.source = 'SIEG',"
+                + " s.retrieval_mode = 'NSU', s.first_seen_at = ? WHERE d.company_id = ? AND d.document_type = 'CTE'",
+                Timestamp.valueOf(LocalDateTime.of(2026, 11, 20, 8, 0)), e1.toString());
+        ingestion.importManual(e1.toString(), k6);
+        answer(E1, 0, batch("138", 1, 1, k1));
+        service.capture(load(e1), 20);
+        user("admin", "ADMIN");
+        user("fiscal", "FISCAL", e2);
+        String admin = token("admin");
+        String query = "?companyId=" + e1 + "&issuedFrom=2026-11-01&issuedTo=2026-11-30";
+
+        reset(sourceQueries);
+        JsonNode all = body(call(get("/api/v1/transport-documents" + query), admin));
+        JsonNode bySefaz = body(call(get("/api/v1/transport-documents" + query + "&source=SEFAZ_DFE"), admin));
+        MvcResult invalid = call(get("/api/v1/transport-documents" + query + "&source=XYZ"), admin);
+
+        assertThat(all.get("totalElements").asInt()).isEqualTo(2);
+        verify(sourceQueries, org.mockito.Mockito.times(2)).originsOf(any());
+        assertThat(bySefaz.get("totalElements").asInt()).isEqualTo(1);
+        JsonNode first = bySefaz.get("content").get(0);
+        assertThat(first.get("number").asText()).isEqualTo("82");
+        assertThat(first.get("sources").findValuesAsString("source")).containsExactly("SIEG", "SEFAZ_DFE");
+        assertThat(first.get("sources").get(0).get("mode").asText()).isEqualTo("NSU");
+        assertThat(first.get("sources").get(0).get("firstSeenAt").asText()).isEqualTo("2026-11-20T08:00:00-03:00");
+        assertThat(invalid.getResponse().getStatus()).isEqualTo(400);
+        assertThat(body(invalid).get("code").asText()).isEqualTo("error.transport.filter.invalid");
+        assertThat(body(invalid).get("invalidField").asText()).isEqualTo("source");
+
+        String id = first.get("id").asText();
+        assertThat(body(call(get("/api/v1/transport-documents/" + id), admin)).get("sources").size()).isEqualTo(2);
+        String noteId = jdbc.queryForObject("SELECT id FROM fiscal_documents WHERE company_id = ? AND access_key = ?", String.class,
+                e1.toString(), noteKey);
+        JsonNode ofNote = body(call(get("/api/v1/integrations/xmls/" + noteId + "/transport-documents"), admin));
+        assertThat(ofNote.get(0).get("sources").findValuesAsString("source")).containsExactly("SIEG", "SEFAZ_DFE");
+        // CT-17: a FISCAL with only E2 in the portfolio
+        assertThat(call(get("/api/v1/transport-documents/" + id), token("fiscal")).getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void theCteOfTheSefazChangesNoTotal() throws Exception {
+        // CA-CTD-12 / CT-22: the note cards of E1 before and after 2 CT-e from SEFAZ
+        ingestion.importManual(e1.toString(), NsuXmls.nfe(OTHER, E1, DH, 91));
+        XmlSearchFilterDTO filter = new XmlSearchFilterDTO(e1.toString(), LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), null,
+                null, null, null, null, null, null, null, null, null, null);
+        FiscalXmlTotalsDTO before = noteQueries.totals(filter);
+        answer(E1, 0, batch("138", 2, 2, NsuXmls.cte("57", CARRIER, OTHER, OTHER, null, E1, DH, 92, List.of()),
+                NsuXmls.cte("57", CARRIER, OTHER, OTHER, null, E1, DH, 93, List.of())));
+
+        assertThat(service.capture(load(e1), 20).counters().newDocuments()).isEqualTo(2);
+
+        assertThat(noteQueries.totals(filter)).isEqualTo(before);
     }
 }

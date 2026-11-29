@@ -5,6 +5,7 @@ import br.com.cshub.taxify.domain.fiscaldocument.Cte;
 import br.com.cshub.taxify.enumerated.FiscalDocumentStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -26,7 +27,9 @@ public interface CteRepository extends AbstractJpaRepository<Cte, UUID> {
     /**
      * The company's CT-e of the period. {@code anyRole} false = every role; otherwise at least one of the flagged roles.
      * {@code like} (lower case, with %) matches the number or a participant's name; {@code digits} (with %) a
-     * participant's document. {@code restrictIds} false = no restriction by id ({@code ids} ignored).
+     * participant's document. {@code restrictIds} false = no restriction by id ({@code ids} ignored). {@code bySource}
+     * true = only the CT-e seen in {@code source} (CTD-RN-15: {@code exists} on {@code fiscal_document_sources}, never a
+     * join - one row per CT-e).
      */
     @Query("select c from Cte c where c.company.id = :companyId and c.deleted = false"
             + " and c.issueDate >= :from and c.issueDate < :to"
@@ -41,13 +44,16 @@ public interface CteRepository extends AbstractJpaRepository<Cte, UUID> {
             + "      or (:digits is not null and (c.issuer.document like :digits or c.recipient.document like :digits"
             + "          or c.sender.document like :digits or c.shipper.document like :digits or c.receiver.document like :digits"
             + "          or c.taker.document like :digits)))"
-            + " and (:restrictIds = false or c.id in :ids)")
+            + " and (:restrictIds = false or c.id in :ids)"
+            + " and (:bySource = false or exists (select 1 from FiscalDocumentSource s where s.document.id = c.id"
+            + "      and s.source = :source))")
     Page<Cte> search(@Param("companyId") UUID companyId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                      @Param("status") FiscalDocumentStatus status, @Param("anyRole") boolean anyRole,
                      @Param("issuer") boolean issuer, @Param("sender") boolean sender, @Param("shipper") boolean shipper,
                      @Param("receiver") boolean receiver, @Param("recipient") boolean recipient, @Param("taker") boolean taker,
                      @Param("like") String like, @Param("digits") String digits, @Param("restrictIds") boolean restrictIds,
-                     @Param("ids") Collection<UUID> ids, Pageable pageable);
+                     @Param("ids") Collection<UUID> ids, @Param("bySource") boolean bySource,
+                     @Param("source") DocumentSourceKey source, Pageable pageable);
 
     @Query("select c from Cte c where c.id in :ids and c.company.id = :companyId and c.deleted = false order by c.issueDate desc, c.id")
     List<Cte> findOfCompany(@Param("companyId") UUID companyId, @Param("ids") Collection<UUID> ids);

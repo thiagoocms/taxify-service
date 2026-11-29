@@ -24,7 +24,8 @@ public record CapturePanelResponseDTO(Summary summary, Queue queue, Page page) {
      * @param sefaz     empresas com o SEFAZ {@code NOT_CONFIGURED}
      * @param adn       empresas com o ADN {@code NOT_CONFIGURED}
      */
-    public record MissingCertificate(long companies, long sefaz, long adn) {
+    /** {@code sefazCte}: the CT-e channel of the SEFAZ (CTD-RN-21, additive); {@code companies} still counts each once. */
+    public record MissingCertificate(long companies, long sefaz, long adn, long sefazCte) {
     }
 
     /**
