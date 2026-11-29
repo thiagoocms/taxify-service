@@ -68,6 +68,29 @@ class PlatformAdminServiceTest {
         assertThat(noFirm.platformFirmId()).isEmpty();
     }
 
+    /**
+     * ROM-RN-03, CT-12, CT-13: dono = admin da plataforma com o login em TAXIFY_PLATFORM_OWNER_LOGINS (sem diferenciar
+     * maiúsculas); o login da lista com perfil EMPLOYEE ou em outro escritório não é dono; lista vazia = ninguém.
+     */
+    @Test
+    void theOwnerIsAPlatformAdminWhoseLoginIsInTheOwnerList() {
+        PlatformAdminService withOwner = new PlatformAdminService(List.of("csadmin", "tony"), List.of(" TONY "),
+                CS_HUB.toString(), currentUser);
+        assertThat(withOwner.isPlatformOwner(user("Tony", UserProfileEnum.ADMIN, CS_HUB))).isTrue();
+        assertThat(withOwner.isPlatformOwner(user("csadmin", UserProfileEnum.ADMIN, CS_HUB))).isFalse();
+        assertThat(withOwner.isPlatformOwner(user("tony", UserProfileEnum.EMPLOYEE, CS_HUB))).isFalse();
+        assertThat(withOwner.isPlatformOwner(user("tony", UserProfileEnum.ADMIN, OTHER_FIRM))).isFalse();
+        assertThat(withOwner.isPlatformOwner(null)).isFalse();
+        assertThat(withOwner.ownerLoginCount()).isEqualTo(1);
+
+        PlatformAdminService ownerNotAdmin = new PlatformAdminService(List.of("csadmin"), List.of("tony"), CS_HUB.toString(),
+                currentUser);
+        assertThat(ownerNotAdmin.isPlatformOwner(user("tony", UserProfileEnum.ADMIN, CS_HUB))).isFalse();
+
+        assertThat(service.isPlatformOwner(user("csadmin", UserProfileEnum.ADMIN, CS_HUB))).isFalse();
+        assertThat(service.ownerLoginCount()).isZero();
+    }
+
     /** CT1-11: o login da lista é reservado no cadastro público (a resposta é a de login em uso). */
     @Test
     void listedLoginsAreReserved() {

@@ -104,6 +104,13 @@ services:
       PLATFORM_ADMIN_LOGINS: ${PLATFORM_ADMIN_LOGINS:-}
       # Id do escritório da CS Hub: admin da plataforma e o único isento de teste, bloqueio e limite (F1-RN-12).
       PLATFORM_FIRM_ID: ${PLATFORM_FIRM_ID:-}
+      # Dono da plataforma (ROM-RN-03): logins entre os admins da plataforma que levam/tiram uma funcionalidade de
+      # GENERAL e soltam o kill switch das que "exigem o Tony". Vazio = ninguém é dono.
+      TAXIFY_PLATFORM_OWNER_LOGINS: ${TAXIFY_PLATFORM_OWNER_LOGINS:-}
+      # Rollout de funcionalidades pelo console (spec 2026-11-29). Nasce desligado: só o teto de cada feature vale e o
+      # console fica somente leitura. Ligar na EC2 é o go-live, com o Tony.
+      TAXIFY_FEATURE_FLAGS_ENABLED: ${TAXIFY_FEATURE_FLAGS_ENABLED:-false}
+      TAXIFY_FEATURE_FLAGS_REFRESH_SECONDS: ${TAXIFY_FEATURE_FLAGS_REFRESH_SECONDS:-15}
       # Taxify SaaS fase 1. O cadastro público fica fechado até a versão real dos termos e o SES configurado (I1-1);
       # ligar TAXIFY_SIGNUP_ENABLED na EC2 só com aprovação do Tony.
       TAXIFY_SIGNUP_ENABLED: ${TAXIFY_SIGNUP_ENABLED:-false}

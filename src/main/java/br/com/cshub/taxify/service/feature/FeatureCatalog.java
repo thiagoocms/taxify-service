@@ -1,0 +1,74 @@
+package br.com.cshub.taxify.service.feature;
+
+import br.com.cshub.taxify.config.IbsCbsSimulationProperties;
+import br.com.cshub.taxify.config.StockSurveyProperties;
+import br.com.cshub.taxify.domain.feature.FeatureDefinition;
+import br.com.cshub.taxify.domain.feature.FeatureKeys;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * The features the code declares (ROM-RN-01, section 5.1 of the spec): the source of the fail values, the ceilings and
+ * "exige Tony". A key here without a row in the database is evaluated by its fail value; a row without a definition
+ * here is shown in the console as "sem uso no código" and always evaluated off.
+ */
+@Component
+public class FeatureCatalog {
+
+    public static final String CEILING_CALCULATOR = "TAXIFY_IBSCBS_SIMULATION_ENABLED";
+    public static final String CEILING_STOCK_CREDIT = "TAXIFY_STOCK_SURVEY_ENABLED";
+
+    private final Map<String, FeatureDefinition> definitions = new LinkedHashMap<>();
+
+    @Autowired
+    public FeatureCatalog(IbsCbsSimulationProperties simulationProperties, StockSurveyProperties stockSurveyProperties) {
+        this(List.of(
+                new FeatureDefinition(FeatureKeys.IBS_CBS_CALCULATOR, FeatureKeys.TAXIFY, false, CEILING_CALCULATOR,
+                        simulationProperties::isEnabled, true),
+                new FeatureDefinition(FeatureKeys.STOCK_CREDIT, FeatureKeys.TAXIFY, false, CEILING_STOCK_CREDIT,
+                        stockSurveyProperties::isEnabled, true),
+                FeatureDefinition.withoutCeiling(FeatureKeys.MENU_NFCE, FeatureKeys.TAXIFY, true, false),
+                FeatureDefinition.withoutCeiling(FeatureKeys.MENU_CTE, FeatureKeys.TAXIFY, true, false)));
+    }
+
+    public FeatureCatalog(List<FeatureDefinition> definitions) {
+        for (FeatureDefinition definition : definitions) {
+            if (this.definitions.put(definition.key(), definition) != null) {
+                throw new IllegalArgumentException("duplicate feature key: " + definition.key());
+            }
+        }
+    }
+
+    public Optional<FeatureDefinition> find(String key) {
+        return Optional.ofNullable(key == null ? null : definitions.get(key));
+    }
+
+    /** Every definition of one application, in key order. */
+    public List<FeatureDefinition> of(String application) {
+        return definitions.values().stream()
+                .filter(definition -> definition.application().equals(application))
+                .sorted((a, b) -> a.key().compareTo(b.key()))
+                .toList();
+    }
+
+    public List<FeatureDefinition> all() {
+        return List.copyOf(definitions.values());
+    }
+
+    public Set<String> applications() {
+        Set<String> applications = new TreeSet<>();
+        definitions.values().forEach(definition -> applications.add(definition.application()));
+        return applications;
+    }
+
+    public boolean isKnownApplication(String application) {
+        return application != null && applications().contains(application);
+    }
+}

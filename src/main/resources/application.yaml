@@ -178,6 +178,16 @@ taxify:
     admin-logins: ${PLATFORM_ADMIN_LOGINS:}
     # Id (UUID) do escritório da CS Hub: o único isento de teste, bloqueio e limite (F1-RN-12). Vazio = nenhum.
     firm-id: ${PLATFORM_FIRM_ID:}
+    # Dono da plataforma (ROM-RN-03): logins (vírgula) entre os admins da plataforma que levam ou tiram uma
+    # funcionalidade de GENERAL e soltam o kill switch das que "exigem o Tony". Vazio = ninguém é dono (aviso no log).
+    owner-logins: ${TAXIFY_PLATFORM_OWNER_LOGINS:}
+  # Rollout de funcionalidades pelo console da plataforma (spec 2026-11-29-rollout-funcionalidades-mvp). Nasce
+  # desligado: com false só o teto (a variável de cada feature) vale - o comportamento de antes - e o console fica
+  # somente leitura. Ligar na EC2 é o go-live, com o Tony.
+  feature-flags:
+    enabled: ${TAXIFY_FEATURE_FLAGS_ENABLED:false}
+    # Cada instância lê a revision do catálogo neste intervalo (mínimo 5): efeito nas duas em até 2x o intervalo.
+    refresh-seconds: ${TAXIFY_FEATURE_FLAGS_REFRESH_SECONDS:15}
   # Taxify SaaS fase 1: cadastro público, teste grátis e liberação (spec 2026-11-26, seção 11).
   saas:
     # O cadastro público só abre com true E uma versão real dos termos (nem vazia, nem começando com RASCUNHO).
