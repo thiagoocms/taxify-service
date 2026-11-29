@@ -88,6 +88,12 @@ public interface RecoveryTaskRepository extends AbstractJpaRepository<RecoveryTa
             + " and t.companyId is not null")
     List<UUID> findCompanyIdsWithOrigin(@Param("firmId") UUID accountingFirmId, @Param("origin") RecoveryTaskOrigin origin);
 
+    /** N2-RN-37: the firms (among {@code firmIds}) with a gap recovery still open that was created before {@code before}. */
+    @Query("select distinct t.accountingFirmId from RecoveryTask t where t.accountingFirmId in :firmIds and t.origin = :origin"
+            + " and t.status = :pending and t.deleted = false and t.createdDate < :before")
+    List<UUID> findFirmsWithOpenTaskBefore(@Param("firmIds") Collection<UUID> firmIds, @Param("origin") RecoveryTaskOrigin origin,
+                                           @Param("pending") RecoveryTaskStatus pending, @Param("before") LocalDateTime before);
+
     /** Open queue tasks of the firm created before {@code task} (its position). */
     @Query("select count(t) from RecoveryTask t where t.accountingFirmId = :firmId and t.status = :pending"
             + " and t.deleted = false and t.origin is not null and t.createdDate < :createdBefore")

@@ -3,6 +3,9 @@ package br.com.cshub.taxify.config;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The SIEG capture by NSU (spec 2026-11-27-captura-sieg-nsu, section 8). Off by default ({@code TAXIFY_SIEG_NSU_ENABLED});
  * even on, it only runs for the firms with the NSU row in {@code firm_capture_providers}.
@@ -210,11 +213,146 @@ public class SiegNsuProperties {
         this.exitRequiredDays = exitRequiredDays;
     }
 
+    /**
+     * TAXIFY_SIEG_NSU_FIRST_LOADS_PER_INSTANCE (N2-RN-25): firms in the first load (or behind) run by one instance per
+     * tick, after every firm up to date; the others wait their turn ({@code FIRST_LOAD_WAITING}).
+     */
+    private int firstLoadsPerInstance = 1;
+    /**
+     * TAXIFY_SIEG_NSU_TICK_HARD_DEADLINE_SECONDS (N2-RN-26): from the start of the tick, no cycle goes past this (below
+     * the 300 s of the cron), whatever its own budget.
+     */
+    private int tickHardDeadlineSeconds = 270;
+    /**
+     * TAXIFY_SIEG_NSU_SENTINEL_COUNT_ENABLED (N2-RN-11, P-N2-07): for a firm out of the parallel, the period mode still
+     * counts ({@code contar-xmls} only, never a download) each company's sides of the current month (and, up to day 10,
+     * the previous one), at most once every 24 h each.
+     */
+    private boolean sentinelCountEnabled = false;
+
+    public boolean isSentinelCountEnabled() {
+        return sentinelCountEnabled;
+    }
+
+    public void setSentinelCountEnabled(boolean sentinelCountEnabled) {
+        this.sentinelCountEnabled = sentinelCountEnabled;
+    }
+
+    public int getFirstLoadsPerInstance() {
+        return firstLoadsPerInstance;
+    }
+
+    public void setFirstLoadsPerInstance(int firstLoadsPerInstance) {
+        this.firstLoadsPerInstance = firstLoadsPerInstance;
+    }
+
+    public int getTickHardDeadlineSeconds() {
+        return tickHardDeadlineSeconds;
+    }
+
+    public void setTickHardDeadlineSeconds(int tickHardDeadlineSeconds) {
+        this.tickHardDeadlineSeconds = tickHardDeadlineSeconds;
+    }
+
     public int getLockWaitCyclesToFail() {
         return lockWaitCyclesToFail;
     }
 
     public void setLockWaitCyclesToFail(int lockWaitCyclesToFail) {
         this.lockWaitCyclesToFail = lockWaitCyclesToFail;
+    }
+
+    /** TAXIFY_SIEG_NSU_READ_FAILURE_AUTO_REPROCESS (N2-RN-32): failures of an older reader are tried again by the cycle. */
+    private boolean readFailureAutoReprocess = true;
+    /** TAXIFY_SIEG_NSU_READ_FAILURE_REPROCESS_PER_TICK (N2-RN-32): read failures (lots) tried again per cycle. */
+    private int readFailureReprocessPerTick = 5;
+    /**
+     * TAXIFY_SIEG_NSU_UNSUPPORTED_ROOTS (N2-RN-34): root elements, besides the ones listed in the code, counted as
+     * {@code unsupported_other} instead of a read failure. Empty by default.
+     */
+    private List<String> unsupportedRoots = new ArrayList<>();
+
+    /** TAXIFY_SIEG_NSU_HEALTH_ATTENTION_STALE_MINUTES (N2-RN-37): not up to date for longer than this = ATTENTION. */
+    private int healthAttentionStaleMinutes = 30;
+    /** TAXIFY_SIEG_NSU_HEALTH_CRITICAL_STALE_MINUTES (N2-RN-37): not up to date for longer than this = CRITICAL. */
+    private int healthCriticalStaleMinutes = 120;
+    /** TAXIFY_SIEG_NSU_HEALTH_CRITICAL_FAILURES (N2-RN-37): failures in a row = CRITICAL (6 ticks = 30 min). */
+    private int healthCriticalFailures = 6;
+
+    public int getHealthAttentionStaleMinutes() {
+        return healthAttentionStaleMinutes;
+    }
+
+    public void setHealthAttentionStaleMinutes(int healthAttentionStaleMinutes) {
+        this.healthAttentionStaleMinutes = healthAttentionStaleMinutes;
+    }
+
+    public int getHealthCriticalStaleMinutes() {
+        return healthCriticalStaleMinutes;
+    }
+
+    public void setHealthCriticalStaleMinutes(int healthCriticalStaleMinutes) {
+        this.healthCriticalStaleMinutes = healthCriticalStaleMinutes;
+    }
+
+    public int getHealthCriticalFailures() {
+        return healthCriticalFailures;
+    }
+
+    public void setHealthCriticalFailures(int healthCriticalFailures) {
+        this.healthCriticalFailures = healthCriticalFailures;
+    }
+
+    /**
+     * TAXIFY_SIEG_NSU_ALERTS_EMAIL_ENABLED (N2-RN-41): the alert e-mails of the NSU health (CRITICAL right away, a daily
+     * digest when something is wrong). On by default, but nothing is sent while {@link #alertsPlatformEmails} is empty.
+     */
+    private boolean alertsEmailEnabled = true;
+    /** TAXIFY_PLATFORM_ALERT_EMAILS: who receives them (the platform's own addresses; empty = nobody). */
+    private List<String> alertsPlatformEmails = new ArrayList<>();
+
+    public boolean isAlertsEmailEnabled() {
+        return alertsEmailEnabled;
+    }
+
+    public void setAlertsEmailEnabled(boolean alertsEmailEnabled) {
+        this.alertsEmailEnabled = alertsEmailEnabled;
+    }
+
+    public List<String> getAlertsPlatformEmails() {
+        return alertsPlatformEmails;
+    }
+
+    public void setAlertsPlatformEmails(List<String> alertsPlatformEmails) {
+        this.alertsPlatformEmails = alertsPlatformEmails == null ? new ArrayList<>() : alertsPlatformEmails;
+    }
+
+    /** The addresses to alert, blanks dropped. */
+    public List<String> alertRecipients() {
+        return alertsPlatformEmails.stream().map(String::strip).filter(address -> !address.isEmpty()).toList();
+    }
+
+    public boolean isReadFailureAutoReprocess() {
+        return readFailureAutoReprocess;
+    }
+
+    public void setReadFailureAutoReprocess(boolean readFailureAutoReprocess) {
+        this.readFailureAutoReprocess = readFailureAutoReprocess;
+    }
+
+    public int getReadFailureReprocessPerTick() {
+        return Math.max(0, readFailureReprocessPerTick);
+    }
+
+    public void setReadFailureReprocessPerTick(int readFailureReprocessPerTick) {
+        this.readFailureReprocessPerTick = readFailureReprocessPerTick;
+    }
+
+    public List<String> getUnsupportedRoots() {
+        return unsupportedRoots;
+    }
+
+    public void setUnsupportedRoots(List<String> unsupportedRoots) {
+        this.unsupportedRoots = unsupportedRoots == null ? new ArrayList<>() : unsupportedRoots;
     }
 }

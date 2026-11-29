@@ -102,6 +102,8 @@ class PermissionAuthorizationManagerTest {
             "PlatformPlanResource#publishVersion", "PlatformContactRequestResource#handle",
             // @AllowedWhenBlocked - /billing-taxify/** is always allowed (F1-RN-09, CC-RN-04)
             "TaxifyBillingResource#contactRequest",
+            // @AllowedWhenBlocked - /platform/** (F1-RN-09): marks read failures to be tried again, writes no fiscal data (N2-RN-32)
+            "PlatformNsuResource#reprocessReadFailures",
             // @AllowedWhenBlocked - accepting the new terms writes no fiscal data (NSU-RN-38)
             "TermsAcceptanceResource#accept",
             // @AllowedWhenBlocked - password is a credential, the notice a personal preference (P-SN-05, AV-RN-08)
@@ -201,7 +203,8 @@ class PermissionAuthorizationManagerTest {
         assertThat(rule(br.com.cshub.taxify.rest.CapturePanelResource.class, "syncNow")).contains(Requirement.admin());
 
         // capture mode of a firm and the exit of its NSU parallel (FD-RN-43, N2-RN-02): the platform admin's only
-        for (String endpoint : java.util.List.of("provider", "configure", "exitParallel", "parallelReport", "runParallelCheck")) {
+        for (String endpoint : java.util.List.of("provider", "configure", "exitParallel", "parallelReport", "runParallelCheck",
+                "readFailures", "readFailuresSummary", "reprocessReadFailures", "firms")) {
             assertThat(rule(br.com.cshub.taxify.rest.PlatformNsuResource.class, endpoint))
                     .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
         }

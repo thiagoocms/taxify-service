@@ -7,7 +7,10 @@ import br.com.cshub.taxify.dto.capture.NsuDTOs;
 import br.com.cshub.taxify.security.AllowedWhenBlocked;
 import br.com.cshub.taxify.security.PlatformAdminOnly;
 import br.com.cshub.taxify.service.capture.nsu.NsuPanelService;
+import br.com.cshub.taxify.service.capture.nsu.NsuFirmHealthQueryService;
 import br.com.cshub.taxify.service.capture.nsu.NsuParallelReportService;
+import br.com.cshub.taxify.service.capture.nsu.NsuReadFailureService;
+import org.springframework.data.domain.Page;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -36,12 +40,17 @@ public class PlatformNsuResource {
     private final NsuPanelService service;
     private final CurrentUserService currentUserService;
     private final NsuParallelReportService reportService;
+    private final NsuReadFailureService readFailureService;
+    private final NsuFirmHealthQueryService firmHealthService;
 
     public PlatformNsuResource(NsuPanelService service, CurrentUserService currentUserService,
-                               NsuParallelReportService reportService) {
+                               NsuParallelReportService reportService, NsuReadFailureService readFailureService,
+                               NsuFirmHealthQueryService firmHealthService) {
+        this.firmHealthService = firmHealthService;
         this.service = service;
         this.currentUserService = currentUserService;
         this.reportService = reportService;
+        this.readFailureService = readFailureService;
     }
 
     @GetMapping("/capture-panel/nsu")
@@ -84,6 +93,42 @@ public class PlatformNsuResource {
     @PostMapping("/firms/{firmId}/capture-providers/parallel-check/run")
     public ResponseEntity<NsuDTOs.ParallelCheckQueued> runParallelCheck(@PathVariable UUID firmId) {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(reportService.queueRun(firmId, actor()));
+    }
+
+    /**
+     * N2-RN-39 (P-N2-02): the NSU stream of each firm with its health - the firm's name, never a company, a client's CNPJ,
+     * an access key or the SIEG key. {@code health} (list of levels), {@code mode} (PARALLEL or NSU), {@code sort}
+     * ({@code health,desc} by default, {@code lagNsu}, {@code firmName}). 400 {@code error.capture.filter.invalid}.
+     */
+    @GetMapping("/capture-panel/nsu/firms")
+    public ResponseEntity<Page<NsuDTOs.FirmHealthView>> firms(@RequestParam(required = false) List<String> health,
+                                                              @RequestParam(required = false) String mode,
+                                                              @RequestParam(defaultValue = "0") int page,
+                                                              @RequestParam(defaultValue = "50") int size,
+                                                              @RequestParam(required = false) String sort) {
+        return ResponseEntity.ok(firmHealthService.page(health, mode, page, size, sort));
+    }
+
+    /** N2-RN-30, 33: the documents the NSU could not read - no content, only reason and root element. */
+    @GetMapping("/capture-panel/nsu/read-failures")
+    public ResponseEntity<Page<NsuDTOs.ReadFailureView>> readFailures(@RequestParam(required = false) UUID firmId,
+                                                                      @RequestParam(required = false) List<String> status,
+                                                                      @RequestParam(required = false) String reason,
+                                                                      @RequestParam(defaultValue = "0") int page,
+                                                                      @RequestParam(defaultValue = "50") int size) {
+        return ResponseEntity.ok(readFailureService.page(firmId, status, reason, page, size));
+    }
+
+    @GetMapping("/capture-panel/nsu/read-failures/summary")
+    public ResponseEntity<List<NsuDTOs.ReadFailureSummaryRow>> readFailuresSummary(@RequestParam(required = false) UUID firmId) {
+        return ResponseEntity.ok(readFailureService.summary(firmId));
+    }
+
+    /** N2-RN-32: marks the firm's open failures (or {@code ids}) for the next cycle. 202 {@code {queued}}. */
+    @PostMapping("/capture-panel/nsu/read-failures/reprocess")
+    public ResponseEntity<NsuDTOs.ReadFailureReprocessQueued> reprocessReadFailures(
+            @RequestBody(required = false) NsuDTOs.ReadFailureReprocessRequest request) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(readFailureService.reprocess(request));
     }
 
     private String actor() {

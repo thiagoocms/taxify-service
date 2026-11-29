@@ -10,6 +10,7 @@ import br.com.cshub.taxify.enumerated.PlanServiceEnum;
 import br.com.cshub.taxify.enumerated.RecoveryTaskOrigin;
 import br.com.cshub.taxify.enumerated.RecoveryTaskStatus;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
+import br.com.cshub.taxify.repository.CaptureReadFailureRepository;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.repository.CaptureStreamStatsRepository;
 import br.com.cshub.taxify.repository.CompanyRepository;
@@ -23,6 +24,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
@@ -49,6 +51,7 @@ public class NsuParallelCheckService {
     private final NsuParallelCheckRepository checkRepository;
     private final CaptureStreamRepository streamRepository;
     private final CaptureStreamStatsRepository statsRepository;
+    private final CaptureReadFailureRepository failureRepository;
     private final CompanyRepository companyRepository;
     private final CaptureEntitlement entitlement;
     private final RecoveryTaskRepository taskRepository;
@@ -58,6 +61,7 @@ public class NsuParallelCheckService {
 
     public NsuParallelCheckService(NsuModeService modeService, NsuParallelCheckRepository checkRepository,
                                    CaptureStreamRepository streamRepository, CaptureStreamStatsRepository statsRepository,
+                                   CaptureReadFailureRepository failureRepository,
                                    CompanyRepository companyRepository, CaptureEntitlement entitlement,
                                    RecoveryTaskRepository taskRepository, CursorCaptureProvider provider,
                                    SiegNsuProperties properties, Clock clock) {
@@ -65,6 +69,7 @@ public class NsuParallelCheckService {
         this.checkRepository = checkRepository;
         this.streamRepository = streamRepository;
         this.statsRepository = statsRepository;
+        this.failureRepository = failureRepository;
         this.companyRepository = companyRepository;
         this.entitlement = entitlement;
         this.taskRepository = taskRepository;
@@ -120,10 +125,12 @@ public class NsuParallelCheckService {
         boolean gapOpen = taskRepository.countByAccountingFirmIdAndOriginAndStatusAndDeletedIsFalse(firmId,
                 RecoveryTaskOrigin.NSU_GAP, RecoveryTaskStatus.PENDING) > 0;
         boolean failing = stream.map(s -> s.failureCode() != null).orElse(true);
-        // the read failures (B-N2-03) do not exist yet: 0 until then
+        // N2-RN-07a: pending for more than 48 h or failing again (the ones the developer must look at)
+        int readFailures = stream.map(s -> failureRepository.openCounts(List.of(s.id()), clock.instant().minus(Duration.ofHours(48)))
+                .get(s.id())).map(open -> open.pendingOverLimit() + open.stillFailing()).orElse(0);
         return new ParallelCheck.Facts(onlyPeriod.getOrDefault("NFE", 0), onlyPeriod.getOrDefault("NFCE", 0),
                 onlyPeriod.getOrDefault("NFSE", 0), counts, day.periodEventsFound(), firstLoadDoneOn != null, gapOpen, failing,
-                day.maxConsecutiveFailures(), 0, day.ticks(), day.ticksUpToDate(),
+                day.maxConsecutiveFailures(), readFailures, day.ticks(), day.ticksUpToDate(),
                 firstLoadDoneOn == null || !firstLoadDoneOn.isBefore(evaluatedDay), blocked);
     }
 

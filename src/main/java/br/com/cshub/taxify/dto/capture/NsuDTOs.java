@@ -33,7 +33,8 @@ public final class NsuDTOs {
     /** The platform's aggregate of a day - no firm, no company (NSU-RN-12). */
     public record PlatformSummary(LocalDate date, int firmsOnNsu, int firmsInParallel, long requests, long fetched,
                                   long storedNew, long unmatched, long unsupportedCfe, long skippedNsu, long discardedTooOld,
-                                  long parseErrors, int gaps) {
+                                  long parseErrors, int gaps, int firmsCritical, int firmsAttention, int firmsFirstLoad,
+                                  long readFailuresPending) {
     }
 
     /**
@@ -50,12 +51,37 @@ public final class NsuDTOs {
      * and {@code parallelDays} ({@code TAXIFY_SIEG_NSU_PARALLEL_DAYS}, the default length of the parallel).
      * Fase 2 (N2-RN-01, 02, 08): {@code parallelUntil} is the target date; {@code parallelExit} the approval (null =
      * not approved); {@code overdue} = in the parallel past the target date; {@code ready}, {@code streakDays} and
-     * {@code requiredDays} = the exit criterion.
+     * {@code requiredDays} = the exit criterion. N2-RN-18, 21: {@code credential} = the firm's SIEG key without the key
+     * or its mask (null = never configured); {@code preconditions} = the console's checklist to turn the NSU on;
+     * {@code credentialWarning} = {@code "UNVERIFIED"} on the PUT that turned the NSU on with a key not confirmed by the
+     * SIEG (null otherwise, and always null on the GET).
      */
     public record CaptureProvider(UUID firmId, String providerKey, String mode, boolean enabled, LocalDate validFrom,
                                   LocalDate parallelUntil, String effectiveMode, boolean nsuEnabledInEnvironment,
                                   int parallelDays, ParallelExit parallelExit, boolean overdue, boolean ready, int streakDays,
-                                  int requiredDays) {
+                                  int requiredDays, Credential credential, List<Precondition> preconditions,
+                                  String credentialWarning) {
+
+        public CaptureProvider withCredentialWarning(String warning) {
+            return new CaptureProvider(firmId, providerKey, mode, enabled, validFrom, parallelUntil, effectiveMode,
+                    nsuEnabledInEnvironment, parallelDays, parallelExit, overdue, ready, streakDays, requiredDays, credential,
+                    preconditions, warning);
+        }
+    }
+
+    /**
+     * The firm's SIEG key as the platform sees it (N2-RN-16a): {@code validation} {@code VALID}, {@code INVALID},
+     * {@code UNVERIFIED} or null (never validated); {@code validatedAt} in Recife; {@code providerDocuments} the size of
+     * the account at the validation. Never the key nor its mask.
+     */
+    public record Credential(boolean configured, String validation, LocalDateTime validatedAt, Long providerDocuments) {
+    }
+
+    /**
+     * One item of the checklist to turn the NSU on (N2-RN-21): {@code code} {@code CREDENTIAL_OK}, {@code NOT_BLOCKED},
+     * {@code TERMS_ACCEPTED} or {@code HAS_SIEG_COMPANIES}.
+     */
+    public record Precondition(String code, boolean ok) {
     }
 
     /**
@@ -85,6 +111,46 @@ public final class NsuDTOs {
     public record ParallelCheckQueued(boolean queued) {
     }
 
+    /**
+     * One firm's NSU stream in the platform console (N2-RN-39, spec 6.3): the firm's name, never a company, a CNPJ of a
+     * client or a key. {@code firstLoad} null once the first load is over; {@code parallel} null outside the parallel.
+     */
+    public record FirmHealthView(UUID firmId, String firmName, String effectiveMode, String health, List<String> reasons,
+                                 Long lagNsu, OffsetDateTime lastUpToDateAt, OffsetDateTime lastSuccessAt,
+                                 int consecutiveFailures, String failureCode, String warningCode, FirstLoad firstLoad,
+                                 FirmToday today, int readFailuresPending, ParallelSummary parallel) {
+    }
+
+    /** What the stream did today (counts only). */
+    public record FirmToday(int requests, int fetched, int storedNew, int unmatched, int parseErrors, int skippedNsu,
+                            int discardedTooOld) {
+    }
+
+    /** The exit criterion in one line, for the firm's row. */
+    public record ParallelSummary(int streakDays, int requiredDays, boolean ready, boolean overdue) {
+    }
+
+    /**
+     * One document of the NSU that was not read (N2-RN-29 to 33, spec 6.3): the firm's name (no company), the lot and
+     * the NSU when known, the reason of the closed list and the root element (a schema name). Never any content.
+     */
+    public record ReadFailureView(String id, UUID firmId, String firmName, long lotFrom, long lotTo, Long nsu, String reason,
+                                  String rootElement, String status, int attempts, OffsetDateTime detectedAt,
+                                  OffsetDateTime lastAttemptAt, int readerVersion) {
+    }
+
+    /** {@code GET .../read-failures/summary}: how many failures of a reason, root element and status. */
+    public record ReadFailureSummaryRow(String reason, String rootElement, String status, long count) {
+    }
+
+    /** {@code POST .../read-failures/reprocess}: {@code ids} null = every open failure of the firm. */
+    public record ReadFailureReprocessRequest(UUID firmId, List<String> ids) {
+    }
+
+    /** The failures marked to be tried again by the next cycle of the firm's stream. */
+    public record ReadFailureReprocessQueued(int queued) {
+    }
+
     /** The exit of the parallel (N2-RN-02): {@code approvedAt} in UTC, {@code kind} and {@code reason} of closed lists. */
     public record ParallelExit(OffsetDateTime approvedAt, String approvedBy, String kind, String reason) {
     }
@@ -96,8 +162,14 @@ public final class NsuDTOs {
     public record ParallelExitRequest(String kind, String reason) {
     }
 
-    /** The SIEG channel's NSU on the panel: {@code lagNsu} = provider's last NSU - cursor (of the firm). */
-    public record PanelNsu(Long lagNsu, OffsetDateTime lastSuccessAt, Gap gap, Parallel parallel, FirstLoad firstLoad) {
+    /**
+     * The SIEG channel's NSU on the panel: {@code lagNsu} = provider's last NSU - cursor (of the firm). N2-RN-37, 38:
+     * {@code health} (CRITICAL, ATTENTION, FIRST_LOAD_WAITING, FIRST_LOAD, OK), {@code reasons} (closed codes) and
+     * {@code readFailuresPending} (open read failures, only the count) and {@code healthMessage} (the screen text of a
+     * missing, refused or changed key, null otherwise).
+     */
+    public record PanelNsu(Long lagNsu, OffsetDateTime lastSuccessAt, Gap gap, Parallel parallel, FirstLoad firstLoad, String health,
+                           List<String> reasons, int readFailuresPending, String healthMessage) {
     }
 
     /**

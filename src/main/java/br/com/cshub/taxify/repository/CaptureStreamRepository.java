@@ -38,14 +38,17 @@ public class CaptureStreamRepository {
                          Long startSearchCursor, LocalDate startSearchLimitDate, Instant startSearchAt, String failureCode,
                          String warningCode, Instant lastSuccessAt, Instant lastFailureAt, Instant lastAttemptAt,
                          Integer lastCycleNsus, Integer lastCycleMs, Instant firstLoadDoneAt, int consecutiveFailures,
-                         int lockWaitCycles) {
+                         Instant lastUpToDateAt,
+                         int lockWaitCycles, String credentialFingerprint, Instant credentialChangedAt,
+                         Instant firstLoadWaitingAt) {
     }
 
     private static final String COLUMNS = "id, scope_type, scope_id, provider_key, retrieval_mode, cursor_value,"
             + " provider_first_cursor, provider_last_cursor, provider_range_checked_at, lease_owner, lease_until, missing_cursor,"
             + " missing_attempts, gap_from, gap_to, start_search_point, start_search_cursor, start_search_limit_date,"
             + " start_search_at, failure_code, warning_code, last_success_at, last_failure_at, last_attempt_at,"
-            + " last_cycle_nsus, last_cycle_ms, first_load_done_at, consecutive_failures, lock_wait_cycles";
+            + " last_cycle_nsus, last_cycle_ms, first_load_done_at, consecutive_failures, last_up_to_date_at, lock_wait_cycles,"
+            + " credential_fingerprint, credential_changed_at, first_load_waiting_at";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -125,6 +128,13 @@ public class CaptureStreamRepository {
                 params().addValue("id", id).addValue("owner", owner));
     }
 
+    /** Every lease whose owner starts with {@code ownerPrefix} (one instance's own) given back. @return how many */
+    public int releaseOwnedBy(String ownerPrefix) {
+        String pattern = ownerPrefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+        return jdbc.update("UPDATE capture_stream SET lease_owner = NULL, lease_until = NULL WHERE lease_owner LIKE :pattern",
+                params().addValue("pattern", pattern));
+    }
+
     /** Whether this instance still holds the stream at {@code now} (a lost lease stops the tick). */
     public boolean holds(String id, String owner, Instant now) {
         Integer held = jdbc.queryForObject("SELECT COUNT(*) FROM capture_stream WHERE id = :id AND lease_owner = :owner"
@@ -195,14 +205,60 @@ public class CaptureStreamRepository {
         return jdbc.update("UPDATE capture_stream SET last_cycle_nsus = IF(:nsus > 0, :nsus, last_cycle_nsus),"
                         + " last_cycle_ms = IF(:nsus > 0, :ms, last_cycle_ms),"
                         + " first_load_done_at = IF(:upToDate AND first_load_done_at IS NULL, :at, first_load_done_at),"
+                        + " last_up_to_date_at = IF(:upToDate, :at, last_up_to_date_at),"
                         + " consecutive_failures = IF(:failed, consecutive_failures + 1, 0),"
                         + " lock_wait_cycles = IF(:lockStuck, lock_wait_cycles + 1, 0),"
                         + " failure_code = IF(:escalate, :storeFailed, failure_code),"
-                        + " last_failure_at = IF(:escalate, :at, last_failure_at)"
+                        + " last_failure_at = IF(:escalate, :at, last_failure_at),"
+                        + " first_load_waiting_at = NULL"
                         + " WHERE id = :id",
                 params().addValue("id", id).addValue("nsus", nsus).addValue("ms", ms).addValue("upToDate", upToDate)
                         .addValue("failed", failed).addValue("lockStuck", lockStuck).addValue("escalate", escalate)
                         .addValue("storeFailed", CaptureStreamCode.STORE_FAILED.name()).addValue("at", utc(at)));
+    }
+
+    /**
+     * N2-RN-17 (CT-N2-19): the first fingerprint of an old stream (none yet) is only recorded - nothing is reset. Only
+     * while this owner holds the stream.
+     */
+    public int recordCredential(String id, String owner, String fingerprint) {
+        return jdbc.update("UPDATE capture_stream SET credential_fingerprint = :fingerprint WHERE id = :id AND lease_owner = :owner"
+                        + " AND credential_fingerprint IS NULL",
+                params().addValue("id", id).addValue("owner", owner).addValue("fingerprint", fingerprint));
+    }
+
+    /**
+     * N2-RN-17: the firm's key changed with the stream on - the stream starts over before any batch: the cursor, the
+     * range, the search, the batch retries and the first load go back to nothing (the search places the cursor again,
+     * NSU-RN-22), with the warning {@code CREDENTIAL_CHANGED}, when it was seen and the new fingerprint. Only while this
+     * owner holds the stream and the fingerprint is still the old one (0 = nothing done).
+     */
+    public int resetForCredential(String id, String owner, String previous, String fingerprint, Instant at) {
+        return jdbc.update("UPDATE capture_stream SET cursor_value = NULL, provider_first_cursor = NULL, provider_last_cursor = NULL,"
+                        + " provider_range_checked_at = NULL, missing_cursor = NULL, missing_attempts = 0, gap_from = NULL,"
+                        + " gap_to = NULL, start_search_point = NULL, start_search_cursor = NULL, start_search_limit_date = NULL,"
+                        + " start_search_at = NULL, failed_batch_from = NULL, failed_batch_attempts = 0, first_load_done_at = NULL,"
+                        + " last_up_to_date_at = NULL, last_cycle_nsus = NULL, last_cycle_ms = NULL, failure_code = NULL,"
+                        + " warning_code = :warning, credential_fingerprint = :fingerprint, credential_changed_at = :at,"
+                        + " version = version + 1"
+                        + " WHERE id = :id AND lease_owner = :owner AND credential_fingerprint = :previous",
+                params().addValue("id", id).addValue("owner", owner).addValue("previous", previous)
+                        .addValue("fingerprint", fingerprint).addValue("warning", CaptureStreamCode.CREDENTIAL_CHANGED.name())
+                        .addValue("at", utc(at)));
+    }
+
+    /**
+     * N2-RN-25: these streams wait their turn for the first load - only those nobody reserved since {@code since} (the
+     * start of the tick: one the other instance took meanwhile is not waiting). The first time is kept; a cycle that
+     * runs clears it ({@link #recordCycleEnd}).
+     */
+    public int markWaiting(Collection<String> ids, Instant since, Instant at) {
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        return jdbc.update("UPDATE capture_stream SET first_load_waiting_at = COALESCE(first_load_waiting_at, :at)"
+                        + " WHERE id IN (:ids) AND (last_attempt_at IS NULL OR last_attempt_at < :since)",
+                params().addValue("ids", ids).addValue("since", utc(since)).addValue("at", utc(at)));
     }
 
     private static MapSqlParameterSource params() {
@@ -233,7 +289,8 @@ public class CaptureStreamRepository {
             instant(rs, "start_search_at"), rs.getString("failure_code"), rs.getString("warning_code"),
             instant(rs, "last_success_at"), instant(rs, "last_failure_at"), instant(rs, "last_attempt_at"),
             intOrNull(rs, "last_cycle_nsus"), intOrNull(rs, "last_cycle_ms"), instant(rs, "first_load_done_at"),
-            rs.getInt("consecutive_failures"), rs.getInt("lock_wait_cycles"));
+            rs.getInt("consecutive_failures"), instant(rs, "last_up_to_date_at"), rs.getInt("lock_wait_cycles"),
+            rs.getString("credential_fingerprint"), instant(rs, "credential_changed_at"), instant(rs, "first_load_waiting_at"));
 
     private static Integer intOrNull(ResultSet rs, String column) throws SQLException {
         int value = rs.getInt(column);

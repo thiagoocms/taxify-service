@@ -1,6 +1,8 @@
 package br.com.cshub.taxify.service.capture.nsu;
 
+import br.com.cshub.taxify.config.ClockConfig;
 import br.com.cshub.taxify.config.SiegNsuProperties;
+import br.com.cshub.taxify.domain.capture.nsu.NsuReach;
 import br.com.cshub.taxify.enumerated.ParallelExitKind;
 import br.com.cshub.taxify.enumerated.ParallelExitReason;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
@@ -12,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -50,6 +53,19 @@ public class NsuModeService {
 
     public boolean globallyEnabled() {
         return properties.isEnabled();
+    }
+
+    /** {@code TAXIFY_SIEG_NSU_SENTINEL_COUNT_ENABLED} (N2-RN-11). */
+    public boolean sentinelCountEnabled() {
+        return properties.isSentinelCountEnabled();
+    }
+
+    /**
+     * N2-RN-10a: the months the NSU reaches today (from the month limit to the current one) - a queued period request
+     * of one of them only downloads what is missing.
+     */
+    public List<YearMonth> reachMonths() {
+        return NsuReach.of(LocalDate.now(clock), properties.getStartMonthsBack(), ClockConfig.RECIFE).months(YearMonth.now(clock));
     }
 
     /** {@code TAXIFY_SIEG_NSU_PARALLEL_DAYS}: the default length of the parallel. */
@@ -138,6 +154,23 @@ public class NsuModeService {
             repository.clearExit(firmId, provider.providerKey(), today);
         }
         return row(firmId).orElseThrow();
+    }
+
+    /**
+     * N2-RN-17: the firm's key changed with the NSU out of the parallel - back to {@code PARALLEL} (the approval cleared,
+     * the target date today + {@code TAXIFY_SIEG_NSU_PARALLEL_DAYS}, the streak from today), so the period mode captures
+     * again while the new account proves itself. A firm already in the parallel (or off) is left as it is.
+     *
+     * @return whether the firm went back to the parallel
+     */
+    @Transactional
+    public boolean backToParallel(UUID firmId, String actor) {
+        Optional<Row> current = row(firmId);
+        if (current.isEmpty() || modeOf(current.get()) != Mode.NSU) {
+            return false;
+        }
+        configure(firmId, RetrievalMode.NSU, LocalDate.now(clock).plusDays(properties.getParallelDays()), actor);
+        return true;
     }
 
     /**

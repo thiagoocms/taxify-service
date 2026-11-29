@@ -6,6 +6,7 @@ import br.com.cshub.taxify.enumerated.CaptureStreamCode;
 import br.com.cshub.taxify.service.capture.nsu.CursorCaptureProvider;
 import br.com.cshub.taxify.service.capture.nsu.CursorProviderException;
 import feign.FeignException;
+import feign.Request;
 import feign.Response;
 import feign.RetryableException;
 import org.springframework.stereotype.Component;
@@ -15,9 +16,11 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -50,7 +53,17 @@ public class SiegNsuProvider implements CursorCaptureProvider {
 
     @Override
     public NsuRange range(String credential) {
-        byte[] body = call(() -> client.range(credential), false);
+        return parseRange(call(() -> client.range(credential), false));
+    }
+
+    @Override
+    public NsuRange range(String credential, Duration timeout) {
+        long millis = Math.max(1, timeout.toMillis());
+        Request.Options options = new Request.Options(millis, TimeUnit.MILLISECONDS, millis, TimeUnit.MILLISECONDS, true);
+        return parseRange(call(() -> client.range(credential, options), false));
+    }
+
+    private NsuRange parseRange(byte[] body) {
         SiegNsuFeignClient.RangeResponse response;
         try {
             response = objectMapper.readValue(body, SiegNsuFeignClient.RangeResponse.class);

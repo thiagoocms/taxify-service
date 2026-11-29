@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -30,6 +31,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * that does not exist on the GET as on the PUT. Fictitious firm, deleted at the end.
  */
 @TaxifySpringBootTest
+// N2-RN-17: the NSU is only turned on for a new firm with CERT_ENCRYPTION_KEY (fictitious here)
+@TestPropertySource(properties = {"taxify.secrets.key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", "taxify.integration-key.backfill-on-startup=false"})
 class CaptureProviderContractIntegrationTest {
 
     @Autowired
@@ -51,12 +54,16 @@ class CaptureProviderContractIntegrationTest {
         firm = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO accounting_firms (id, deleted, created_date, created_by, name) VALUES (?, 0, ?, 'it', ?)", firm,
                 Timestamp.valueOf(LocalDateTime.now(clock)), "Escritorio Modo Captura " + firm.substring(0, 8));
+        // N2-RN-18: the NSU only goes on with a SIEG key (fictitious, one per firm)
+        jdbc.update("INSERT INTO firm_integrations (id, accounting_firm_id, type, api_key, deleted, created_date, created_by)"
+                + " VALUES (?, ?, 'SIEG', ?, 0, NOW(), 'it')", UUID.randomUUID().toString(), firm, "chave-ficticia-" + firm);
     }
 
     @AfterEach
     void tearDown() {
         if (firm != null) {
             jdbc.update("DELETE FROM firm_capture_providers WHERE accounting_firm_id = ?", firm);
+            jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firm);
             jdbc.update("DELETE FROM accounting_firms WHERE id = ?", firm);
         }
     }

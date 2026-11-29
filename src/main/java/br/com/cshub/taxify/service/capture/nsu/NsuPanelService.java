@@ -83,6 +83,8 @@ public class NsuPanelService {
     private final AccountingFirmRepository firmRepository;
     private final NsuParallelReadinessService readinessService;
     private final NsuParallelExitService exitService;
+    private final NsuHealthService healthService;
+    private final NsuCredentialService credentialService;
 
     public NsuPanelService(NsuComparisonRepository comparisonRepository, CapturePeriodCountRepository countRepository,
                            CompanyRepository companyRepository, RecoveryTaskRepository taskRepository,
@@ -90,7 +92,10 @@ public class NsuPanelService {
                            FirmCaptureProviderRepository providerRepository, NsuModeService modeService,
                            TenantAccessService tenantAccess, MessageService messageService, Clock clock,
                            AccountingFirmRepository firmRepository, NsuParallelReadinessService readinessService,
-                           NsuParallelExitService exitService) {
+                           NsuParallelExitService exitService, NsuHealthService healthService,
+                           NsuCredentialService credentialService) {
+        this.healthService = healthService;
+        this.credentialService = credentialService;
         this.firmRepository = firmRepository;
         this.readinessService = readinessService;
         this.exitService = exitService;
@@ -265,9 +270,24 @@ public class NsuPanelService {
                 firms.stream().map(FirmCaptureProviderRepository.Row::firmId).toList(), ProviderKey.SIEG.value(), RetrievalMode.NSU.name());
         Map<String, Long> totals = statsRepository.totals(streams.stream().map(CaptureStreamRepository.Stream::id).toList(), day);
         int gaps = (int) streams.stream().filter(stream -> CaptureStreamCode.NSU_GAP.name().equals(stream.warningCode())).count();
+        // N2-RN-40: how many firms need a look, and the read failures still open (counts only - no firm named)
+        int critical = 0;
+        int attention = 0;
+        int firstLoad = 0;
+        long readFailures = 0;
+        for (NsuHealthService.FirmHealth item : healthService.evaluateAll().values()) {
+            switch (item.health().level()) {
+                case CRITICAL -> critical++;
+                case ATTENTION -> attention++;
+                case FIRST_LOAD, FIRST_LOAD_WAITING -> firstLoad++;
+                default -> {
+                }
+            }
+            readFailures += item.readFailuresOpen();
+        }
         return new NsuDTOs.PlatformSummary(day, onNsu, inParallel, totals.get("requests"), totals.get("fetched"),
                 totals.get("stored_new"), totals.get("unmatched"), totals.get("unsupported_cfe"), totals.get("skipped_nsu"),
-                totals.get("discarded_too_old"), totals.get("parse_errors"), gaps);
+                totals.get("discarded_too_old"), totals.get("parse_errors"), gaps, critical, attention, firstLoad, readFailures);
     }
 
     public NsuDTOs.CaptureProvider configure(UUID firmId, NsuDTOs.CaptureProviderRequest request, String actor) {
@@ -293,18 +313,26 @@ public class NsuPanelService {
             throw invalid("parallelUntil");
         }
         checkFirmExists(firmId);
+        // N2-RN-18 (a): never on without a usable SIEG key (409); a key the SIEG never confirmed goes on with a warning
+        boolean alreadyOn = providerRepository.find(firmId, ProviderKey.SIEG.value())
+                .filter(FirmCaptureProviderRepository.Row::enabled).isPresent();
+        String credentialWarning = mode == RetrievalMode.NSU ? credentialService.requireUsable(firmId, alreadyOn) : null;
         FirmCaptureProviderRepository.Row row = withoutParallel ? modeService.configureNsuWithoutParallel(firmId, actor)
                 : modeService.configure(firmId, mode, request.parallelUntil(), actor);
-        return toDto(row);
+        return toDto(row).withCredentialWarning(credentialWarning);
     }
 
     /** The firm's choice (PERIOD with no row); 404 for a firm that does not exist, like the PUT. */
     public NsuDTOs.CaptureProvider providerOf(UUID firmId) {
         checkFirmExists(firmId);
         return providerRepository.find(firmId, ProviderKey.SIEG.value()).map(this::toDto)
-                .orElse(new NsuDTOs.CaptureProvider(firmId, ProviderKey.SIEG.value(), RetrievalMode.PERIOD.name(), false, null, null,
-                        NsuModeService.Mode.PERIOD.name(), modeService.globallyEnabled(), modeService.parallelDays(), null, false,
-                        false, 0, readinessService.requiredDays(firmId)));
+                .orElseGet(() -> {
+                    NsuDTOs.Credential credential = credentialService.credentialOf(firmId);
+                    return new NsuDTOs.CaptureProvider(firmId, ProviderKey.SIEG.value(), RetrievalMode.PERIOD.name(), false, null,
+                            null, NsuModeService.Mode.PERIOD.name(), modeService.globallyEnabled(), modeService.parallelDays(), null,
+                            false, false, 0, readinessService.requiredDays(firmId), credential,
+                            credentialService.preconditions(firmId, credential), null);
+                });
     }
 
     /**
@@ -324,13 +352,15 @@ public class NsuPanelService {
     }
 
     private NsuDTOs.CaptureProvider toDto(FirmCaptureProviderRepository.Row row) {
+        NsuDTOs.Credential credential = credentialService.credentialOf(row.firmId());
         NsuModeService.Mode mode = modeService.modeOf(row);
         NsuParallelReadinessService.Readiness readiness = mode == NsuModeService.Mode.PARALLEL
                 ? readinessService.readinessOf(row.firmId(), row)
                 : new NsuParallelReadinessService.Readiness(false, 0, readinessService.requiredDays(row.firmId()), false, List.of());
         return new NsuDTOs.CaptureProvider(row.firmId(), row.providerKey(), row.retrievalMode(), row.enabled(), row.validFrom(),
                 row.parallelUntil(), mode.name(), modeService.globallyEnabled(), modeService.parallelDays(), exitOf(row),
-                modeService.overdue(row), readiness.ready(), readiness.streakDays(), readiness.requiredDays());
+                modeService.overdue(row), readiness.ready(), readiness.streakDays(), readiness.requiredDays(), credential,
+                credentialService.preconditions(row.firmId(), credential), null);
     }
 
     private static NsuDTOs.ParallelExit exitOf(FirmCaptureProviderRepository.Row row) {

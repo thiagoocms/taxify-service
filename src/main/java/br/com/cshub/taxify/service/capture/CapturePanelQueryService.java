@@ -3,6 +3,7 @@ package br.com.cshub.taxify.service.capture;
 import br.com.cshub.taxify.common.SqlErrors;
 import br.com.cshub.taxify.dto.capture.NsuDTOs;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
+import br.com.cshub.taxify.service.capture.nsu.NsuHealthService;
 import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
 import br.com.cshub.taxify.service.capture.nsu.NsuPanelService;
 import br.com.cshub.taxify.common.CurrentUserService;
@@ -20,6 +21,7 @@ import br.com.cshub.taxify.enumerated.CaptureChannel;
 import br.com.cshub.taxify.enumerated.CaptureFailureCode;
 import br.com.cshub.taxify.enumerated.CaptureSituation;
 import br.com.cshub.taxify.enumerated.CaptureStage;
+import br.com.cshub.taxify.enumerated.NsuHealthReason;
 import br.com.cshub.taxify.enumerated.PlanServiceEnum;
 import br.com.cshub.taxify.enumerated.UserProfileEnum;
 import br.com.cshub.taxify.exception.ForbiddenException;
@@ -474,6 +476,7 @@ public class CapturePanelQueryService {
     record PageExtras(Map<UUID, Map<String, LocalDateTime>> invoices, Map<UUID, Map<String, LocalDateTime>> serviceInvoices,
                       Map<UUID, Set<YearMonth>> recoveries, Map<String, String> userNames,
                       Map<UUID, NsuModeService.Mode> nsuModes, Map<UUID, CaptureStreamRepository.Stream> nsuStreams,
+                      Map<UUID, NsuHealthService.FirmHealth> nsuHealth,
                       boolean detail) {
     }
 
@@ -481,9 +484,12 @@ public class CapturePanelQueryService {
     private NsuModeService nsuModeService;
     private CaptureStreamRepository nsuStreamRepository;
     private NsuPanelService nsuPanelService;
+    private NsuHealthService nsuHealthService;
 
     @Autowired(required = false)
-    public void setNsu(NsuModeService nsuModeService, CaptureStreamRepository nsuStreamRepository, NsuPanelService nsuPanelService) {
+    public void setNsu(NsuModeService nsuModeService, CaptureStreamRepository nsuStreamRepository, NsuPanelService nsuPanelService,
+                       NsuHealthService nsuHealthService) {
+        this.nsuHealthService = nsuHealthService;
         this.nsuModeService = nsuModeService;
         this.nsuStreamRepository = nsuStreamRepository;
         this.nsuPanelService = nsuPanelService;
@@ -520,6 +526,7 @@ public class CapturePanelQueryService {
         }
         Map<UUID, NsuModeService.Mode> nsuModes = new HashMap<>();
         Map<UUID, CaptureStreamRepository.Stream> nsuStreams = new HashMap<>();
+        Map<UUID, NsuHealthService.FirmHealth> nsuHealth = new HashMap<>();
         Set<UUID> firms = new HashSet<>();
         page.forEach(item -> {
             if (item.row.firmId() != null) {
@@ -533,13 +540,16 @@ public class CapturePanelQueryService {
                     for (CaptureStreamRepository.Stream stream : nsuStreamRepository.findFirmStreams(nsuModes.keySet(), "SIEG", "NSU")) {
                         nsuStreams.put(UUID.fromString(stream.scopeId()), stream);
                     }
+                    if (nsuHealthService != null) {
+                        nsuHealth.putAll(nsuHealthService.evaluateFirms(nsuModes.keySet()));
+                    }
                 }
             } catch (RuntimeException e) {
                 // the NSU block is additive: the panel never fails because of it
                 log.warn("capture.panel.nsu.unavailable error={}", SqlErrors.describe(e));
             }
         }
-        return new PageExtras(invoices, serviceInvoices, recoveries, names, nsuModes, nsuStreams, detail);
+        return new PageExtras(invoices, serviceInvoices, recoveries, names, nsuModes, nsuStreams, nsuHealth, detail);
     }
 
     private static LocalDateTime later(LocalDateTime a, LocalDateTime b) {
@@ -614,7 +624,11 @@ public class CapturePanelQueryService {
                 log.warn("capture.panel.nsu.parallel.unavailable company={} error={}", row.companyId(), SqlErrors.describe(e));
             }
         }
-        return new NsuDTOs.PanelNsu(lag, lastSuccess, gap, parallel, firstLoad(stream, lag));
+        NsuHealthService.FirmHealth health = extras.nsuHealth().get(row.firmId());
+        return new NsuDTOs.PanelNsu(lag, lastSuccess, gap, parallel, firstLoad(stream, lag),
+                health == null ? null : health.health().level().name(),
+                health == null ? List.of() : health.health().reasons().stream().map(Enum::name).toList(),
+                health == null ? 0 : health.readFailuresOpen(), healthMessage(health));
     }
 
     /** N2-RN-27/38: while the stream never got up to date, what is left and when it should end (null = not measured). */
@@ -895,6 +909,20 @@ public class CapturePanelQueryService {
                     : arg instanceof YearMonth month ? monthLabel(month) : String.valueOf(arg);
         }
         return message(reason.key(), args);
+    }
+
+    /** N2-RN-38: the text of the key problems (missing, refused, changed); null when the stream has none of them. */
+    private String healthMessage(NsuHealthService.FirmHealth health) {
+        if (health == null) {
+            return null;
+        }
+        for (NsuHealthReason reason : List.of(NsuHealthReason.CREDENTIAL_MISSING, NsuHealthReason.PROVIDER_AUTH_FAILED,
+                NsuHealthReason.CREDENTIAL_CHANGED)) {
+            if (health.health().reasons().contains(reason)) {
+                return message("capture.nsu.health." + reason.name());
+            }
+        }
+        return null;
     }
 
     /** "nov/2026". */

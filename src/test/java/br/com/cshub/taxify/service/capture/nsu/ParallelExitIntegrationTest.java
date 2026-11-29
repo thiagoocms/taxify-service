@@ -38,7 +38,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * PUT back to the parallel or to PERIOD clears the approval and parallel=false records a DIRECT one. Fictitious firm.
  */
 @TaxifySpringBootTest
-@TestPropertySource(properties = {"taxify.sieg-nsu.enabled=true", "taxify.sieg-nsu.cron=-"})
+@TestPropertySource(properties = {"taxify.sieg-nsu.enabled=true", "taxify.sieg-nsu.cron=-",
+        // N2-RN-17: the NSU is only turned on for a new firm with CERT_ENCRYPTION_KEY (fictitious here)
+        "taxify.secrets.key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", "taxify.integration-key.backfill-on-startup=false"})
 class ParallelExitIntegrationTest {
 
     @Autowired
@@ -62,12 +64,16 @@ class ParallelExitIntegrationTest {
         firm = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO accounting_firms (id, deleted, created_date, created_by, name) VALUES (?, 0, ?, 'it', ?)", firm,
                 Timestamp.valueOf(LocalDateTime.now(clock)), "Escritorio Paralelo " + firm.substring(0, 8));
+        // N2-RN-18: the NSU only goes on with a SIEG key (fictitious, one per firm)
+        jdbc.update("INSERT INTO firm_integrations (id, accounting_firm_id, type, api_key, deleted, created_date, created_by)"
+                + " VALUES (?, ?, 'SIEG', ?, 0, NOW(), 'it')", UUID.randomUUID().toString(), firm, "chave-ficticia-" + firm);
     }
 
     @AfterEach
     void tearDown() {
         if (firm != null) {
             jdbc.update("DELETE FROM firm_capture_providers WHERE accounting_firm_id = ?", firm);
+            jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firm);
             jdbc.update("DELETE FROM accounting_firms WHERE id = ?", firm);
         }
     }

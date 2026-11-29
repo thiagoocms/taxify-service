@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.integration.sieg;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import feign.Request;
 import feign.Response;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.MediaType;
@@ -24,6 +25,10 @@ public interface SiegNsuFeignClient {
 
     @GetMapping(path = "/api/v1/consultar-nsu", produces = MediaType.APPLICATION_JSON_VALUE)
     Response range(@RequestHeader("X-API-Key") String apiKey);
+
+    /** The same range with its own connect and read timeouts (the validation of a key being saved, N2-RN-16a). */
+    @GetMapping(path = "/api/v1/consultar-nsu", produces = MediaType.APPLICATION_JSON_VALUE)
+    Response range(@RequestHeader("X-API-Key") String apiKey, Request.Options options);
 
     @PostMapping(path = "/api/v1/baixar-xml/nsu", produces = MediaType.APPLICATION_JSON_VALUE)
     Response single(@RequestHeader("X-API-Key") String apiKey, @RequestBody SingleRequest request);

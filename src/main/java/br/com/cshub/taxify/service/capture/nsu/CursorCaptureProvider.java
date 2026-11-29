@@ -2,6 +2,7 @@ package br.com.cshub.taxify.service.capture.nsu;
 
 import br.com.cshub.taxify.domain.capture.nsu.NsuRange;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,6 +20,14 @@ public interface CursorCaptureProvider {
 
     /** The NSUs the provider has now for the credential. */
     NsuRange range(String credential);
+
+    /**
+     * The range with a short wait - the validation of a key being saved (N2-RN-16a), inside a request. A timeout is
+     * {@code PROVIDER_UNAVAILABLE}. By default the same as {@link #range(String)}.
+     */
+    default NsuRange range(String credential, Duration timeout) {
+        return range(credential);
+    }
 
     /** The XMLs of up to 50 NSUs (one per NSU found, in no promised order), read in memory. */
     List<byte[]> batch(String credential, List<Long> numbers);

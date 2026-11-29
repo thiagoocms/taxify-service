@@ -25,5 +25,7 @@ public enum CaptureStreamCode {
     /** A batch could not be stored (database, storage, or a document that breaks the write) - done again on the next tick. */
     STORE_FAILED,
     /** The firm has no API key of the provider (FD-RN-44): no call is made. */
-    CREDENTIAL_MISSING
+    CREDENTIAL_MISSING,
+    /** The firm's API key changed with the stream on: the stream was reset and the first load runs again (N2-RN-17). */
+    CREDENTIAL_CHANGED
 }

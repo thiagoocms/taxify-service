@@ -113,6 +113,10 @@ public class FiscalXmlSyncScheduler {
     /** NFS-e can be issued days after the service and some cities send them late - a month and a bit. */
     static final int SERVICE_INVOICE_LOOKBACK_DAYS = 35;
     static final int SERVICE_INVOICE_FIRST_MONTHS = 3;
+    /** N2-RN-11: the sentinel counts each side and month at most once in this many hours. */
+    static final int SENTINEL_COUNT_HOURS = 24;
+    /** N2-RN-11: up to this day of the month, the sentinel also counts the previous month. */
+    static final int SENTINEL_PREVIOUS_MONTH_DAYS = 10;
 
     private final CompanyRepository companyRepository;
     private final FiscalXmlSyncControlRepository syncControlRepository;
@@ -248,6 +252,10 @@ public class FiscalXmlSyncScheduler {
                 Company company = control.getCompany();
                 if (company.getAccountingFirm() != null && replacedByNsu.contains(company.getAccountingFirm().getId())) {
                     // NSU-RN-15: the NSU brings the notes, events and NFS-e of this firm; the period mode serves its queue only
+                    // (and, with the sentinel on, counts without downloading - N2-RN-11)
+                    if (nsuModeService.sentinelCountEnabled()) {
+                        ProviderCallContext.run(ProviderCallPurpose.COUNT, () -> sentinelCount(provider, control, today));
+                    }
                     ProviderCallContext.run(ProviderCallPurpose.RECOVERY, () -> recoverBlockedMonths(provider, control));
                     continue;
                 }
@@ -259,6 +267,41 @@ public class FiscalXmlSyncScheduler {
                     priorityService.served(slot.request());
                 }
             }
+        }
+    }
+
+    /**
+     * N2-RN-11: the count only ({@code contar-xmls}, never {@code baixar-xmls}) of both sides of the current month and,
+     * up to day 10, of the previous one - each side and month at most once every 24 h. A failure is logged with the class
+     * only and never stops the company.
+     */
+    void sentinelCount(FiscalXmlProvider provider, FiscalXmlSyncControl control, LocalDate today) {
+        UUID companyId = control.getCompany().getId();
+        CaptureCounts counts = countsOf(control);
+        LocalDateTime freshAfter = LocalDateTime.now(clock).minusHours(SENTINEL_COUNT_HOURS);
+        YearMonth current = YearMonth.from(today);
+        List<YearMonth> months = today.getDayOfMonth() <= SENTINEL_PREVIOUS_MONTH_DAYS ? List.of(current, current.minusMonths(1))
+                : List.of(current);
+        int counted = 0;
+        for (FiscalXmlSide side : FiscalXmlSide.values()) {
+            for (YearMonth month : months) {
+                LocalDateTime last = counts.row(side.captureSide(), month).map(CapturePeriodCount::getProviderCountedAt).orElse(null);
+                if (last != null && last.isAfter(freshAfter)) {
+                    continue;
+                }
+                LocalDate to = month.equals(current) ? today : month.atEndOfMonth();
+                try {
+                    if (provider.countShortfall(companyId, side, month.atDay(1), to).isPresent()) {
+                        counted++;
+                    }
+                } catch (RuntimeException e) {
+                    log.warn("capture.nsu.sentinel.count.failed company={} side={} error={}", companyId, side,
+                            e.getClass().getSimpleName());
+                }
+            }
+        }
+        if (counted > 0) {
+            log.info("capture.nsu.sentinel.count company={} counts={}", companyId, counted);
         }
     }
 

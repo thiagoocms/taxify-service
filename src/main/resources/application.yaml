@@ -156,6 +156,21 @@ pendencies:
 taxify:
   secrets:
     key: ${CERT_ENCRYPTION_KEY:}
+  # Chave de API das integrações (SIEG, Acessórias) em firm_integrations.api_key (spec NSU fase 2, N2-RN-13 a 16a).
+  integration-key:
+    # true = grava a chave cifrada (enc:v1:, AES-GCM com a CERT_ENCRYPTION_KEY) e o backfill cifra as antigas. Ligar só
+    # depois de conferir que a CERT_ENCRYPTION_KEY existe na EC2 e tem cópia segura. Ligada sem a chave: a aplicação sobe,
+    # registra integration.key.encryption.unavailable e continua em texto puro (o comportamento de hoje).
+    encryption-enabled: ${TAXIFY_INTEGRATION_KEY_ENCRYPTION_ENABLED:false}
+    # true = salvar a chave do SIEG chama o consultar-nsu com ela (timeout 10 s): recusada = 422; SIEG fora = UNVERIFIED.
+    validation-enabled: ${TAXIFY_INTEGRATION_KEY_VALIDATION_ENABLED:false}
+    validation-timeout-seconds: ${TAXIFY_INTEGRATION_KEY_VALIDATION_TIMEOUT_SECONDS:10}
+    # Backfill diário (cifra e impressão digital das chaves antigas), uma instância por dia (routine_runs); roda também na subida.
+    backfill-cron: ${TAXIFY_INTEGRATION_KEY_BACKFILL_CRON:0 20 4 * * *}
+    backfill-on-startup: ${TAXIFY_INTEGRATION_KEY_BACKFILL_ON_STARTUP:true}
+    # Caminho de volta da cifra: true (com a CERT_ENCRYPTION_KEY) decifra na subida todas as chaves enc:v1: para texto e
+    # não cifra nada enquanto ligada. Usar antes de voltar a uma imagem sem a cifra (procedimento na spec NSU fase 2).
+    decrypt-on-startup: ${TAXIFY_INTEGRATION_KEY_DECRYPT_ON_STARTUP:false}
   platform:
     # Logins (vírgula) da CS Hub que alteram as regras gerais (tabela de ICMS do Fronteira, regras da auditoria),
     # que valem para todos os escritórios, e usam o console da plataforma (/platform). Precisa ter o perfil ADMIN e
@@ -314,6 +329,26 @@ taxify:
     exit-required-days: ${TAXIFY_SIEG_NSU_EXIT_REQUIRED_DAYS:30}
     # Ciclos seguidos com lote esperando lock de linha, sem o cursor andar, até virar falha (STORE_FAILED).
     lock-wait-cycles-to-fail: ${TAXIFY_SIEG_NSU_LOCK_WAIT_CYCLES_TO_FAIL:3}
+    # Ordem do tick (N2-RN-25, 26): os em dia primeiro; no máximo N primeiras cargas (ou atrasados) por instância e
+    # tick, os outros esperam a vez (FIRST_LOAD_WAITING); nenhum ciclo passa de N s desde o início do tick (cron 300 s).
+    first-loads-per-instance: ${TAXIFY_SIEG_NSU_FIRST_LOADS_PER_INSTANCE:1}
+    tick-hard-deadline-seconds: ${TAXIFY_SIEG_NSU_TICK_HARD_DEADLINE_SECONDS:270}
+    # Sentinela de contagem (N2-RN-11): no escritório em NSU, o modo período só conta (contar-xmls, faixa de 5/min por
+    # chave) os dois lados do mês corrente e, até o dia 10, do anterior; uma vez a cada 24 h por empresa, lado e mês.
+    sentinel-count-enabled: ${TAXIFY_SIEG_NSU_SENTINEL_COUNT_ENABLED:false}
+    # Erros de leitura (N2-RN-32, 34): o ciclo tenta de novo as falhas pedidas pela plataforma ou de leitor mais antigo, até N lotes por tick.
+    # Saúde do fluxo (N2-RN-37): limites em minutos sem ficar em dia e falhas seguidas até CRITICAL.
+    health-attention-stale-minutes: ${TAXIFY_SIEG_NSU_HEALTH_ATTENTION_STALE_MINUTES:30}
+    health-critical-stale-minutes: ${TAXIFY_SIEG_NSU_HEALTH_CRITICAL_STALE_MINUTES:120}
+    health-critical-failures: ${TAXIFY_SIEG_NSU_HEALTH_CRITICAL_FAILURES:6}
+    # Alertas por e-mail da saúde (N2-RN-41): ligado, mas só envia com TAXIFY_PLATFORM_ALERT_EMAILS preenchido (vazio = ninguém).
+    alerts-email-enabled: ${TAXIFY_SIEG_NSU_ALERTS_EMAIL_ENABLED:true}
+    alerts-platform-emails: ${TAXIFY_PLATFORM_ALERT_EMAILS:}
+    alerts-digest-cron: ${TAXIFY_SIEG_NSU_ALERTS_DIGEST_CRON:0 30 7 * * *}
+    read-failure-auto-reprocess: ${TAXIFY_SIEG_NSU_READ_FAILURE_AUTO_REPROCESS:true}
+    read-failure-reprocess-per-tick: ${TAXIFY_SIEG_NSU_READ_FAILURE_REPROCESS_PER_TICK:5}
+    # Raízes de XML (separadas por vírgula) contadas como unsupported_other em vez de erro de leitura, além das do código.
+    unsupported-roots: ${TAXIFY_SIEG_NSU_UNSUPPORTED_ROOTS:}
     # Critério de saída do paralelo (uma rodada por dia, reservada entre instâncias; só lê o Taxify, não chama o SIEG).
     parallel-check:
       enabled: ${TAXIFY_SIEG_NSU_PARALLEL_CHECK_ENABLED:true}

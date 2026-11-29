@@ -1,6 +1,8 @@
 package br.com.cshub.taxify.service.capture.nsu;
 
 import br.com.cshub.taxify.domain.capture.nsu.NsuReach;
+import br.com.cshub.taxify.domain.capture.nsu.ReadFailure;
+import br.com.cshub.taxify.enumerated.ReadFailureReason;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlEnvelope;
 
 import java.util.Collection;
@@ -24,15 +26,24 @@ import java.util.UUID;
  */
 public final class NsuRouting {
 
-    public enum Outcome { STORE, EVENT, OLD_EVENT, UNMATCHED, TOO_OLD, CFE, UNSUPPORTED, UNREADABLE }
+    public enum Outcome { STORE, EVENT, OLD_EVENT, UNMATCHED, TOO_OLD, CFE, UNSUPPORTED, UNSUPPORTED_CTE_OS, UNREADABLE }
 
-    public record Decision(Outcome outcome, Set<UUID> companies) {
+    /** {@code failure}: only on {@code UNREADABLE} (N2-RN-29, 30) - the reason and root element of the file. */
+    public record Decision(Outcome outcome, Set<UUID> companies, ReadFailure failure) {
         public Decision {
             companies = Set.copyOf(companies);
         }
 
+        public Decision(Outcome outcome, Set<UUID> companies) {
+            this(outcome, companies, null);
+        }
+
         static Decision of(Outcome outcome) {
-            return new Decision(outcome, Set.of());
+            return new Decision(outcome, Set.of(), null);
+        }
+
+        static Decision unreadable(ReadFailureReason reason, String rootElement) {
+            return new Decision(Outcome.UNREADABLE, Set.of(), ReadFailure.of(reason, rootElement));
         }
     }
 
@@ -77,16 +88,17 @@ public final class NsuRouting {
             case CFE:
                 return Decision.of(Outcome.CFE);
             case UNSUPPORTED:
-                return Decision.of(Outcome.UNSUPPORTED);
+                return Decision.of(envelope.cteOs() ? Outcome.UNSUPPORTED_CTE_OS : Outcome.UNSUPPORTED);
             case UNREADABLE:
-                return Decision.of(Outcome.UNREADABLE);
+                return Decision.unreadable(envelope.failure() == null ? ReadFailureReason.NOT_XML : envelope.failure(),
+                        envelope.rootElement());
             case EVENT:
                 return event(envelope, reach, companies, holdersOfKey);
             default:
                 break;
         }
         if (envelope.reference() == null) {
-            return Decision.of(Outcome.UNREADABLE);
+            return Decision.unreadable(ReadFailureReason.DOCUMENT_WITHOUT_DATE, envelope.rootElement());
         }
         if (reach.isTooOld(envelope.reference())) {
             return Decision.of(Outcome.TOO_OLD);
@@ -96,8 +108,11 @@ public final class NsuRouting {
     }
 
     private static Decision event(FiscalXmlEnvelope envelope, NsuReach reach, FirmCompanies companies, Set<UUID> holders) {
-        if (envelope.accessKey() == null || envelope.reference() == null) {
-            return Decision.of(Outcome.UNREADABLE);
+        if (envelope.accessKey() == null) {
+            return Decision.unreadable(ReadFailureReason.EVENT_WITHOUT_KEY, envelope.rootElement());
+        }
+        if (envelope.reference() == null) {
+            return Decision.unreadable(ReadFailureReason.EVENT_WITHOUT_DATE, envelope.rootElement());
         }
         if (reach.isTooOld(envelope.reference())) {
             return holders.isEmpty() ? Decision.of(Outcome.TOO_OLD) : new Decision(Outcome.OLD_EVENT, holders);
