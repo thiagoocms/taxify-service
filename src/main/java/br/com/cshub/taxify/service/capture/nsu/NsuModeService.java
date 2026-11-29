@@ -141,6 +141,23 @@ public class NsuModeService {
     }
 
     /**
+     * N2-RN-17: the firm's key changed with the NSU out of the parallel - back to {@code PARALLEL} (the approval cleared,
+     * the target date today + {@code TAXIFY_SIEG_NSU_PARALLEL_DAYS}, the streak from today), so the period mode captures
+     * again while the new account proves itself. A firm already in the parallel (or off) is left as it is.
+     *
+     * @return whether the firm went back to the parallel
+     */
+    @Transactional
+    public boolean backToParallel(UUID firmId, String actor) {
+        Optional<Row> current = row(firmId);
+        if (current.isEmpty() || modeOf(current.get()) != Mode.NSU) {
+            return false;
+        }
+        configure(firmId, RetrievalMode.NSU, LocalDate.now(clock).plusDays(properties.getParallelDays()), actor);
+        return true;
+    }
+
+    /**
      * NSU direct: the row on (from today, or since when it was already on) with no parallel ({@code parallel_until}
      * null), so the mode is {@code NSU} at once: counts as the exit approval, kind {@code DIRECT} (N2-RN-02). An approval
      * already recorded is kept.

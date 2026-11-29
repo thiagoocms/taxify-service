@@ -3721,6 +3721,13 @@
       }
     },
     "response" : {
+      "credential" : {
+        "configured" : "boolean",
+        "providerDocuments" : "Long",
+        "validatedAt" : "LocalDateTime",
+        "validation" : "String"
+      },
+      "credentialWarning" : "String",
       "effectiveMode" : "String",
       "enabled" : "boolean",
       "firmId" : "java.util.UUID",
@@ -3735,6 +3742,12 @@
         "reason" : "String"
       },
       "parallelUntil" : "LocalDate",
+      "preconditions" : {
+        "array" : {
+          "code" : "String",
+          "ok" : "boolean"
+        }
+      },
       "providerKey" : "String",
       "ready" : "boolean",
       "requiredDays" : "int",
@@ -7937,6 +7950,13 @@
       }
     },
     "response" : {
+      "credential" : {
+        "configured" : "boolean",
+        "providerDocuments" : "Long",
+        "validatedAt" : "LocalDateTime",
+        "validation" : "String"
+      },
+      "credentialWarning" : "String",
       "effectiveMode" : "String",
       "enabled" : "boolean",
       "firmId" : "java.util.UUID",
@@ -7951,6 +7971,12 @@
         "reason" : "String"
       },
       "parallelUntil" : "LocalDate",
+      "preconditions" : {
+        "array" : {
+          "code" : "String",
+          "ok" : "boolean"
+        }
+      },
       "providerKey" : "String",
       "ready" : "boolean",
       "requiredDays" : "int",
@@ -9028,6 +9054,13 @@
       }
     },
     "response" : {
+      "credential" : {
+        "configured" : "boolean",
+        "providerDocuments" : "Long",
+        "validatedAt" : "LocalDateTime",
+        "validation" : "String"
+      },
+      "credentialWarning" : "String",
       "effectiveMode" : "String",
       "enabled" : "boolean",
       "firmId" : "java.util.UUID",
@@ -9042,6 +9075,12 @@
         "reason" : "String"
       },
       "parallelUntil" : "LocalDate",
+      "preconditions" : {
+        "array" : {
+          "code" : "String",
+          "ok" : "boolean"
+        }
+      },
       "providerKey" : "String",
       "ready" : "boolean",
       "requiredDays" : "int",

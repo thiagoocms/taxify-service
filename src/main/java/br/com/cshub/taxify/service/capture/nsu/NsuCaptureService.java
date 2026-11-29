@@ -69,6 +69,9 @@ public class NsuCaptureService {
 
     private static final Logger log = LoggerFactory.getLogger(NsuCaptureService.class);
 
+    /** Who takes the firm back to the parallel when its key changed (N2-RN-17). */
+    static final String CREDENTIAL_CHANGED_ACTOR = "system:credential-changed";
+
     /** Why a cycle ran or not - the {@code nsu.status} of "Sincronizar agora" (NSU-RN-27). */
     public enum Status { DONE, BUSY, FAILED }
 
@@ -216,13 +219,33 @@ public class NsuCaptureService {
         if (streamRepository.reserve(stream.id(), owner, now, now.plusSeconds(properties.getLeaseSeconds())) != 1) {
             return null;
         }
-        Cycle cycle = new Cycle(firmId, stream, credential, deadline, trigger, owner);
+        Stream held;
+        try {
+            held = checkCredential(firmId, stream, owner, credential);
+        } catch (RuntimeException e) {
+            // never a batch with a key the stream may not belong to: the cycle stops and the next one checks again
+            streamRepository.release(stream.id(), owner);
+            streamRepository.recordFailure(stream.id(), CaptureStreamCode.STORE_FAILED, clock.instant());
+            log.warn("capture.nsu.credential.check.failed streamId={} error={}", stream.id(), SqlErrors.describe(e));
+            return new Ran(new CycleResult(Status.FAILED, 0, 0, 0, stream.cursor(), stream.cursor(), false, elapsed(started),
+                    CaptureStreamCode.STORE_FAILED), stream, 0, 0);
+        }
+        if (held == null) {
+            streamRepository.release(stream.id(), owner);
+            return null; // the lease was lost while resetting: another cycle has the stream
+        }
+        boolean credentialChanged = held != stream;
+        stream = held;
+        Cycle cycle = new Cycle(firmId, stream, credential, deadline, trigger, owner, credentialChanged);
         try {
             return cycle.ran(stream, cycle.run(started));
         } catch (CursorProviderException e) {
             cycle.flushPending();
             streamRepository.recordFailure(stream.id(), e.code(), clock.instant());
             log.info("capture.nsu.failed streamId={} code={}", stream.id(), e.code());
+            if (e.code() == CaptureStreamCode.PROVIDER_AUTH_FAILED) {
+                firmIntegrationService.markRefused(firmId, IntegrationType.SIEG, credential); // N2-RN-18 (c)
+            }
             return cycle.ran(stream, cycle.result(Status.FAILED, started, e.code()));
         } catch (NsuStartSearch.SearchFailed e) {
             cycle.pending.searchRequests += e.probes();
@@ -238,6 +261,43 @@ public class NsuCaptureService {
         } finally {
             streamRepository.release(stream.id(), owner);
         }
+    }
+
+    /**
+     * N2-RN-17, with the stream held: the fingerprint of the key read now against the one the stream walks with. An old
+     * stream without one only records it (CT-N2-19); another one resets the stream before any batch, expires the read
+     * failures of the old account and takes a firm out of the parallel back to {@code PARALLEL}. Without
+     * CERT_ENCRYPTION_KEY there is no fingerprint and nothing is checked (today's behaviour).
+     *
+     * @return the stream to run (a new read after a reset; the same object when nothing changed), or null when the lease
+     *         was lost meanwhile
+     */
+    private Stream checkCredential(UUID firmId, Stream stream, String owner, String credential) {
+        String fingerprint = firmIntegrationService.fingerprint(credential);
+        if (fingerprint == null || fingerprint.equals(stream.credentialFingerprint())) {
+            return stream;
+        }
+        if (stream.credentialFingerprint() == null) {
+            streamRepository.recordCredential(stream.id(), owner, fingerprint);
+            return stream;
+        }
+        Instant now = clock.instant();
+        if (streamRepository.resetForCredential(stream.id(), owner, stream.credentialFingerprint(), fingerprint, now) != 1) {
+            return null;
+        }
+        log.info("capture.nsu.credential.changed streamId={}", stream.id());
+        try {
+            int expired = failureRepository.expireAll(stream.id(), now);
+            if (expired > 0) {
+                log.info("capture.nsu.credential.changed.read.failures streamId={} expired={}", stream.id(), expired);
+            }
+            if (modeService.backToParallel(firmId, CREDENTIAL_CHANGED_ACTOR)) {
+                log.info("capture.nsu.credential.changed.parallel streamId={} firmId={}", stream.id(), firmId);
+            }
+        } catch (RuntimeException e) {
+            log.warn("capture.nsu.credential.changed.followup.failed streamId={} error={}", stream.id(), SqlErrors.describe(e));
+        }
+        return streamRepository.findById(stream.id()).orElseThrow();
     }
 
     private long elapsed(long started) {
@@ -283,8 +343,10 @@ public class NsuCaptureService {
         private int lots;
         private int lockWaits;
 
-        Cycle(UUID firmId, Stream stream, String credential, Instant deadline, Trigger trigger, String owner) {
+        Cycle(UUID firmId, Stream stream, String credential, Instant deadline, Trigger trigger, String owner,
+              boolean credentialChanged) {
             this.owner = owner;
+            this.warned = credentialChanged; // N2-RN-17: the warning stays after this cycle
             this.hadWarning = stream.warningCode() != null;
             this.firmId = firmId;
             this.streamId = stream.id();

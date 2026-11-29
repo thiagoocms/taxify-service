@@ -108,7 +108,8 @@ public class NsuHealthService {
             NsuHealth.Facts facts = new NsuHealth.Facts(stream == null ? null : stream.failureCode(),
                     stream == null ? null : stream.warningCode(), stream == null ? 0 : stream.consecutiveFailures(),
                     stream != null && stream.firstLoadDoneAt() != null, upToDate, gaps.contains(row.firmId()),
-                    open.pendingOverLimit(), open.stillFailing(), day.skippedNsu(), overdue, false);
+                    open.pendingOverLimit(), open.stillFailing(), day.skippedNsu(), overdue, false,
+                    stream == null ? null : stream.credentialChangedAt());
             result.put(row.firmId(), new FirmHealth(row.firmId(), row, modeService.modeOf(row), stream,
                     NsuHealth.evaluate(facts, limits, now), open, day, overdue, upToDate));
         }

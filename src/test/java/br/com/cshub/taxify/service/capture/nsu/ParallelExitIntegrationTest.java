@@ -62,12 +62,16 @@ class ParallelExitIntegrationTest {
         firm = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO accounting_firms (id, deleted, created_date, created_by, name) VALUES (?, 0, ?, 'it', ?)", firm,
                 Timestamp.valueOf(LocalDateTime.now(clock)), "Escritorio Paralelo " + firm.substring(0, 8));
+        // N2-RN-18: the NSU only goes on with a SIEG key (fictitious, one per firm)
+        jdbc.update("INSERT INTO firm_integrations (id, accounting_firm_id, type, api_key, deleted, created_date, created_by)"
+                + " VALUES (?, ?, 'SIEG', ?, 0, NOW(), 'it')", UUID.randomUUID().toString(), firm, "chave-ficticia-" + firm);
     }
 
     @AfterEach
     void tearDown() {
         if (firm != null) {
             jdbc.update("DELETE FROM firm_capture_providers WHERE accounting_firm_id = ?", firm);
+            jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firm);
             jdbc.update("DELETE FROM accounting_firms WHERE id = ?", firm);
         }
     }

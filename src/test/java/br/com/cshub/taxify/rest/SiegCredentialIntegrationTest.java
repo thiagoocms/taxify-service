@@ -4,7 +4,15 @@ import br.com.cshub.taxify.service.integration.FirmIntegrationKeyBackfill;
 import br.com.cshub.taxify.service.integration.IntegrationKeyVault;
 import br.com.cshub.taxify.service.FirmIntegrationService;
 import br.com.cshub.taxify.enumerated.IntegrationType;
+import br.com.cshub.taxify.dto.capture.NsuDTOs;
+import br.com.cshub.taxify.exception.ConflictException;
+import br.com.cshub.taxify.enumerated.CaptureStreamCode;
+import br.com.cshub.taxify.service.capture.nsu.FakeCursorProvider;
+import br.com.cshub.taxify.service.capture.nsu.NsuPanelService;
 import br.com.cshub.taxify.support.TaxifySpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +42,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -47,9 +56,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @TestPropertySource(properties = {
         "taxify.secrets.key=" + SiegCredentialIntegrationTest.SECRET,
         "taxify.integration-key.encryption-enabled=true",
-        "taxify.integration-key.backfill-on-startup=false"
+        "taxify.integration-key.backfill-on-startup=false",
+        "taxify.integration-key.validation-enabled=true"
 })
 class SiegCredentialIntegrationTest {
+
+    /** The SIEG of the tests (never the real one): the validation asks it for the range. */
+    @TestConfiguration
+    static class FakeSieg {
+        @Bean
+        @Primary
+        FakeCursorProvider credentialTestSieg() {
+            return new FakeCursorProvider();
+        }
+    }
 
     /** 32 fictitious bytes in base64 - a test key, never a real one. */
     static final String SECRET = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
@@ -72,6 +92,10 @@ class SiegCredentialIntegrationTest {
     FirmIntegrationKeyBackfill backfill;
     @Autowired
     IntegrationKeyVault vault;
+    @Autowired
+    FakeCursorProvider sieg;
+    @Autowired
+    NsuPanelService panel;
 
     final String prefix = "itkey" + Integer.toHexString((int) (Math.random() * 0xfffff)) + ".";
     final List<String> firms = new ArrayList<>();
@@ -83,6 +107,9 @@ class SiegCredentialIntegrationTest {
         String url = jdbc.execute((Connection c) -> c.getMetaData().getURL());
         Assumptions.assumeTrue(url != null && (url.startsWith("jdbc:mysql://localhost:") || url.startsWith("jdbc:mysql://127.0.0.1:")),
                 "only against a local MySQL - connected to " + url);
+        sieg.reset();
+        sieg.first = 1;
+        sieg.last = 10;
         firm1 = firm("Escritorio Chave Um");
         firm2 = firm("Escritorio Chave Dois");
         user(firm1, "admin1", "ADMIN");
@@ -93,6 +120,8 @@ class SiegCredentialIntegrationTest {
     void tearDown() {
         for (String firm : firms) {
             jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firm);
+            jdbc.update("DELETE FROM provider_rate_slots WHERE scope_key = ?", firm);
+            jdbc.update("DELETE FROM firm_capture_providers WHERE accounting_firm_id = ?", firm);
             jdbc.update("DELETE uap FROM user_access_profiles uap JOIN users u ON u.id = uap.user_id WHERE u.accounting_firm_id = ?", firm);
             jdbc.update("DELETE FROM users WHERE accounting_firm_id = ?", firm);
             jdbc.update("DELETE FROM firm_subscriptions WHERE accounting_firm_id = ?", firm);
@@ -256,5 +285,132 @@ class SiegCredentialIntegrationTest {
         jdbc.update("INSERT INTO firm_integrations (id, accounting_firm_id, type, api_key, deleted, created_date, created_by)"
                 + " VALUES (?, ?, 'SIEG', ?, 0, ?, 'it')", id, firm, key, Timestamp.valueOf(LocalDateTime.now()));
         return id;
+    }
+
+    // ------------------------------------------------------------------ B-N2-07: validation and the NSU switch
+
+    Map<String, Object> validation(String firm) {
+        return jdbc.queryForMap("SELECT api_key_validation AS v, api_key_validated_at AS at, provider_documents AS docs"
+                + " FROM firm_integrations WHERE accounting_firm_id = ? AND type = 'SIEG'", firm);
+    }
+
+    @Test
+    void aKeyTheSiegAcceptsIsValidWithTheSizeOfTheAccount() throws Exception {
+        sieg.first = 563_888;
+        sieg.last = 1_214_885;
+
+        MvcResult saved = saveKey(token("admin1"), KEY_1);
+
+        assertThat(saved.getResponse().getStatus()).isEqualTo(200);
+        JsonNode body = body(saved);
+        assertThat(body.get("validation").asText()).isEqualTo("VALID");
+        assertThat(body.get("providerDocuments").asLong()).isEqualTo(650_998L);
+        assertThat(body.get("validatedAt").isNull()).isFalse();
+        assertThat(validation(firm1).get("v")).isEqualTo("VALID");
+        assertThat(sieg.rangeCalls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void aKeyTheSiegRefusesIs422AndTheOldKeyAndItsValidationStay() throws Exception {
+        String token = token("admin1");
+        assertThat(saveKey(token, KEY_1).getResponse().getStatus()).isEqualTo(200);
+        Map<String, Object> before = stored(firm1);
+        Map<String, Object> validated = validation(firm1);
+        sieg.failing = CaptureStreamCode.PROVIDER_AUTH_FAILED;
+
+        MvcResult refused = saveKey(token, KEY_2);
+
+        assertThat(refused.getResponse().getStatus()).isEqualTo(422);
+        assertThat(body(refused).get("code").asText()).isEqualTo("error.integration.sieg.key.invalid");
+        assertThat(refused.getResponse().getContentAsString()).doesNotContain(KEY_2);
+        assertThat(stored(firm1)).isEqualTo(before);
+        assertThat(validation(firm1)).isEqualTo(validated);
+        assertThat(integrations.getApiKey(UUID.fromString(firm1), IntegrationType.SIEG)).isEqualTo(KEY_1);
+    }
+
+    @Test
+    void theSiegOutOfReachStoresTheKeyAsUnverified() throws Exception {
+        sieg.failing = CaptureStreamCode.PROVIDER_UNAVAILABLE; // 5xx or the 10 s timeout
+
+        MvcResult saved = saveKey(token("admin1"), KEY_1);
+
+        assertThat(saved.getResponse().getStatus()).isEqualTo(200);
+        assertThat(body(saved).get("validation").asText()).isEqualTo("UNVERIFIED");
+        assertThat(integrations.getApiKey(UUID.fromString(firm1), IntegrationType.SIEG)).isEqualTo(KEY_1);
+        assertThat(validation(firm1).get("docs")).isNull();
+    }
+
+    @Test
+    void aRepeatedKeyNeverReachesTheSieg() throws Exception {
+        assertThat(saveKey(token("admin1"), KEY_1).getResponse().getStatus()).isEqualTo(200);
+        int calls = sieg.rangeCalls.get();
+
+        assertThat(saveKey(token("admin2"), KEY_1).getResponse().getStatus()).isEqualTo(409);
+        assertThat(sieg.rangeCalls.get()).isEqualTo(calls);
+    }
+
+    @Test
+    void removingTheKeyClearsItWithoutAskingTheSieg() throws Exception {
+        String token = token("admin1");
+        assertThat(saveKey(token, KEY_1).getResponse().getStatus()).isEqualTo(200);
+        int calls = sieg.rangeCalls.get();
+
+        MvcResult removed = saveKey(token, "");
+
+        assertThat(removed.getResponse().getStatus()).isEqualTo(200);
+        assertThat(body(removed).get("configured").asBoolean()).isFalse();
+        assertThat(validation(firm1).get("v")).isNull();
+        assertThat(sieg.rangeCalls.get()).isEqualTo(calls);
+    }
+
+    @Test
+    void theNsuGoesOnOnlyWithAUsableKey() throws Exception {
+        UUID f3 = UUID.fromString(firm1);
+        assertThatThrownBy(() -> panel.configure(f3, new NsuDTOs.CaptureProviderRequest(null, "NSU", null, null), "it"))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        error -> assertThat(error.getCode()).isEqualTo("error.capture.nsu.credential.missing"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM firm_capture_providers WHERE accounting_firm_id = ?", Integer.class,
+                firm1)).isZero();
+
+        assertThat(saveKey(token("admin1"), KEY_1).getResponse().getStatus()).isEqualTo(200);
+        jdbc.update("UPDATE firm_integrations SET api_key_validation = 'INVALID' WHERE accounting_firm_id = ?", firm1);
+        assertThatThrownBy(() -> panel.configure(f3, new NsuDTOs.CaptureProviderRequest(null, "NSU", null, null), "it"))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        error -> assertThat(error.getCode()).isEqualTo("error.capture.nsu.credential.invalid"));
+
+        jdbc.update("UPDATE firm_integrations SET api_key_validation = 'UNVERIFIED' WHERE accounting_firm_id = ?", firm1);
+        NsuDTOs.CaptureProvider on = panel.configure(f3, new NsuDTOs.CaptureProviderRequest(null, "NSU", null, null), "it");
+        assertThat(on.enabled()).isTrue();
+        assertThat(on.credentialWarning()).isEqualTo("UNVERIFIED");
+        assertThat(on.credential().validation()).isEqualTo("UNVERIFIED");
+        assertThat(json.writeValueAsString(on)).doesNotContain(KEY_1).doesNotContain("cdef");
+
+        jdbc.update("UPDATE firm_integrations SET api_key_validation = 'VALID' WHERE accounting_firm_id = ?", firm1);
+        assertThat(panel.configure(f3, new NsuDTOs.CaptureProviderRequest(null, "NSU", null, null), "it").credentialWarning()).isNull();
+        // turning it off never asks for a key
+        jdbc.update("UPDATE firm_integrations SET api_key = NULL WHERE accounting_firm_id = ?", firm1);
+        assertThat(panel.configure(f3, new NsuDTOs.CaptureProviderRequest(null, "PERIOD", null, null), "it").enabled()).isFalse();
+    }
+
+    @Test
+    void theConsoleShowsTheCredentialAndThePreconditions() throws Exception {
+        NsuDTOs.CaptureProvider none = panel.providerOf(UUID.fromString(firm1));
+        assertThat(none.credential()).isNull();
+        assertThat(none.credentialWarning()).isNull();
+        assertThat(none.preconditions()).extracting(NsuDTOs.Precondition::code)
+                .containsExactly("CREDENTIAL_OK", "NOT_BLOCKED", "TERMS_ACCEPTED", "HAS_SIEG_COMPANIES");
+        assertThat(none.preconditions()).extracting(NsuDTOs.Precondition::ok).containsExactly(false, true, true, false);
+
+        sieg.first = 1;
+        sieg.last = 400;
+        assertThat(saveKey(token("admin1"), KEY_1).getResponse().getStatus()).isEqualTo(200);
+        NsuDTOs.CaptureProvider withKey = panel.providerOf(UUID.fromString(firm1));
+        assertThat(withKey.credential().configured()).isTrue();
+        assertThat(withKey.credential().validation()).isEqualTo("VALID");
+        assertThat(withKey.credential().providerDocuments()).isEqualTo(400L);
+        assertThat(withKey.preconditions().getFirst().ok()).isTrue();
+        JsonNode body = json.valueToTree(withKey);
+        assertThat(body.get("credential").has("apiKeyHint")).isFalse();
+        assertThat(body.toString()).doesNotContain(KEY_1).doesNotContain("cdef");
     }
 }

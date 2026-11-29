@@ -51,12 +51,37 @@ public final class NsuDTOs {
      * and {@code parallelDays} ({@code TAXIFY_SIEG_NSU_PARALLEL_DAYS}, the default length of the parallel).
      * Fase 2 (N2-RN-01, 02, 08): {@code parallelUntil} is the target date; {@code parallelExit} the approval (null =
      * not approved); {@code overdue} = in the parallel past the target date; {@code ready}, {@code streakDays} and
-     * {@code requiredDays} = the exit criterion.
+     * {@code requiredDays} = the exit criterion. N2-RN-18, 21: {@code credential} = the firm's SIEG key without the key
+     * or its mask (null = never configured); {@code preconditions} = the console's checklist to turn the NSU on;
+     * {@code credentialWarning} = {@code "UNVERIFIED"} on the PUT that turned the NSU on with a key not confirmed by the
+     * SIEG (null otherwise, and always null on the GET).
      */
     public record CaptureProvider(UUID firmId, String providerKey, String mode, boolean enabled, LocalDate validFrom,
                                   LocalDate parallelUntil, String effectiveMode, boolean nsuEnabledInEnvironment,
                                   int parallelDays, ParallelExit parallelExit, boolean overdue, boolean ready, int streakDays,
-                                  int requiredDays) {
+                                  int requiredDays, Credential credential, List<Precondition> preconditions,
+                                  String credentialWarning) {
+
+        public CaptureProvider withCredentialWarning(String warning) {
+            return new CaptureProvider(firmId, providerKey, mode, enabled, validFrom, parallelUntil, effectiveMode,
+                    nsuEnabledInEnvironment, parallelDays, parallelExit, overdue, ready, streakDays, requiredDays, credential,
+                    preconditions, warning);
+        }
+    }
+
+    /**
+     * The firm's SIEG key as the platform sees it (N2-RN-16a): {@code validation} {@code VALID}, {@code INVALID},
+     * {@code UNVERIFIED} or null (never validated); {@code validatedAt} in Recife; {@code providerDocuments} the size of
+     * the account at the validation. Never the key nor its mask.
+     */
+    public record Credential(boolean configured, String validation, LocalDateTime validatedAt, Long providerDocuments) {
+    }
+
+    /**
+     * One item of the checklist to turn the NSU on (N2-RN-21): {@code code} {@code CREDENTIAL_OK}, {@code NOT_BLOCKED},
+     * {@code TERMS_ACCEPTED} or {@code HAS_SIEG_COMPANIES}.
+     */
+    public record Precondition(String code, boolean ok) {
     }
 
     /**

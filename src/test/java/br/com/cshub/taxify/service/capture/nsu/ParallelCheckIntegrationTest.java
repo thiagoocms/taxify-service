@@ -117,6 +117,9 @@ class ParallelCheckIntegrationTest {
         jdbc.update("INSERT INTO subscriptions (id, deleted, created_date, created_by, start_date, end_date, company_id, plan_id)"
                 + " VALUES (?, 0, ?, 'it', '2026-01-01', '2027-12-31', ?, ?)", UUID.randomUUID().toString(), created,
                 company.toString(), plan);
+        // N2-RN-18: the NSU only goes on with a SIEG key (fictitious, one per firm)
+        jdbc.update("INSERT INTO firm_integrations (id, accounting_firm_id, type, api_key, deleted, created_date, created_by)"
+                + " VALUES (?, ?, 'SIEG', ?, 0, NOW(), 'it')", UUID.randomUUID().toString(), firmId.toString(), "chave-ficticia-" + firmId);
         modeService.configure(firmId, RetrievalMode.NSU, null, "it");
         jdbc.update("UPDATE firm_capture_providers SET valid_from = ? WHERE accounting_firm_id = ?",
                 LocalDate.now(clock).minusDays(60), firmId.toString());
@@ -135,6 +138,7 @@ class ParallelCheckIntegrationTest {
         }
         String firm = firmId.toString();
         jdbc.update("DELETE FROM nsu_parallel_checks WHERE firm_id = ?", firm);
+        jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firm);
         jdbc.update("DELETE FROM capture_stream_daily_stats WHERE stream_id = ?", streamId);
         jdbc.update("DELETE FROM capture_read_failures WHERE stream_id = ?", streamId);
         jdbc.update("DELETE FROM capture_stream_alerts WHERE stream_id = ?", streamId);

@@ -6,6 +6,7 @@ import br.com.cshub.taxify.dto.ErrorDetailsDTO;
 import br.com.cshub.taxify.exception.AcessoriasIntegrationException;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.exception.BusinessException;
+import br.com.cshub.taxify.exception.UnprocessableEntityException;
 import br.com.cshub.taxify.exception.ConflictException;
 import br.com.cshub.taxify.exception.ContaAzulIntegrationException;
 import br.com.cshub.taxify.exception.ForbiddenException;
@@ -68,6 +69,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<ErrorDetailsDTO> handleConflictException(ConflictException exception,
                                                                    WebRequest webRequest) {
         return error(HttpStatus.CONFLICT, exception, webRequest);
+    }
+
+    @ExceptionHandler(UnprocessableEntityException.class)
+    public ResponseEntity<ErrorDetailsDTO> handleUnprocessableEntityException(UnprocessableEntityException exception,
+                                                                              WebRequest webRequest) {
+        return error(HttpStatus.UNPROCESSABLE_CONTENT, exception, webRequest);
     }
 
     @ExceptionHandler(BadRequestException.class)

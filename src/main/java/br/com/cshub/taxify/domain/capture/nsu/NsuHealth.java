@@ -31,12 +31,23 @@ public final class NsuHealth {
      * @param stillFailing       read failures {@code STILL_FAILING}
      * @param skippedNsuToday    {@code skipped_nsu} of today
      * @param overdue            the parallel is past its target date without approval
-     * @param waitingTurn        the first load waits its turn on this instance (N2-RN-25)
+     * @param waitingTurn        the first load waits its turn (N2-RN-25)
+     * @param credentialChangedAt when the stream last started over for a changed key ({@code credential_changed_at})
      */
     public record Facts(String failureCode, String warningCode, int consecutiveFailures, boolean firstLoadDone,
                         Instant upToDateReference, boolean gapNotRecovered, int pendingOver48h, int stillFailing,
-                        int skippedNsuToday, boolean overdue, boolean waitingTurn) {
+                        int skippedNsuToday, boolean overdue, boolean waitingTurn, Instant credentialChangedAt) {
+
+        public Facts(String failureCode, String warningCode, int consecutiveFailures, boolean firstLoadDone,
+                     Instant upToDateReference, boolean gapNotRecovered, int pendingOver48h, int stillFailing,
+                     int skippedNsuToday, boolean overdue, boolean waitingTurn) {
+            this(failureCode, warningCode, consecutiveFailures, firstLoadDone, upToDateReference, gapNotRecovered,
+                    pendingOver48h, stillFailing, skippedNsuToday, overdue, waitingTurn, null);
+        }
     }
+
+    /** N2-RN-37: a changed key keeps the stream in ATTENTION this long after it was seen. */
+    static final Duration CREDENTIAL_CHANGED_WINDOW = Duration.ofHours(24);
 
     public record Result(NsuHealthLevel level, List<NsuHealthReason> reasons) {
         public Result {
@@ -83,7 +94,9 @@ public final class NsuHealth {
         if (facts.overdue()) {
             reasons.add(NsuHealthReason.PARALLEL_OVERDUE);
         }
-        if (CaptureStreamCode.CREDENTIAL_CHANGED.name().equals(facts.warningCode())) {
+        boolean changedRecently = facts.credentialChangedAt() != null
+                && Duration.between(facts.credentialChangedAt(), now).compareTo(CREDENTIAL_CHANGED_WINDOW) < 0;
+        if (changedRecently || CaptureStreamCode.CREDENTIAL_CHANGED.name().equals(facts.warningCode())) {
             reasons.add(NsuHealthReason.CREDENTIAL_CHANGED);
         }
         if (!facts.firstLoadDone()) {

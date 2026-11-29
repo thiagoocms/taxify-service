@@ -5,24 +5,31 @@ import br.com.cshub.taxify.common.DuplicateKeys;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.domain.billing.FirmIntegration;
 import br.com.cshub.taxify.dto.integration.FirmIntegrationStatusDTO;
+import br.com.cshub.taxify.enumerated.ApiKeyValidation;
 import br.com.cshub.taxify.enumerated.IntegrationType;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.exception.ConflictException;
+import br.com.cshub.taxify.exception.UnprocessableEntityException;
 import br.com.cshub.taxify.repository.FirmIntegrationRepository;
 import br.com.cshub.taxify.service.integration.IntegrationKeyVault;
+import br.com.cshub.taxify.service.integration.SiegKeyValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -47,14 +54,22 @@ public class FirmIntegrationService {
     private static final int MASK_MIN_LENGTH = 8;
     private static final int MASK_VISIBLE_CHARS = 4;
     static final String KEY_IN_USE = "error.integration.api.key.in.use";
+    static final String KEY_INVALID = "error.integration.sieg.key.invalid";
 
     private final FirmIntegrationRepository repository;
     private final CurrentFirmService currentFirmService;
     private final MessageService messageService;
     private final IntegrationKeyVault vault;
+    private final SiegKeyValidator validator;
+    private final TransactionTemplate transactions;
+    private final Clock clock;
 
     public FirmIntegrationService(FirmIntegrationRepository repository, CurrentFirmService currentFirmService,
-                                  MessageService messageService, IntegrationKeyVault vault) {
+                                  MessageService messageService, IntegrationKeyVault vault, SiegKeyValidator validator,
+                                  PlatformTransactionManager transactionManager, Clock clock) {
+        this.validator = validator;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.clock = clock;
         this.repository = repository;
         this.currentFirmService = currentFirmService;
         this.messageService = messageService;
@@ -143,16 +158,57 @@ public class FirmIntegrationService {
     /**
      * Sets (or, when blank, clears) the API key of a key-based integration of the current firm: stored through the
      * vault with its fingerprint; the same key in another firm is refused (409, N2-RN-16) - checked here and, in a
-     * race between two instances, by the unique key on the fingerprint.
+     * race between two instances, by the unique key on the fingerprint. With {@code TAXIFY_INTEGRATION_KEY_VALIDATION_ENABLED},
+     * a new SIEG key is first asked to the SIEG, outside any transaction (N2-RN-16a): refused = 422 and nothing changes;
+     * the SIEG unreachable = stored as {@code UNVERIFIED}. Not transactional itself: the call never holds a connection.
      */
-    @Transactional
     public FirmIntegrationStatusDTO saveApiKeyForCurrentFirm(IntegrationType type, String apiKey) {
         checkApiKeyType(type);
         UUID firmId = currentFirmService.requireId();
         String plain = StringUtils.hasText(apiKey) ? apiKey.strip() : null;
-        FirmIntegration integration = getOrCreate(firmId, type);
-        apply(integration, firmId, plain);
-        return status(type, store(integration));
+        SiegKeyValidator.Check check = null;
+        if (plain != null && type == IntegrationType.SIEG && validator.enabled()) {
+            if (repository.existsKeyInOtherFirm(type, firmId, vault.fingerprint(plain), plain)) {
+                throw keyInUse(); // before asking the SIEG: a repeated key never reaches it
+            }
+            check = validator.check(firmId, plain);
+            if (check.validation() == ApiKeyValidation.INVALID) {
+                throw new UnprocessableEntityException(KEY_INVALID, messageService.getMessage(KEY_INVALID));
+            }
+        }
+        SiegKeyValidator.Check result = check;
+        return transactions.execute(tx -> {
+            FirmIntegration integration = getOrCreate(firmId, type);
+            boolean changed = !Objects.equals(plain, plainKey(integration));
+            apply(integration, firmId, plain);
+            if (result != null) {
+                integration.setApiKeyValidation(result.validation());
+                integration.setApiKeyValidatedAt(LocalDateTime.now(clock));
+                integration.setProviderDocuments(result.providerDocuments());
+            } else if (changed) {
+                // another key, not validated now: the last validation was of the old one
+                integration.setApiKeyValidation(null);
+                integration.setApiKeyValidatedAt(null);
+                integration.setProviderDocuments(null);
+            }
+            return status(type, store(integration));
+        });
+    }
+
+    /**
+     * N2-RN-18 (c): the provider refused the firm's key in a cycle - {@code INVALID}, only if it is still that key.
+     * Its own transaction; never fails the caller (the cycle already recorded the failure).
+     */
+    public void markRefused(UUID firmId, IntegrationType type, String usedKey) {
+        try {
+            int marked = repository.markValidation(firmId, type, vault.fingerprint(usedKey), ApiKeyValidation.INVALID,
+                    LocalDateTime.now(clock));
+            if (marked > 0) {
+                log.info("integration.key.validation firmId={} result={} source=cycle", firmId, ApiKeyValidation.INVALID);
+            }
+        } catch (RuntimeException e) {
+            log.warn("integration.key.validation.mark.failed firmId={} error={}", firmId, e.getClass().getSimpleName());
+        }
     }
 
     void checkApiKeyType(IntegrationType type) {

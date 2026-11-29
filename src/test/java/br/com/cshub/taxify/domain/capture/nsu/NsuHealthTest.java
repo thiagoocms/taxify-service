@@ -88,4 +88,20 @@ class NsuHealthTest {
         assertThat(evaluate(gap).level()).isEqualTo(NsuHealthLevel.CRITICAL);
         assertThat(evaluate(gap).reasons()).containsExactly(NsuHealthReason.GAP_NOT_RECOVERED);
     }
+
+    @Test
+    void aChangedKeyKeepsTheStreamInAttentionFor24HoursAfterTheChangeEvenWithoutTheWarning() {
+        NsuHealth.Facts justChanged = new NsuHealth.Facts(null, null, 0, true, NOW, false, 0, 0, 0, false, false,
+                NOW.minus(23, ChronoUnit.HOURS));
+        assertThat(evaluate(justChanged).reasons()).containsExactly(NsuHealthReason.CREDENTIAL_CHANGED);
+        assertThat(evaluate(justChanged).level()).isEqualTo(NsuHealthLevel.ATTENTION);
+        NsuHealth.Facts dayAfter = new NsuHealth.Facts(null, null, 0, true, NOW, false, 0, 0, 0, false, false,
+                NOW.minus(24, ChronoUnit.HOURS));
+        assertThat(evaluate(dayAfter).level()).isEqualTo(NsuHealthLevel.OK);
+        // during the first load again, the change still shows next to it
+        NsuHealth.Facts reloading = new NsuHealth.Facts(null, null, 0, false, null, false, 0, 0, 0, false, false,
+                NOW.minus(1, ChronoUnit.HOURS));
+        assertThat(evaluate(reloading).reasons()).containsExactly(NsuHealthReason.CREDENTIAL_CHANGED, NsuHealthReason.FIRST_LOAD);
+        assertThat(evaluate(reloading).level()).isEqualTo(NsuHealthLevel.ATTENTION);
+    }
 }

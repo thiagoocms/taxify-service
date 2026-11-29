@@ -132,6 +132,14 @@ public class CaptureReadFailureRepository {
                         .addValue("now", CaptureStreamRepository.utc(now)));
     }
 
+    /** N2-RN-17: the stream started over with another account - its open failures (of the old one) expire. */
+    public int expireAll(String streamId, Instant now) {
+        return jdbc.update("UPDATE capture_read_failures SET status = 'EXPIRED', closed_at = :now,"
+                        + " reprocess_requested_at = NULL, last_modified_by = 'system', last_modified_date = :now"
+                        + " WHERE stream_id = :streamId AND status IN " + OPEN,
+                new MapSqlParameterSource().addValue("streamId", streamId).addValue("now", CaptureStreamRepository.utc(now)));
+    }
+
     /** The platform asks for a reprocess: {@code ids} null = every open failure of the firm's stream. Returns how many. */
     public int requestReprocess(String streamId, Collection<String> ids, Instant now) {
         MapSqlParameterSource params = new MapSqlParameterSource().addValue("streamId", streamId)
