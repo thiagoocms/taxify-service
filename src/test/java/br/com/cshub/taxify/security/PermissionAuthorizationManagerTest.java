@@ -64,6 +64,8 @@ class PermissionAuthorizationManagerTest {
             "MyAccountResource#updateNotificationSettings",
             // Reforma Tributária: the features on (CE-RN-15) and the IBS/CBS reference rates (AL-RN-06) - law text, any profile
             "ReformResource#features", "ReformResource#ibsCbsRates",
+            // the session's feature map (ROM-RN-12): every profile, a blocked firm included - only key → boolean
+            "FeatureResource#me",
             // the showcase of Taxify plans (CC-RN-03): every profile of the firm sees it, only the ADMIN contracts
             "TaxifyBillingResource#plans", "TaxifyBillingResource#status",
             // any profile reaches it; the service answers 403 error.billing.admin.only to all but the ADMIN (CA-05)
