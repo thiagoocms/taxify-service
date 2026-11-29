@@ -211,6 +211,14 @@ null` (sem a chave nem a máscara), `preconditions [{code, ok}]` com `code` ∈ 
 encerra). `kind = "DIRECT"` no `POST` = 400 (`invalidField = kind`). A sequência recomeça no dia em que a aprovação é
 limpa (coluna `parallel_streak_from`, V90_7).
 
+**Implementado na B-N2-02 (onda 1):** `parallel-report` (plataforma) e `/capture-panel/nsu-parallel` (`@AdminOnly`)
+como abaixo; `days` fora de 1..120 = 400 `error.capture.filter.invalid` (`invalidField = days`). `onlyPeriodByType` traz
+`NFE`, `NFCE`, `NFSE`; `countShortfallByType` só `NFE`, `NFCE`. Os dias pedidos e ainda não rodados (`parallel-check/run`)
+não aparecem em `days`. `ready`, `streakDays` e `requiredDays` do `CaptureProvider` vêm da mesma conta. Até a B-N2-03,
+`pendingReadFailures = 0`. `countsMissing` conta **empresas** sem contagem de NF-e recente em algum lado e mês. C4 usa o
+maior número de falhas seguidas do dia (`capture_stream_daily_stats.max_consecutive_failures`). Os contadores do dia
+(C3, C4, C5) são os do **dia anterior** à rodada; `checkDate` é o dia da rodada.
+
 **`ParallelReport`:** `{firmId, effectiveMode, parallelUntil, overdue, ready, streakDays, requiredDays,
 crossesMonthTurn, days: [{checkDate, result: "PASSED" | "FAILED" | "SKIPPED", checks: {onlyPeriod, onlyPeriodByType:
 {NFE, NFCE, NFSE}, countShortfall, countShortfallByType: {NFE, NFCE}, countsMissing, cteCountDiff, periodEventsFound,
@@ -260,7 +268,7 @@ Migrations em Java, `V90_7` em diante (ou o próximo número livre depois da V90
 | V90_10 | `capture_read_failures` (nova) | `id` varchar(36) PK, `stream_id` varchar(36) not null FK, `lot_from` bigint not null, `lot_to` bigint not null, `nsu` bigint null, `reason` varchar(30) not null, `root_element` varchar(40) null, `ingestion_reason` varchar(40) null, `status` varchar(15) not null, `attempts` int not null default 0, `reader_version` int not null, `detected_at`, `last_attempt_at`, `reprocess_requested_at`, `closed_at` datetime(6), auditoria. Índices `idx_crf_stream_status (stream_id, status)`, `idx_crf_status_detected (status, detected_at)`. Volume: dezenas por dia por escritório (25 em ~1,2 milhão no piloto) |
 | V90_10 | `capture_stream_alerts` (nova) | `id`, `stream_id`, `reason` varchar(40), `alert_date` date (Recife), `sent_at` datetime(6). Único `(stream_id, reason, alert_date)` |
 | V90_11 | `firm_integrations` | `api_key_fingerprint char(64) null`, `api_key_validation varchar(15) null`, `api_key_validated_at datetime(6) null`, `provider_documents bigint null`. Único `uk_firm_integration_fingerprint (type, api_key_fingerprint)` (nulos não conflitam no MySQL). **Antes de criar o índice**, a migration conta chaves repetidas entre escritórios (pela comparação do texto, sem logar a chave); se houver, não cria o índice, loga só a quantidade e o deploy para para decisão (CT-N2-11) |
-| *Implementado (onda 1)* | — | Numeração real, uma tabela por migration (`TableMigration`): **V90_7** `firm_capture_providers` (aprovação + `parallel_streak_from`); **V90_8** `capture_stream` só com `last_cycle_nsus`, `last_cycle_ms`, `first_load_done_at` (B-N2-09); as demais colunas e tabelas seguem nos números livres seguintes, na ordem das tarefas |
+| *Implementado (onda 1)* | — | Numeração real, uma tabela por migration (`TableMigration`): **V90_7** `firm_capture_providers` (aprovação + `parallel_streak_from`); **V90_8** `capture_stream` só com `last_cycle_nsus`, `last_cycle_ms`, `first_load_done_at` (B-N2-09); **V90_9** `nsu_parallel_checks`; **V90_10** `capture_stream_daily_stats` + `ticks`, `ticks_up_to_date`, `period_events_found`, `max_consecutive_failures`; **V90_11** `capture_stream` + `consecutive_failures` (B-N2-02). As demais (erros de leitura, alertas, `firm_integrations`, o resto da saúde) seguem do V90_12 em diante |
 | — | `capture_period_counts` | Sem coluna nova: linhas novas com `document_type` `NFCE` e `CTE` (N2-RN-06). Conferir se a chave única já inclui `document_type` (a spec da remodelagem diz que sim) |
 
 ## 8. Variáveis de ambiente

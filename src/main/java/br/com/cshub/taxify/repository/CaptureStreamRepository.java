@@ -37,14 +37,14 @@ public class CaptureStreamRepository {
                          Long missingCursor, int missingAttempts, Long gapFrom, Long gapTo, Long startSearchPoint,
                          Long startSearchCursor, LocalDate startSearchLimitDate, Instant startSearchAt, String failureCode,
                          String warningCode, Instant lastSuccessAt, Instant lastFailureAt, Instant lastAttemptAt,
-                         Integer lastCycleNsus, Integer lastCycleMs, Instant firstLoadDoneAt) {
+                         Integer lastCycleNsus, Integer lastCycleMs, Instant firstLoadDoneAt, int consecutiveFailures) {
     }
 
     private static final String COLUMNS = "id, scope_type, scope_id, provider_key, retrieval_mode, cursor_value,"
             + " provider_first_cursor, provider_last_cursor, provider_range_checked_at, lease_owner, lease_until, missing_cursor,"
             + " missing_attempts, gap_from, gap_to, start_search_point, start_search_cursor, start_search_limit_date,"
             + " start_search_at, failure_code, warning_code, last_success_at, last_failure_at, last_attempt_at,"
-            + " last_cycle_nsus, last_cycle_ms, first_load_done_at";
+            + " last_cycle_nsus, last_cycle_ms, first_load_done_at, consecutive_failures";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -196,6 +196,18 @@ public class CaptureStreamRepository {
                         .addValue("upToDate", upToDate).addValue("at", utc(at)));
     }
 
+    /**
+     * N2-RN-36: one more failure in a row ({@code failed}) or back to 0 (a cycle that ended well). Auto-commit, after the
+     * cycle. @return the consecutive failures now
+     */
+    public int recordOutcome(String id, boolean failed) {
+        jdbc.update("UPDATE capture_stream SET consecutive_failures = IF(:failed, consecutive_failures + 1, 0) WHERE id = :id",
+                params().addValue("id", id).addValue("failed", failed));
+        Integer value = jdbc.queryForObject("SELECT consecutive_failures FROM capture_stream WHERE id = :id",
+                params().addValue("id", id), Integer.class);
+        return value == null ? 0 : value;
+    }
+
     private static MapSqlParameterSource params() {
         return new MapSqlParameterSource();
     }
@@ -223,7 +235,8 @@ public class CaptureStreamRepository {
             rs.getDate("start_search_limit_date") == null ? null : rs.getDate("start_search_limit_date").toLocalDate(),
             instant(rs, "start_search_at"), rs.getString("failure_code"), rs.getString("warning_code"),
             instant(rs, "last_success_at"), instant(rs, "last_failure_at"), instant(rs, "last_attempt_at"),
-            intOrNull(rs, "last_cycle_nsus"), intOrNull(rs, "last_cycle_ms"), instant(rs, "first_load_done_at"));
+            intOrNull(rs, "last_cycle_nsus"), intOrNull(rs, "last_cycle_ms"), instant(rs, "first_load_done_at"),
+            rs.getInt("consecutive_failures"));
 
     private static Integer intOrNull(ResultSet rs, String column) throws SQLException {
         int value = rs.getInt(column);

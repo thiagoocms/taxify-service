@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -21,6 +22,20 @@ public interface CapturePeriodCountRepository extends AbstractJpaRepository<Capt
             + " and c.documentType = :documentType and c.deleted = false")
     List<CapturePeriodCount> findOfCompany(@Param("companyId") UUID companyId, @Param("channel") ProviderKey channel,
                                            @Param("documentType") FiscalDocumentType documentType);
+
+    /**
+     * N2-RN-06: only the provider's count of a type the capture does not page by period (NFC-e, CT-e), taken from the
+     * same {@code contar-xmls} answer. Atomic upsert on the unique key; the other columns stay as they are.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "INSERT INTO capture_period_counts (id, company_id, channel, document_type, side, period_month, provider_total,"
+            + " provider_counted_at, imported_total, created_by, created_date, deleted)"
+            + " VALUES (:id, :companyId, :channel, :documentType, :side, :month, :total, :at, 0, 'system', :at, 0)"
+            + " ON DUPLICATE KEY UPDATE provider_total = :total, provider_counted_at = :at, last_modified_by = 'system',"
+            + " last_modified_date = :at", nativeQuery = true)
+    int recordProviderCount(@Param("id") String id, @Param("companyId") String companyId, @Param("channel") String channel,
+                            @Param("documentType") String documentType, @Param("side") String side, @Param("month") String month,
+                            @Param("total") int total, @Param("at") LocalDateTime at);
 
     /** The same for several companies at once (the capture panel, one query per page). */
     @Query("select c from CapturePeriodCount c where c.company.id in :companyIds and c.channel = :channel"

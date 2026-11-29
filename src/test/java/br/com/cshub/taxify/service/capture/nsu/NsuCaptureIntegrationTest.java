@@ -600,6 +600,22 @@ class NsuCaptureIntegrationTest {
         captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
         assertThat(stream().lastCycleNsus()).isEqualTo(6);
         assertThat(stream().firstLoadDoneAt()).isEqualTo(after.firstLoadDoneAt());
+        // N2-RN-42 (C5): both scheduled ticks ended up to date; N2-RN-36: no failure in a row
+        assertThat(stats()).containsEntry("ticks", 2).containsEntry("ticks_up_to_date", 2);
+        assertThat(stream().consecutiveFailures()).isZero();
+    }
+
+    @Test
+    void failuresInARowAreCountedAndAGoodCycleZeroesThem() {
+        cursorAt(100);
+        sieg.first = 1;
+        sieg.last = 100;
+        jdbc.update("UPDATE firm_integrations SET api_key = NULL WHERE accounting_firm_id = ?", firmId.toString());
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(stream().consecutiveFailures()).isEqualTo(2);
+        assertThat(stats()).containsEntry("max_consecutive_failures", 2).containsEntry("ticks", 2)
+                .containsEntry("ticks_up_to_date", 0);
     }
 
     /**

@@ -7,7 +7,9 @@ import br.com.cshub.taxify.dto.capture.NsuDTOs;
 import br.com.cshub.taxify.security.AllowedWhenBlocked;
 import br.com.cshub.taxify.security.PlatformAdminOnly;
 import br.com.cshub.taxify.service.capture.nsu.NsuPanelService;
+import br.com.cshub.taxify.service.capture.nsu.NsuParallelReportService;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,10 +35,13 @@ public class PlatformNsuResource {
 
     private final NsuPanelService service;
     private final CurrentUserService currentUserService;
+    private final NsuParallelReportService reportService;
 
-    public PlatformNsuResource(NsuPanelService service, CurrentUserService currentUserService) {
+    public PlatformNsuResource(NsuPanelService service, CurrentUserService currentUserService,
+                               NsuParallelReportService reportService) {
         this.service = service;
         this.currentUserService = currentUserService;
+        this.reportService = reportService;
     }
 
     @GetMapping("/capture-panel/nsu")
@@ -66,6 +71,19 @@ public class PlatformNsuResource {
     public ResponseEntity<NsuDTOs.CaptureProvider> exitParallel(@PathVariable UUID firmId,
                                                                 @RequestBody(required = false) NsuDTOs.ParallelExitRequest request) {
         return ResponseEntity.ok(service.exitParallel(firmId, request, actor()));
+    }
+
+    /** N2-RN-04 to 08: the exit criterion of the firm and its days ({@code days}: 60, at most 120). Counts only. */
+    @GetMapping("/firms/{firmId}/capture-providers/parallel-report")
+    public ResponseEntity<NsuDTOs.ParallelReport> parallelReport(@PathVariable UUID firmId,
+                                                                 @RequestParam(required = false) Integer days) {
+        return ResponseEntity.ok(reportService.platformReport(firmId, days));
+    }
+
+    /** N2-RN-09: the firm's run of today goes to the queue; the minute routine does it. 202 {@code {queued: true}}. */
+    @PostMapping("/firms/{firmId}/capture-providers/parallel-check/run")
+    public ResponseEntity<NsuDTOs.ParallelCheckQueued> runParallelCheck(@PathVariable UUID firmId) {
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(reportService.queueRun(firmId, actor()));
     }
 
     private String actor() {

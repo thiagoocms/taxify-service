@@ -1,8 +1,13 @@
 package br.com.cshub.taxify.dto.capture;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /** The NSU screens of the capture panel and of the platform (spec captura SIEG por NSU, section 6). */
@@ -51,6 +56,33 @@ public final class NsuDTOs {
                                   LocalDate parallelUntil, String effectiveMode, boolean nsuEnabledInEnvironment,
                                   int parallelDays, ParallelExit parallelExit, boolean overdue, boolean ready, int streakDays,
                                   int requiredDays) {
+    }
+
+    /**
+     * The exit criterion of a firm's parallel (N2-RN-04 to 08, spec section 6.1): the state today and the days, newest
+     * first. Counts only.
+     */
+    public record ParallelReport(UUID firmId, String effectiveMode, LocalDate parallelUntil, boolean overdue, boolean ready,
+                                 int streakDays, int requiredDays, boolean crossesMonthTurn, List<ParallelDay> days) {
+    }
+
+    /** One day of the criterion: {@code result} PASSED, FAILED or SKIPPED; {@code failingChecks} C1..C5. */
+    public record ParallelDay(LocalDate checkDate, String result, ParallelChecks checks, List<String> failingChecks) {
+    }
+
+    /** The numbers of a day. {@code upToDateRatio}: 4 places, HALF_UP (null = no tick that day). */
+    public record ParallelChecks(int onlyPeriod, ByType onlyPeriodByType, int countShortfall, ByType countShortfallByType,
+                                 int countsMissing, int cteCountDiff, int periodEventsFound, boolean streamHealthy,
+                                 BigDecimal upToDateRatio, int pendingReadFailures) {
+    }
+
+    /** A count by document type ({@code NFSE} null where it does not apply). */
+    public record ByType(@JsonProperty("NFE") int nfe, @JsonProperty("NFCE") int nfce,
+                         @JsonProperty("NFSE") @JsonInclude(JsonInclude.Include.NON_NULL) Integer nfse) {
+    }
+
+    /** {@code POST .../parallel-check/run}: the run is in the queue (the minute routine does it). */
+    public record ParallelCheckQueued(boolean queued) {
     }
 
     /** The exit of the parallel (N2-RN-02): {@code approvedAt} in UTC, {@code kind} and {@code reason} of closed lists. */

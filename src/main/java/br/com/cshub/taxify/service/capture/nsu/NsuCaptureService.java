@@ -139,6 +139,42 @@ public class NsuCaptureService {
 
     /** One cycle of the firm's stream. Never throws: a failure is recorded on the stream and returned. */
     public CycleResult runCycle(UUID firmId, Trigger trigger) {
+        CycleResult result = cycle(firmId, trigger);
+        recordOutcome(firmId, trigger, result);
+        return result;
+    }
+
+    /**
+     * N2-RN-36 and 42: the failures in a row of the stream (and the day's highest, C4) and the scheduled ticks of the day,
+     * up to date or not (C5). A busy cycle did nothing and counts nothing. Never fails the cycle.
+     */
+    private void recordOutcome(UUID firmId, Trigger trigger, CycleResult result) {
+        if (result.status() == Status.BUSY) {
+            return;
+        }
+        try {
+            Stream stream = streamRepository.findFirmStream(firmId, provider.providerKey(), RetrievalMode.NSU.name()).orElse(null);
+            if (stream == null) {
+                return;
+            }
+            LocalDate today = LocalDate.now(clock);
+            LocalDateTime now = LocalDateTime.now(clock);
+            int failures = streamRepository.recordOutcome(stream.id(), result.status() == Status.FAILED);
+            if (failures > 0) {
+                statsRepository.recordConsecutiveFailures(stream.id(), today, failures, now);
+            }
+            if (trigger == Trigger.SCHEDULED) {
+                NsuCounters ticks = new NsuCounters();
+                ticks.ticks = 1;
+                ticks.ticksUpToDate = result.status() == Status.DONE && result.upToDate() ? 1 : 0;
+                statsRepository.add(stream.id(), today, ticks, now);
+            }
+        } catch (RuntimeException e) {
+            log.warn("capture.nsu.outcome.failed firmId={} error={}", firmId, SqlErrors.describe(e));
+        }
+    }
+
+    private CycleResult cycle(UUID firmId, Trigger trigger) {
         long started = System.nanoTime();
         Instant deadline = clock.instant().plusSeconds(trigger == Trigger.SYNC_NOW
                 ? properties.getSyncNowBudgetSeconds() : properties.getTickBudgetSeconds());

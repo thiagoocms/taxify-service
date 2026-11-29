@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -71,6 +72,27 @@ public class CaptureCountsService {
                 row.getDocumentType().name(), row.getSide().name(), row.getPeriodMonth().toString(), row.getWindowStart(),
                 row.getWindowEnd(), row.getProviderTotal(), row.getProviderCountedAt(), row.getImportedTotal(),
                 row.getStoredAnySourceTotal(), row.getKnownGap(), row.getImportedCountedAt(), row.getClosedAt(), WRITER, now);
+    }
+
+    /**
+     * N2-RN-06: the NFC-e and CT-e counts that came in the same {@code contar-xmls} answer as the NF-e one (no extra call),
+     * kept as rows {@code NFCE}/{@code CTE} of the month - only the provider's total and when. A type the provider did not
+     * send ({@code null}) is not written. The panel and "Sincronizar agora" keep reading only NF-e/NFS-e.
+     */
+    @Transactional
+    public void recordOtherTypeCounts(Company company, CaptureSide side, YearMonth month, Integer nfce, Integer cte) {
+        if (repository == null || company == null || side == null || month == null) {
+            return; // the in-memory counts of the unit tests
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (nfce != null) {
+            repository.recordProviderCount(UUID.randomUUID().toString(), company.getId().toString(), ProviderKey.SIEG.value(),
+                    FiscalDocumentType.NFCE.name(), side.name(), month.toString(), nfce, now);
+        }
+        if (cte != null) {
+            repository.recordProviderCount(UUID.randomUUID().toString(), company.getId().toString(), ProviderKey.SIEG.value(),
+                    FiscalDocumentType.CTE.name(), side.name(), month.toString(), cte, now);
+        }
     }
 
     /** The SIEG NF-e counts of several companies at once (one query). Companies without any row get empty counts. */

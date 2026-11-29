@@ -9,6 +9,7 @@ import br.com.cshub.taxify.enumerated.ParallelExitReason;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.repository.FirmCaptureProviderRepository;
 import br.com.cshub.taxify.repository.FirmCaptureProviderRepository.Row;
+import br.com.cshub.taxify.repository.NsuParallelCheckRepository;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -21,6 +22,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -103,7 +105,9 @@ class NsuParallelExitRulesTest {
     private NsuParallelReadinessService readiness(boolean platformFirm) {
         PlatformAdminService platform = mock(PlatformAdminService.class);
         when(platform.isPlatformFirm(F1)).thenReturn(platformFirm);
-        return new NsuParallelReadinessService(properties, platform);
+        NsuParallelCheckRepository checks = mock(NsuParallelCheckRepository.class);
+        when(checks.findSince(any(), any())).thenReturn(List.of());
+        return new NsuParallelReadinessService(properties, platform, checks, DEC_29);
     }
 
     private static void assertInvalid(Runnable call, String field) {

@@ -58,7 +58,9 @@ import java.util.stream.Collectors;
 public class NsuPanelService {
 
     static final int MAX_SIZE = 200;
-    private static final Map<String, List<String>> TYPES = Map.of("NFE", List.of("NFE"), "NFCE", List.of("NFCE"));
+    // N2-RN-04: NFSE only when asked for (the default stays NF-e and NFC-e)
+    private static final Map<String, List<String>> TYPES = Map.of("NFE", List.of("NFE"), "NFCE", List.of("NFCE"),
+            "NFSE", List.of("NFSE"));
     private static final Set<String> SIDES = Set.of(CaptureSide.RECEIVED.name(), CaptureSide.ISSUED.name());
     private static final Map<String, Comparator<NsuDTOs.ComparisonRow>> SORTS = Map.of(
             "onlyPeriod", Comparator.comparingLong(NsuDTOs.ComparisonRow::onlyPeriod),
