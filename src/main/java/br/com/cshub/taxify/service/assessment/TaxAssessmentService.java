@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.assessment;
 
+import br.com.cshub.taxify.common.InListChunks;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.TenantAccessService;
 import br.com.cshub.taxify.domain.assessment.FiscalPeriodClosing;
@@ -108,13 +109,8 @@ public class TaxAssessmentService {
         Map<YearMonth, TaxAssessmentCalculator.MonthRevenue> revenue = revenueByCompany(ids,
                 month.minusMonths(23).atDay(1).atStartOfDay(), month.plusMonths(1).atDay(1).atStartOfDay())
                 .getOrDefault(company.getId(), Map.of());
-        YearMonth firstSale = null;
-        for (Object[] row : documentRepository.firstOutboundByCompany(ids)) {
-            if (row[1] != null) {
-                firstSale = YearMonth.from((LocalDateTime) row[1]);
-            }
-        }
-        YearMonth activityStart = company.getOpeningDate() != null ? YearMonth.from(company.getOpeningDate()) : firstSale;
+        YearMonth activityStart = company.getOpeningDate() != null ? YearMonth.from(company.getOpeningDate())
+                : firstSales(List.of(company)).get(company.getId());
         CompanyTaxRegimeService.RegimeAt current = taxRegimeService.regimesAt(List.of(company), month).get(company.getId());
         Map<br.com.cshub.taxify.enumerated.TaxRegime, List<TaxAssessmentDTO>> result = new java.util.LinkedHashMap<>();
         for (br.com.cshub.taxify.enumerated.TaxRegime regime : regimes) {
@@ -160,8 +156,8 @@ public class TaxAssessmentService {
             closings.put(closing.getCompany().getId(), closing);
         }
         Map<UUID, Long> pending = new HashMap<>();
-        for (Object[] row : documentRepository.countPendingReviewByCompany(ids, month.atDay(1).atStartOfDay(),
-                month.plusMonths(1).atDay(1).atStartOfDay())) {
+        for (Object[] row : InListChunks.query(ids, chunk -> documentRepository.countPendingReviewByCompany(chunk,
+                month.atDay(1).atStartOfDay(), month.plusMonths(1).atDay(1).atStartOfDay()))) {
             pending.put((UUID) row[0], ((Number) row[1]).longValue());
         }
 
@@ -214,19 +210,15 @@ public class TaxAssessmentService {
 
         Map<UUID, Map<YearMonth, TaxAssessmentCalculator.MonthRevenue>> revenue = revenueByCompany(ids, from, to);
         Map<UUID, Long> invoices = new HashMap<>();
-        for (Object[] row : documentRepository.countOutboundByCompany(ids, month.atDay(1).atStartOfDay(), to)) {
+        for (Object[] row : InListChunks.query(ids,
+                chunk -> documentRepository.countOutboundByCompany(chunk, month.atDay(1).atStartOfDay(), to))) {
             invoices.put((UUID) row[0], ((Number) row[1]).longValue());
         }
-        Map<UUID, YearMonth> firstSale = new HashMap<>();
-        for (Object[] row : documentRepository.firstOutboundByCompany(ids)) {
-            if (row[1] != null) {
-                firstSale.put((UUID) row[0], YearMonth.from((LocalDateTime) row[1]));
-            }
-        }
+        Map<UUID, YearMonth> firstSale = firstSales(companies);
         Map<UUID, CompanyTaxRegimeService.RegimeAt> regimes = taxRegimeService.regimesAt(companies, month);
         Map<UUID, IbsCbsSummaryDTO> ibsCbs = ibsCbsByCompany(ids, month);
         Map<UUID, Set<YearMonth>> nfceMonths = new HashMap<>();
-        for (Object[] row : documentRepository.nfceMonthsByCompany(ids, from, to)) {
+        for (Object[] row : InListChunks.query(ids, chunk -> documentRepository.nfceMonthsByCompany(chunk, from, to))) {
             nfceMonths.computeIfAbsent((UUID) row[0], key -> new HashSet<>())
                     .add(YearMonth.of(((Number) row[1]).intValue(), ((Number) row[2]).intValue()));
         }
@@ -243,12 +235,31 @@ public class TaxAssessmentService {
                 .toList();
     }
 
+    /**
+     * The month of the first sale note of each company without an opening date - the start of activity of the RBT12
+     * (the opening date wins when there is one, so the others never need the scan of their whole history).
+     */
+    private Map<UUID, YearMonth> firstSales(Collection<Company> companies) {
+        List<UUID> withoutOpening = companies.stream().filter(company -> company.getOpeningDate() == null)
+                .map(Company::getId).toList();
+        Map<UUID, YearMonth> firstSale = new HashMap<>();
+        if (withoutOpening.isEmpty()) {
+            return firstSale;
+        }
+        for (Object[] row : InListChunks.query(withoutOpening, documentRepository::firstOutboundByCompany)) {
+            if (row[1] != null) {
+                firstSale.put((UUID) row[0], YearMonth.from((LocalDateTime) row[1]));
+            }
+        }
+        return firstSale;
+    }
+
     /** The informative IBS/CBS block of each company that has notes with the group in the month. */
     private Map<UUID, IbsCbsSummaryDTO> ibsCbsByCompany(Collection<UUID> ids, YearMonth month) {
         Map<UUID, Object[]> outbound = new HashMap<>();
         Map<UUID, Object[]> inbound = new HashMap<>();
-        for (Object[] row : itemRepository.sumIbsCbsByCompanyAndDirection(ids, month.atDay(1).atStartOfDay(),
-                month.plusMonths(1).atDay(1).atStartOfDay())) {
+        for (Object[] row : InListChunks.query(ids, chunk -> itemRepository.sumIbsCbsByCompanyAndDirection(chunk,
+                month.atDay(1).atStartOfDay(), month.plusMonths(1).atDay(1).atStartOfDay()))) {
             (row[1] == FiscalDirection.OUTBOUND ? outbound : inbound).put((UUID) row[0], row);
         }
         Map<UUID, IbsCbsSummaryDTO> result = new HashMap<>();
@@ -287,7 +298,7 @@ public class TaxAssessmentService {
     private Map<UUID, Map<YearMonth, TaxAssessmentCalculator.MonthRevenue>> revenueByCompany(Collection<UUID> ids,
                                                                                               LocalDateTime from, LocalDateTime to) {
         Map<UUID, Map<YearMonth, TaxAssessmentCalculator.MonthRevenue>> result = new HashMap<>();
-        for (Object[] row : itemRepository.sumByCompanyMonthAndCfop(ids, from, to)) {
+        for (Object[] row : InListChunks.query(ids, chunk -> itemRepository.sumByCompanyMonthAndCfop(chunk, from, to))) {
             RevenueCfops.Kind kind = RevenueCfops.classify((FiscalDirection) row[3], (String) row[4]);
             if (kind == RevenueCfops.Kind.NONE) {
                 continue;

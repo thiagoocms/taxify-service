@@ -65,9 +65,15 @@ public interface NfseRepository extends AbstractJpaRepository<Nfse, UUID>, Fisca
                       @Param("onlyAdnBefore") LocalDateTime onlyAdnBefore,
                       @Param("sieg") DocumentSourceKey sieg, @Param("adn") DocumentSourceKey adn, Pageable pageable);
 
-    /** The retentions' source (M1): the companies' non-canceled NFS-e of a competence. */
+    /**
+     * The retentions' source (M1): the companies' non-canceled NFS-e of a competence that can give a retention or an
+     * issue - ISS marked as withheld, PIS/COFINS marked as withheld ({@link Nfse#withheldPis()}) or IRRF, CSLL or INSS
+     * withheld above zero (RetentionCalculator reads nothing else). Index idx_fd_company_type_competence.
+     */
     @Query("select n from Nfse n join fetch n.company where n.company.id in :companyIds and n.deleted = false"
-            + " and n.status <> " + CANCELED + " and n.competence between :from and :to")
+            + " and n.status <> " + CANCELED + " and n.competence between :from and :to"
+            + " and (n.iss.withheld = true or n.pisCofinsWithheld = true or n.withholdings.irrf > 0"
+            + "      or n.withholdings.csll > 0 or n.withholdings.inss > 0)")
     List<Nfse> findForRetentions(@Param("companyIds") Collection<UUID> companyIds,
                                  @Param("from") LocalDate from, @Param("to") LocalDate to);
 
