@@ -252,6 +252,20 @@ services:
       TAXIFY_CTE_LINK_ENABLED: ${TAXIFY_CTE_LINK_ENABLED:-true}
       TAXIFY_CTE_LINK_CRON: ${TAXIFY_CTE_LINK_CRON:-0 40 5 * * *}
       TAXIFY_CTE_REPARSE_ENABLED: ${TAXIFY_CTE_REPARSE_ENABLED:-true}
+      # CT-e pela SEFAZ (CTeDistribuicaoDFe, com o A1 da empresa ou da matriz), de hora em hora aos :45. Ligado por
+      # decisão do Tony; TAXIFY_SEFAZ_CTE_ENABLED=false desliga sem deploy (não depende de SEFAZ_DIST_ENABLED).
+      TAXIFY_SEFAZ_CTE_ENABLED: ${TAXIFY_SEFAZ_CTE_ENABLED:-true}
+      TAXIFY_SEFAZ_CTE_CRON: ${TAXIFY_SEFAZ_CTE_CRON:-0 45 * * * *}
+      TAXIFY_SEFAZ_CTE_PRODUCTION: ${TAXIFY_SEFAZ_CTE_PRODUCTION:-true}
+      TAXIFY_SEFAZ_CTE_URL: ${TAXIFY_SEFAZ_CTE_URL:-https://www1.cte.fazenda.gov.br/CTeDistribuicaoDFe/CTeDistribuicaoDFe.asmx}
+      TAXIFY_SEFAZ_CTE_HOMOLOGATION_URL: ${TAXIFY_SEFAZ_CTE_HOMOLOGATION_URL:-https://hom1.cte.fazenda.gov.br/CTeDistribuicaoDFe/CTeDistribuicaoDFe.asmx}
+      TAXIFY_SEFAZ_CTE_MAX_BATCHES: ${TAXIFY_SEFAZ_CTE_MAX_BATCHES:-20}
+      TAXIFY_SEFAZ_CTE_MANUAL_MAX_BATCHES: ${TAXIFY_SEFAZ_CTE_MANUAL_MAX_BATCHES:-5}
+      TAXIFY_SEFAZ_CTE_PAUSE_MILLIS: ${TAXIFY_SEFAZ_CTE_PAUSE_MILLIS:-2000}
+      TAXIFY_SEFAZ_CTE_WAIT_MINUTES: ${TAXIFY_SEFAZ_CTE_WAIT_MINUTES:-65}
+      TAXIFY_SEFAZ_CTE_TICK_BUDGET_MINUTES: ${TAXIFY_SEFAZ_CTE_TICK_BUDGET_MINUTES:-50}
+      TAXIFY_SEFAZ_CTE_LEASE_MINUTES: ${TAXIFY_SEFAZ_CTE_LEASE_MINUTES:-30}
+      TAXIFY_SEFAZ_CTE_TIMEOUT_SECONDS: ${TAXIFY_SEFAZ_CTE_TIMEOUT_SECONDS:-90}
       # Remodelagem dos documentos fiscais (V89, FD-RN-52): SHA-256 do backup conferido pelo
       # scripts/fiscal-documents/backup.sh. Vazio = a V89 não apaga o legado e a aplicação não sobe com legado copiado.
       FD_BACKUP_SHA256: ${FD_BACKUP_SHA256:-}
