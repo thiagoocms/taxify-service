@@ -137,6 +137,7 @@ class ParallelCheckIntegrationTest {
         jdbc.update("DELETE FROM nsu_parallel_checks WHERE firm_id = ?", firm);
         jdbc.update("DELETE FROM capture_stream_daily_stats WHERE stream_id = ?", streamId);
         jdbc.update("DELETE FROM capture_read_failures WHERE stream_id = ?", streamId);
+        jdbc.update("DELETE FROM capture_stream_alerts WHERE stream_id = ?", streamId);
         jdbc.update("DELETE FROM capture_stream WHERE id = ?", streamId);
         String id = company.toString();
         jdbc.update("DELETE r FROM fiscal_document_references r JOIN fiscal_documents d ON d.id = r.document_id WHERE d.company_id = ?", id);

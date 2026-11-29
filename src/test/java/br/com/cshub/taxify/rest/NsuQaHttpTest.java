@@ -558,6 +558,7 @@ class NsuQaHttpTest {
         for (String stream : jdbc.queryForList("SELECT id FROM capture_stream WHERE scope_id = ?", String.class, firm)) {
             jdbc.update("DELETE FROM capture_stream_daily_stats WHERE stream_id = ?", stream);
             jdbc.update("DELETE FROM capture_read_failures WHERE stream_id = ?", stream);
+            jdbc.update("DELETE FROM capture_stream_alerts WHERE stream_id = ?", stream);
         }
         jdbc.update("DELETE FROM capture_stream WHERE scope_id = ?", firm);
         jdbc.update("DELETE FROM provider_rate_slots WHERE scope_key = ?", firm);

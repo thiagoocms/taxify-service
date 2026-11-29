@@ -1,6 +1,9 @@
 package br.com.cshub.taxify.service.capture.nsu;
 
+import br.com.cshub.taxify.config.SiegNsuProperties;
 import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
+import br.com.cshub.taxify.integration.mail.MailMessage;
+import br.com.cshub.taxify.integration.mail.MailSender;
 import br.com.cshub.taxify.domain.billing.FirmIntegration;
 import br.com.cshub.taxify.dto.capture.NsuDTOs;
 import br.com.cshub.taxify.enumerated.CaptureStreamCode;
@@ -35,6 +38,10 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
 import static br.com.cshub.taxify.support.NsuXmls.OUTSIDER;
@@ -49,6 +56,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @TestPropertySource(properties = {
         "taxify.sieg-nsu.enabled=true", "taxify.sieg-nsu.cron=-", "taxify.sieg-nsu.start-margin-min=5",
         "taxify.sieg-nsu.rate-limited-retries=0", "fiscal-xml.sync.storage-path=target/nsu-health-xml",
+        "taxify.sieg-nsu.alerts-platform-emails=plataforma@exemplo.test",
         "taxify.cte.link-enabled=false", "taxify.cte.reparse-enabled=false"
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -66,11 +74,40 @@ class NsuHealthIntegrationTest {
 
         @Bean
         @Primary
+        RecordingMailSender recordingMailSender() {
+            return new RecordingMailSender();
+        }
+
+        @Bean
+        @Primary
         FakeCursorProvider fakeCursorProvider() {
             return new FakeCursorProvider();
         }
     }
 
+    /** The e-mails of the test: kept, never sent. */
+    static class RecordingMailSender implements MailSender {
+        final List<MailMessage> sent = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void send(MailMessage message) {
+            sent.add(message);
+        }
+
+        @Override
+        public String from() {
+            return "taxify@exemplo.test";
+        }
+    }
+
+    @Autowired
+    private RecordingMailSender mail;
+    @Autowired
+    private NsuAlertService alertService;
+    @Autowired
+    private NsuAlertScheduler alertScheduler;
+    @Autowired
+    private SiegNsuProperties properties;
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
@@ -108,6 +145,8 @@ class NsuHealthIntegrationTest {
         Timestamp now = Timestamp.valueOf(NOW.minusDays(60));
         jdbc.update("INSERT INTO accounting_firms (id, deleted, created_date, created_by, name) VALUES (?, 0, ?, 'it', 'Escritorio Saude Ficticio')",
                 firmId.toString(), now);
+        jdbc.update("INSERT INTO firm_subscriptions (id, accounting_firm_id, status, migrated, source, deleted, created_by, created_date)"
+                + " VALUES (?, ?, 'ACTIVE', 0, 'MANUAL', 0, 'it', ?)", UUID.randomUUID().toString(), firmId.toString(), now);
         String plan = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO plans (id, deleted, created_date, created_by, name, accounting_firm_id) VALUES (?, 0, ?, 'it', 'Plano NSU', ?)",
                 plan, now, firmId.toString());
@@ -136,6 +175,7 @@ class NsuHealthIntegrationTest {
         String firm = firmId.toString();
         for (String stream : jdbc.queryForList("SELECT id FROM capture_stream WHERE scope_id = ?", String.class, firm)) {
             jdbc.update("DELETE FROM capture_read_failures WHERE stream_id = ?", stream);
+            jdbc.update("DELETE FROM capture_stream_alerts WHERE stream_id = ?", stream);
             jdbc.update("DELETE FROM capture_stream_daily_stats WHERE stream_id = ?", stream);
         }
         jdbc.update("DELETE FROM capture_stream WHERE scope_id = ?", firm);
@@ -163,7 +203,9 @@ class NsuHealthIntegrationTest {
             jdbc.update("DELETE FROM plans WHERE id = ?", plan);
         }
         jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firm);
+        jdbc.update("DELETE FROM firm_subscriptions WHERE accounting_firm_id = ?", firm);
         jdbc.update("DELETE FROM accounting_firms WHERE id = ?", firm);
+        mail.sent.clear();
         firmId = null;
     }
 
@@ -257,5 +299,80 @@ class NsuHealthIntegrationTest {
         assertThat(view.today().fetched()).isEqualTo(120);
         assertThat(view.today().requests()).isGreaterThanOrEqualTo(2);
         assertThat(view.health()).isEqualTo("OK");
+    }
+
+    // ------------------------------------------------------------------ B-N2-05: the alert e-mails (CA-N2-26, CT-N2-32)
+
+    @Test
+    void theStreamTurningCriticalSendsOneEmailPerDayEvenWithTwoInstancesAndItCarriesNoClientData() throws Exception {
+        jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firmId.toString());
+        tickAt(0); // 10:00: CREDENTIAL_MISSING makes it CRITICAL - the cycle itself sends the warning
+        assertThat(mail.sent).hasSize(1);
+        MailMessage message = mail.sent.getFirst();
+        assertThat(message.to()).containsExactly("plataforma@exemplo.test");
+        assertThat(message.body()).contains("Escritorio Saude Ficticio").contains("CRITICAL").contains("CREDENTIAL_MISSING");
+        assertThat(message.subject() + message.body()).doesNotContain(E1).doesNotContain("chave-sieg-ficticia");
+
+        clock.set(NOW.plusHours(5)); // 15:00 of the same day: no second e-mail
+        assertThat(alertService.onCycleEnd(firmId)).isZero();
+        assertThat(mail.sent).hasSize(1);
+
+        // two instances at the same moment on a new day: the unique key lets one reserve, only that one sends
+        clock.set(NOW.plusDays(1));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> a = pool.submit(() -> alertService.onCycleEnd(firmId));
+            Future<Integer> b = pool.submit(() -> alertService.onCycleEnd(firmId));
+            assertThat(a.get() + b.get()).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(mail.sent).hasSize(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM capture_stream_alerts a JOIN capture_stream s ON s.id = a.stream_id"
+                + " WHERE s.scope_id = ?", Integer.class, firmId.toString())).isEqualTo(2);
+    }
+
+    @Test
+    void nothingIsSentWithoutAddressesOrWhenSwitchedOffOrWhenTheStreamIsNotCritical() {
+        jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firmId.toString());
+        List<String> recipients = properties.getAlertsPlatformEmails();
+        try {
+            properties.setAlertsPlatformEmails(List.of());
+            tickAt(0);
+            assertThat(mail.sent).isEmpty();
+            assertThat(alertService.sendDigest()).isZero();
+
+            properties.setAlertsPlatformEmails(recipients);
+            properties.setAlertsEmailEnabled(false);
+            tickAt(5);
+            assertThat(mail.sent).isEmpty();
+        } finally {
+            properties.setAlertsPlatformEmails(recipients);
+            properties.setAlertsEmailEnabled(true);
+        }
+    }
+
+    @Test
+    void theDigestGoesOnlyWhenSomethingIsWrongAndOnlyOnceADayAcrossInstances() {
+        jdbc.update("DELETE FROM routine_runs WHERE routine = ?", NsuAlertScheduler.ROUTINE);
+        // a healthy stream: nothing to say
+        sieg.first = 1;
+        sieg.last = 1;
+        sieg.documents.put(1L, NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", 1));
+        tickAt(0);
+        assertThat(alertScheduler.runDigest()).isZero();
+        assertThat(mail.sent).isEmpty();
+
+        // the SIEG key is gone: ATTENTION or worse goes into the digest, the other instance finds the day taken
+        jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firmId.toString());
+        jdbc.update("DELETE FROM routine_runs WHERE routine = ?", NsuAlertScheduler.ROUTINE);
+        tickAt(5);
+        mail.sent.clear(); // the warning of the cycle itself is not the digest
+        assertThat(alertScheduler.runDigest()).isEqualTo(1);
+        assertThat(alertScheduler.runDigest()).isEqualTo(-1);
+        assertThat(mail.sent).hasSize(1);
+        assertThat(mail.sent.getFirst().subject()).contains("escritório(s) com problema");
+        assertThat(mail.sent.getFirst().body()).contains("Escritorio Saude Ficticio").doesNotContain(E1);
+        jdbc.update("DELETE FROM routine_runs WHERE routine = ?", NsuAlertScheduler.ROUTINE);
     }
 }

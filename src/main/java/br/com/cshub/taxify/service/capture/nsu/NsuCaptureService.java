@@ -101,6 +101,7 @@ public class NsuCaptureService {
     private final NsuModeService modeService;
     private final CaptureReadFailureRepository failureRepository;
     private final UnsupportedRootTypes unsupportedRoots;
+    private final NsuAlertService alertService;
     private final SiegNsuProperties properties;
     private final Clock clock;
     /** The instance part of each cycle's lease owner (diagnosis only); the owner itself is new on every cycle. */
@@ -112,11 +113,13 @@ public class NsuCaptureService {
                              FirmIntegrationService firmIntegrationService, CaptureEntitlement entitlement,
                              ProviderRateLimiter rateLimiter, NsuLotWriter lotWriter, PeriodRequestService periodRequests,
                              NsuModeService modeService, CaptureReadFailureRepository failureRepository,
-                             UnsupportedRootTypes unsupportedRoots, SiegNsuProperties properties, Clock clock,
+                             UnsupportedRootTypes unsupportedRoots, NsuAlertService alertService, SiegNsuProperties properties,
+                             Clock clock,
                              RoutineRunReservation reservation) {
         this.modeService = modeService;
         this.failureRepository = failureRepository;
         this.unsupportedRoots = unsupportedRoots;
+        this.alertService = alertService;
         this.provider = provider;
         this.envelopeReader = envelopeReader;
         this.streamRepository = streamRepository;
@@ -149,7 +152,14 @@ public class NsuCaptureService {
     /** One cycle of the firm's stream. Never throws: a failure is recorded on the stream and returned. */
     public CycleResult runCycle(UUID firmId, Trigger trigger) {
         Ran ran = cycle(firmId, trigger);
-        return ran == null ? CycleResult.busy() : recordEnd(firmId, trigger, ran);
+        if (ran == null) {
+            return CycleResult.busy();
+        }
+        CycleResult result = recordEnd(firmId, trigger, ran);
+        if (trigger == Trigger.SCHEDULED) {
+            alertService.onCycleEnd(firmId); // N2-RN-41: the warning when the stream turned CRITICAL; never throws
+        }
+        return result;
     }
 
     /** A cycle that ran (not busy): its result, the stream as it started, the NSUs it moved and its lock waits. */
