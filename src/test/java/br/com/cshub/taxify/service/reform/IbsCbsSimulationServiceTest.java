@@ -4,6 +4,8 @@ import br.com.cshub.taxify.common.CurrentUserService;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.config.ClockConfig;
 import br.com.cshub.taxify.config.IbsCbsSimulationProperties;
+import br.com.cshub.taxify.config.StockSurveyProperties;
+import br.com.cshub.taxify.support.FeatureServices;
 import br.com.cshub.taxify.domain.reform.IbsCbsRate;
 import br.com.cshub.taxify.domain.reform.IbsCbsRateValues;
 import br.com.cshub.taxify.domain.reform.simulation.ClassCodeCatalog;
@@ -307,7 +309,8 @@ class IbsCbsSimulationServiceTest {
     private IbsCbsSimulationService service(Clock clock) {
         MessageService messages = messageService();
         ClassCodeCatalog current = code -> catalog.get().lookup(code);
-        return new IbsCbsSimulationService(properties, new IbsCbsSimulationValidation(messages), rates, current,
+        return new IbsCbsSimulationService(FeatureServices.ceilingsOnly(properties, new StockSurveyProperties()),
+                new IbsCbsSimulationValidation(messages), rates, current,
                 new UnavailableNcmCatalog(), new IbsCbsSimulationTexts(messages), users, clock);
     }
 

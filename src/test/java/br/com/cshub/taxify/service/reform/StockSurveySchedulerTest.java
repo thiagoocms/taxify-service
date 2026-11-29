@@ -1,6 +1,8 @@
 package br.com.cshub.taxify.service.reform;
 
+import br.com.cshub.taxify.config.IbsCbsSimulationProperties;
 import br.com.cshub.taxify.config.StockSurveyProperties;
+import br.com.cshub.taxify.support.FeatureServices;
 import br.com.cshub.taxify.repository.CompanyTaxRegimeRepository;
 import br.com.cshub.taxify.repository.StockSurveySourceRepository;
 import br.com.cshub.taxify.repository.StockSurveySourceRepository.CalculatedRow;
@@ -61,7 +63,8 @@ class StockSurveySchedulerTest {
     void setUp() {
         properties.setEnabled(true);
         StockSurveyCalculator calculator = new StockSurveyCalculator(source, regimes, new StockSurveyJson(JsonMapper.builder().build()), clock);
-        scheduler = new StockSurveyScheduler(properties, source, calculator, reservation, firmAccess, clock);
+        scheduler = new StockSurveyScheduler(properties, source, calculator, reservation, firmAccess, clock,
+                FeatureServices.ceilingsOnly(new IbsCbsSimulationProperties(), properties));
         when(firmAccess.routineGate("stock-survey")).thenReturn(new RoutineGate("stock-survey", firm -> !firm.equals(blockedFirm)));
         when(reservation.reserve(eq(StockSurveyScheduler.ROUTINE), anyInt()))
                 .thenReturn(Optional.of(new Reservation("r1", StockSurveyScheduler.ROUTINE, LocalDate.of(2026, 12, 10), false)));

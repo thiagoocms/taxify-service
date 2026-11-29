@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.rest;
 
 import br.com.cshub.taxify.config.StockSurveyProperties;
+import br.com.cshub.taxify.service.feature.FeatureService;
 import br.com.cshub.taxify.repository.RoutineRunRepository;
 import br.com.cshub.taxify.repository.StockSurveySourceRepository;
 import br.com.cshub.taxify.service.firmaccess.FirmAccessService;
@@ -104,6 +105,8 @@ class ReformWave1QaHttpTest {
     private MutableClock clock;
     @Autowired
     private StockSurveyScheduler scheduler;
+    @Autowired
+    private FeatureService featureService;
     @Autowired
     private StockSurveyProperties properties;
     @Autowired
@@ -879,7 +882,7 @@ class ReformWave1QaHttpTest {
             ids.add(c);
         }
         StockSurveyScheduler other = new StockSurveyScheduler(properties, sourceRepository, calculator,
-                new RoutineRunReservation(routineRunRepository, clock), firmAccessService, clock);
+                new RoutineRunReservation(routineRunRepository, clock), firmAccessService, clock, featureService);
 
         // 06:15, as duas instâncias no mesmo instante
         List<Optional<StockSurveyScheduler.RunSummary>> runs = parallelRuns(scheduler::runOnce, other::runOnce);

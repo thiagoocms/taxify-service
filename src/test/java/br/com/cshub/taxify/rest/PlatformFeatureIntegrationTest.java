@@ -21,6 +21,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -376,7 +377,7 @@ class PlatformFeatureIntegrationTest {
         clock.set(now);
     }
 
-    private MvcResult expectError(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,
+    private MvcResult expectError(MockHttpServletRequestBuilder request,
                                   String token, int status, String code) throws Exception {
         MvcResult result = it.call(request, token);
         assertThat(status(result)).as(result.getResponse().getContentAsString()).isEqualTo(status);
@@ -384,19 +385,19 @@ class PlatformFeatureIntegrationTest {
         return result;
     }
 
-    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder stage(String url, String stage,
+    private MockHttpServletRequestBuilder stage(String url, String stage,
                                                                                              String reason, long version) {
         return put(url + "/stage").contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("stage", stage, "reason", reason, "version", version)));
     }
 
-    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder killSwitch(String url, boolean active,
+    private MockHttpServletRequestBuilder killSwitch(String url, boolean active,
                                                                                                   String reason, long version) {
         return put(url + "/kill-switch").contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("active", active, "reason", reason, "version", version)));
     }
 
-    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder firms(String url, List<String> ids,
+    private MockHttpServletRequestBuilder firms(String url, List<String> ids,
                                                                                              String reason, long version) {
         return put(url + "/firms").contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("firmIds", ids, "reason", reason, "version", version)));
