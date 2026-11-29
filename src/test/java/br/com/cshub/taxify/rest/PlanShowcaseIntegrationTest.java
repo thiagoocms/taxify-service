@@ -31,7 +31,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @Import(PlanCatalogItConfig.class)
 @TestPropertySource(properties = {
         "taxify.platform.admin-logins=" + PlanCatalogItConfig.CSADMIN,
-        "taxify.platform.firm-id=" + PlanCatalogItConfig.PLATFORM_FIRM
+        "taxify.platform.firm-id=" + PlanCatalogItConfig.PLATFORM_FIRM,
+        PlanCatalogItConfig.PROPERTY_SALES
 })
 class PlanShowcaseIntegrationTest {
 

@@ -130,6 +130,11 @@ services:
       TAXIFY_ACCESS_ENABLED: ${TAXIFY_ACCESS_ENABLED:-true}
       TAXIFY_UNVERIFIED_PURGE_ENABLED: ${TAXIFY_UNVERIFIED_PURGE_ENABLED:-true}
       TAXIFY_TRIAL_NOTICE_ENABLED: ${TAXIFY_TRIAL_NOTICE_ENABLED:-true}
+      # Contratação do Taxify (entrega 1): sem gateway, o botão final vira pedido de contratação; nada é cobrado.
+      TAXIFY_BILLING_CHECKOUT_ENABLED: ${TAXIFY_BILLING_CHECKOUT_ENABLED:-false}
+      TAXIFY_PAYMENT_GATEWAY: ${TAXIFY_PAYMENT_GATEWAY:-NONE}
+      TAXIFY_BILLING_METHODS: ${TAXIFY_BILLING_METHODS:-}
+      TAXIFY_PLATFORM_SALES_EMAIL: ${TAXIFY_PLATFORM_SALES_EMAIL:-}
       # E-mail: LOG não envia nada; SES envia pela role IAM da EC2 (depois da I1-1).
       TAXIFY_MAIL_PROVIDER: ${TAXIFY_MAIL_PROVIDER:-LOG}
       TAXIFY_MAIL_FROM: ${TAXIFY_MAIL_FROM:-nao-responda@cshub.com.br}

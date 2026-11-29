@@ -65,7 +65,9 @@ class PermissionAuthorizationManagerTest {
             // Reforma Tributária: the features on (CE-RN-15) and the IBS/CBS reference rates (AL-RN-06) - law text, any profile
             "ReformResource#features", "ReformResource#ibsCbsRates",
             // the showcase of Taxify plans (CC-RN-03): every profile of the firm sees it, only the ADMIN contracts
-            "TaxifyBillingResource#plans");
+            "TaxifyBillingResource#plans", "TaxifyBillingResource#status",
+            // any profile reaches it; the service answers 403 error.billing.admin.only to all but the ADMIN (CA-05)
+            "TaxifyBillingResource#contactRequest");
 
     /**
      * F1-RN-08 / CA1-10: every POST/PUT/PATCH/DELETE is a write - blocked for a read-only firm - unless it is one of
@@ -93,7 +95,9 @@ class PermissionAuthorizationManagerTest {
             // @AllowedWhenBlocked - /platform/** (F1-RN-09): the Taxify plan catalog (spec 2026-11-29, CC-RN-01)
             "PlatformPlanResource#create", "PlatformPlanResource#update", "PlatformPlanResource#replaceFirms",
             "PlatformPlanResource#delete", "PlatformPlanResource#createVersion", "PlatformPlanResource#updateVersion",
-            "PlatformPlanResource#publishVersion",
+            "PlatformPlanResource#publishVersion", "PlatformContactRequestResource#handle",
+            // @AllowedWhenBlocked - /billing-taxify/** is always allowed (F1-RN-09, CC-RN-04)
+            "TaxifyBillingResource#contactRequest",
             // @AllowedWhenBlocked - accepting the new terms writes no fiscal data (NSU-RN-38)
             "TermsAcceptanceResource#accept",
             // @AllowedWhenBlocked - password is a credential, the notice a personal preference (P-SN-05, AV-RN-08)
@@ -202,6 +206,10 @@ class PermissionAuthorizationManagerTest {
                 "createVersion", "updateVersion", "publishVersion", "preview",
                 "history")) {
             assertThat(rule(br.com.cshub.taxify.rest.PlatformPlanResource.class, endpoint))
+                    .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
+        }
+        for (String endpoint : java.util.List.of("list", "handle")) {
+            assertThat(rule(br.com.cshub.taxify.rest.PlatformContactRequestResource.class, endpoint))
                     .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
         }
         // IBS/CBS calculator (spec 2026-11-28, CA-RN-12, P-CA-07): INVOICES_VIEW or TAX_ASSESSMENT_VIEW
