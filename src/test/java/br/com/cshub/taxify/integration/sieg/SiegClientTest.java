@@ -104,7 +104,8 @@ class SiegClientTest {
         when(feignClient.countXmls(any(), any())).thenReturn(new SiegCountXmlsResponse(
                 true, "", 200, new SiegCountXmlsDataDTO(310, 999, 0, 0, 12), false));
 
-        assertThat(client.countXmls(sampleRequest(), API_KEY)).isEqualTo(new SiegDocumentCounts(310, 12));
+        // N2-RN-06 (CA-N2-07): the NFC-e and CT-e of the same answer are kept too
+        assertThat(client.countXmls(sampleRequest(), API_KEY)).isEqualTo(new SiegDocumentCounts(310, 12, 999, 0));
     }
 
     @Test
@@ -112,7 +113,7 @@ class SiegClientTest {
         when(feignClient.countXmls(any(), any())).thenReturn(new SiegCountXmlsResponse(
                 true, "", 200, new SiegCountXmlsDataDTO(null, 999, 0, 0, null), false));
 
-        assertThat(client.countXmls(sampleRequest(), API_KEY)).isEqualTo(new SiegDocumentCounts(0, 0));
+        assertThat(client.countXmls(sampleRequest(), API_KEY)).isEqualTo(new SiegDocumentCounts(0, 0, 999, 0));
     }
 
     @Test

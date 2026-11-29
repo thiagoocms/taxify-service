@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.common;
 
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 
 import java.sql.SQLException;
 import java.util.regex.Matcher;
@@ -43,6 +44,23 @@ public final class SqlErrors {
         }
         return error.getClass().getSimpleName() + "[sqlCode=" + sql.getErrorCode() + " sqlState=" + sql.getSQLState()
                 + (constraint == null ? "" : " constraint=" + constraint) + "]";
+    }
+
+    /**
+     * A row lock that was not granted: MySQL 1205 (lock wait timeout) or 1213 (deadlock), or Spring's
+     * {@link PessimisticLockingFailureException} (CannotAcquireLockException). Transient: the same work done again later
+     * passes once the other transaction ends.
+     */
+    public static boolean isLockWait(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
+            if (cause instanceof PessimisticLockingFailureException) {
+                return true;
+            }
+            if (cause instanceof SQLException sql && (sql.getErrorCode() == 1205 || sql.getErrorCode() == 1213)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Only the name the database gives the constraint (letters, digits, dots and underscores) - never a value. */

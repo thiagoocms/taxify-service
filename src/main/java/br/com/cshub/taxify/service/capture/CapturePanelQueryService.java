@@ -11,6 +11,7 @@ import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.config.CapturePanelProperties;
 import br.com.cshub.taxify.config.CapturePriorityProperties;
 import br.com.cshub.taxify.config.ClockConfig;
+import br.com.cshub.taxify.domain.capture.nsu.NsuFirstLoadEstimate;
 import br.com.cshub.taxify.domain.capture.CapturePriorityRequest;
 import br.com.cshub.taxify.domain.user.User;
 import br.com.cshub.taxify.dto.capture.CaptureCompanyDTO;
@@ -613,7 +614,16 @@ public class CapturePanelQueryService {
                 log.warn("capture.panel.nsu.parallel.unavailable company={} error={}", row.companyId(), SqlErrors.describe(e));
             }
         }
-        return new NsuDTOs.PanelNsu(lag, lastSuccess, gap, parallel);
+        return new NsuDTOs.PanelNsu(lag, lastSuccess, gap, parallel, firstLoad(stream, lag));
+    }
+
+    /** N2-RN-27/38: while the stream never got up to date, what is left and when it should end (null = not measured). */
+    private NsuDTOs.FirstLoad firstLoad(CaptureStreamRepository.Stream stream, Long lag) {
+        if (stream == null || stream.firstLoadDoneAt() != null || lag == null) {
+            return null;
+        }
+        return new NsuDTOs.FirstLoad(lag, offset(NsuFirstLoadEstimate.estimatedEnd(clock.instant(), lag, stream.lastCycleNsus(),
+                stream.lastCycleMs())));
     }
 
     private CaptureCompanyDTO.Side side(int imported, Integer totalSieg, LocalDate from, LocalDate to, LocalDateTime checkedAt,

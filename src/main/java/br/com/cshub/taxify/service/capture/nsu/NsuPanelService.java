@@ -36,6 +36,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -57,7 +58,9 @@ import java.util.stream.Collectors;
 public class NsuPanelService {
 
     static final int MAX_SIZE = 200;
-    private static final Map<String, List<String>> TYPES = Map.of("NFE", List.of("NFE"), "NFCE", List.of("NFCE"));
+    // N2-RN-04: NFSE only when asked for (the default stays NF-e and NFC-e)
+    private static final Map<String, List<String>> TYPES = Map.of("NFE", List.of("NFE"), "NFCE", List.of("NFCE"),
+            "NFSE", List.of("NFSE"));
     private static final Set<String> SIDES = Set.of(CaptureSide.RECEIVED.name(), CaptureSide.ISSUED.name());
     private static final Map<String, Comparator<NsuDTOs.ComparisonRow>> SORTS = Map.of(
             "onlyPeriod", Comparator.comparingLong(NsuDTOs.ComparisonRow::onlyPeriod),
@@ -78,14 +81,19 @@ public class NsuPanelService {
     private final MessageService messageService;
     private final Clock clock;
     private final AccountingFirmRepository firmRepository;
+    private final NsuParallelReadinessService readinessService;
+    private final NsuParallelExitService exitService;
 
     public NsuPanelService(NsuComparisonRepository comparisonRepository, CapturePeriodCountRepository countRepository,
                            CompanyRepository companyRepository, RecoveryTaskRepository taskRepository,
                            CaptureStreamRepository streamRepository, CaptureStreamStatsRepository statsRepository,
                            FirmCaptureProviderRepository providerRepository, NsuModeService modeService,
                            TenantAccessService tenantAccess, MessageService messageService, Clock clock,
-                           AccountingFirmRepository firmRepository) {
+                           AccountingFirmRepository firmRepository, NsuParallelReadinessService readinessService,
+                           NsuParallelExitService exitService) {
         this.firmRepository = firmRepository;
+        this.readinessService = readinessService;
+        this.exitService = exitService;
         this.comparisonRepository = comparisonRepository;
         this.countRepository = countRepository;
         this.companyRepository = companyRepository;
@@ -295,7 +303,18 @@ public class NsuPanelService {
         checkFirmExists(firmId);
         return providerRepository.find(firmId, ProviderKey.SIEG.value()).map(this::toDto)
                 .orElse(new NsuDTOs.CaptureProvider(firmId, ProviderKey.SIEG.value(), RetrievalMode.PERIOD.name(), false, null, null,
-                        NsuModeService.Mode.PERIOD.name(), modeService.globallyEnabled(), modeService.parallelDays()));
+                        NsuModeService.Mode.PERIOD.name(), modeService.globallyEnabled(), modeService.parallelDays(), null, false,
+                        false, 0, readinessService.requiredDays(firmId)));
+    }
+
+    /**
+     * N2-RN-02: the platform ends the parallel ({@code CRITERIA_MET} or {@code OVERRIDE}); 404 for a firm that does not
+     * exist. Approving again answers the current state (idempotent).
+     */
+    public NsuDTOs.CaptureProvider exitParallel(UUID firmId, NsuDTOs.ParallelExitRequest request, String actor) {
+        NsuParallelExitService.Command command = exitService.parse(request);
+        checkFirmExists(firmId);
+        return toDto(exitService.exit(firmId, command, actor));
     }
 
     private void checkFirmExists(UUID firmId) {
@@ -305,8 +324,18 @@ public class NsuPanelService {
     }
 
     private NsuDTOs.CaptureProvider toDto(FirmCaptureProviderRepository.Row row) {
+        NsuModeService.Mode mode = modeService.modeOf(row);
+        NsuParallelReadinessService.Readiness readiness = mode == NsuModeService.Mode.PARALLEL
+                ? readinessService.readinessOf(row.firmId(), row)
+                : new NsuParallelReadinessService.Readiness(false, 0, readinessService.requiredDays(row.firmId()), false, List.of());
         return new NsuDTOs.CaptureProvider(row.firmId(), row.providerKey(), row.retrievalMode(), row.enabled(), row.validFrom(),
-                row.parallelUntil(), modeService.modeOf(row).name(), modeService.globallyEnabled(), modeService.parallelDays());
+                row.parallelUntil(), mode.name(), modeService.globallyEnabled(), modeService.parallelDays(), exitOf(row),
+                modeService.overdue(row), readiness.ready(), readiness.streakDays(), readiness.requiredDays());
+    }
+
+    private static NsuDTOs.ParallelExit exitOf(FirmCaptureProviderRepository.Row row) {
+        return row.exitApproved() ? new NsuDTOs.ParallelExit(row.exitApprovedAt().atOffset(ZoneOffset.UTC), row.exitApprovedBy(),
+                row.exitKind(), row.exitReason()) : null;
     }
 
     // ------------------------------------------------------------------ helpers

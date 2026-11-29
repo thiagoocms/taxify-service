@@ -728,6 +728,10 @@
                 "mode" : "String",
                 "nextAttemptEstimate" : "OffsetDateTime",
                 "nsu" : {
+                  "firstLoad" : {
+                    "estimatedEndAt" : "OffsetDateTime",
+                    "remainingNsu" : "long"
+                  },
                   "gap" : {
                     "from" : "Long",
                     "to" : "Long"
@@ -937,6 +941,10 @@
           "mode" : "String",
           "nextAttemptEstimate" : "OffsetDateTime",
           "nsu" : {
+            "firstLoad" : {
+              "estimatedEndAt" : "OffsetDateTime",
+              "remainingNsu" : "long"
+            },
             "gap" : {
               "from" : "Long",
               "to" : "Long"
@@ -1042,6 +1050,268 @@
       },
       "status" : "String",
       "statusReason" : "String"
+    }
+  },
+  "GET /api/v1/capture-panel/nsu-comparison" : {
+    "params" : {
+      "query:period" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:companyId" : {
+        "type" : "UUID",
+        "required" : false
+      },
+      "query:documentType" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:side" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "50"
+      },
+      "query:sort" : {
+        "type" : "String",
+        "required" : false
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "companyId" : "java.util.UUID",
+          "companyName" : "String",
+          "documentType" : "String",
+          "nsuDelivered" : "long",
+          "onlyNsu" : "long",
+          "onlyPeriod" : "long",
+          "period" : "String",
+          "providerCount" : "Integer",
+          "side" : "String",
+          "status" : "String"
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "pageable" : {
+        "offset" : "long",
+        "pageNumber" : "int",
+        "pageSize" : "int",
+        "paged" : "boolean",
+        "sort" : {
+          "empty" : "boolean",
+          "sorted" : "boolean",
+          "unsorted" : "boolean"
+        },
+        "unpaged" : "boolean"
+      },
+      "size" : "int",
+      "sort" : {
+        "empty" : "boolean",
+        "sorted" : "boolean",
+        "unsorted" : "boolean"
+      },
+      "totalElements" : "long",
+      "totalPages" : "int"
+    }
+  },
+  "GET /api/v1/capture-panel/nsu-comparison/keys" : {
+    "params" : {
+      "query:companyId" : {
+        "type" : "UUID",
+        "required" : false
+      },
+      "query:period" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:documentType" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:side" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:kind" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "50"
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "accessKey" : "String",
+          "documentId" : "java.util.UUID",
+          "firstSeenAt" : "LocalDateTime",
+          "issueDate" : "LocalDateTime",
+          "number" : "String"
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "pageable" : {
+        "offset" : "long",
+        "pageNumber" : "int",
+        "pageSize" : "int",
+        "paged" : "boolean",
+        "sort" : {
+          "empty" : "boolean",
+          "sorted" : "boolean",
+          "unsorted" : "boolean"
+        },
+        "unpaged" : "boolean"
+      },
+      "size" : "int",
+      "sort" : {
+        "empty" : "boolean",
+        "sorted" : "boolean",
+        "unsorted" : "boolean"
+      },
+      "totalElements" : "long",
+      "totalPages" : "int"
+    }
+  },
+  "GET /api/v1/capture-panel/nsu-parallel" : {
+    "params" : {
+      "query:days" : {
+        "type" : "Integer",
+        "required" : false
+      }
+    },
+    "response" : {
+      "crossesMonthTurn" : "boolean",
+      "days" : {
+        "array" : {
+          "checkDate" : "LocalDate",
+          "checks" : {
+            "countShortfall" : "int",
+            "countShortfallByType" : {
+              "NFCE" : "int",
+              "NFE" : "int",
+              "NFSE" : "Integer"
+            },
+            "countsMissing" : "int",
+            "cteCountDiff" : "int",
+            "onlyPeriod" : "int",
+            "onlyPeriodByType" : {
+              "NFCE" : "int",
+              "NFE" : "int",
+              "NFSE" : "Integer"
+            },
+            "pendingReadFailures" : "int",
+            "periodEventsFound" : "int",
+            "streamHealthy" : "boolean",
+            "upToDateRatio" : "BigDecimal"
+          },
+          "failingChecks" : {
+            "array" : "String"
+          },
+          "result" : "String"
+        }
+      },
+      "effectiveMode" : "String",
+      "firmId" : "java.util.UUID",
+      "overdue" : "boolean",
+      "parallelUntil" : "LocalDate",
+      "ready" : "boolean",
+      "requiredDays" : "int",
+      "streakDays" : "int"
+    }
+  },
+  "GET /api/v1/capture-panel/period-requests" : {
+    "params" : {
+      "query:companyId" : {
+        "type" : "UUID",
+        "required" : false
+      },
+      "query:status" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:origin" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "50"
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "companyId" : "java.util.UUID",
+          "companyName" : "String",
+          "createdAt" : "LocalDateTime",
+          "documentType" : "String",
+          "failureCode" : "String",
+          "finishedAt" : "LocalDateTime",
+          "month" : "String",
+          "origin" : "String",
+          "persistedNew" : "Integer",
+          "requestId" : "java.util.UUID",
+          "requestedBy" : "String",
+          "side" : "String",
+          "status" : "String"
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "pageable" : {
+        "offset" : "long",
+        "pageNumber" : "int",
+        "pageSize" : "int",
+        "paged" : "boolean",
+        "sort" : {
+          "empty" : "boolean",
+          "sorted" : "boolean",
+          "unsorted" : "boolean"
+        },
+        "unpaged" : "boolean"
+      },
+      "size" : "int",
+      "sort" : {
+        "empty" : "boolean",
+        "sorted" : "boolean",
+        "unsorted" : "boolean"
+      },
+      "totalElements" : "long",
+      "totalPages" : "int"
     }
   },
   "GET /api/v1/certidoes/carteira" : {
@@ -2327,6 +2597,39 @@
     },
     "response" : "byte[]"
   },
+  "GET /api/v1/integrations/xmls/{id}/transport-documents" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : {
+      "array" : {
+        "accessKey" : "String",
+        "destinationUf" : "String",
+        "icmsAmount" : "BigDecimal",
+        "id" : "java.util.UUID",
+        "issueDate" : "LocalDateTime",
+        "issuerName" : "String",
+        "linkedNfeCount" : "long",
+        "nfeRefCount" : "long",
+        "number" : "String",
+        "originUf" : "String",
+        "parsed" : "boolean",
+        "primaryRole" : "String",
+        "roles" : {
+          "array" : "String"
+        },
+        "series" : "String",
+        "serviceTotal" : "BigDecimal",
+        "status" : "String",
+        "takerName" : "String",
+        "takerRole" : "String",
+        "takerRoleLabel" : "String"
+      }
+    }
+  },
   "GET /api/v1/invoice-audit-log" : {
     "params" : {
       "query-object" : {
@@ -2771,6 +3074,10 @@
                 "mode" : "String",
                 "nextAttemptEstimate" : "OffsetDateTime",
                 "nsu" : {
+                  "firstLoad" : {
+                    "estimatedEndAt" : "OffsetDateTime",
+                    "remainingNsu" : "long"
+                  },
                   "gap" : {
                     "from" : "Long",
                     "to" : "Long"
@@ -2980,6 +3287,10 @@
           "mode" : "String",
           "nextAttemptEstimate" : "OffsetDateTime",
           "nsu" : {
+            "firstLoad" : {
+              "estimatedEndAt" : "OffsetDateTime",
+              "remainingNsu" : "long"
+            },
             "gap" : {
               "from" : "Long",
               "to" : "Long"
@@ -3087,6 +3398,28 @@
       "statusReason" : "String"
     }
   },
+  "GET /api/v1/platform/capture-panel/nsu" : {
+    "params" : {
+      "query:date" : {
+        "type" : "LocalDate",
+        "required" : false
+      }
+    },
+    "response" : {
+      "date" : "LocalDate",
+      "discardedTooOld" : "long",
+      "fetched" : "long",
+      "firmsInParallel" : "int",
+      "firmsOnNsu" : "int",
+      "gaps" : "int",
+      "parseErrors" : "long",
+      "requests" : "long",
+      "skippedNsu" : "long",
+      "storedNew" : "long",
+      "unmatched" : "long",
+      "unsupportedCfe" : "long"
+    }
+  },
   "GET /api/v1/platform/firms" : {
     "params" : {
       "query:status" : {
@@ -3169,6 +3502,86 @@
       },
       "totalElements" : "long",
       "totalPages" : "int"
+    }
+  },
+  "GET /api/v1/platform/firms/{firmId}/capture-providers" : {
+    "params" : {
+      "path:firmId" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : {
+      "effectiveMode" : "String",
+      "enabled" : "boolean",
+      "firmId" : "java.util.UUID",
+      "mode" : "String",
+      "nsuEnabledInEnvironment" : "boolean",
+      "overdue" : "boolean",
+      "parallelDays" : "int",
+      "parallelExit" : {
+        "approvedAt" : "OffsetDateTime",
+        "approvedBy" : "String",
+        "kind" : "String",
+        "reason" : "String"
+      },
+      "parallelUntil" : "LocalDate",
+      "providerKey" : "String",
+      "ready" : "boolean",
+      "requiredDays" : "int",
+      "streakDays" : "int",
+      "validFrom" : "LocalDate"
+    }
+  },
+  "GET /api/v1/platform/firms/{firmId}/capture-providers/parallel-report" : {
+    "params" : {
+      "path:firmId" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "query:days" : {
+        "type" : "Integer",
+        "required" : false
+      }
+    },
+    "response" : {
+      "crossesMonthTurn" : "boolean",
+      "days" : {
+        "array" : {
+          "checkDate" : "LocalDate",
+          "checks" : {
+            "countShortfall" : "int",
+            "countShortfallByType" : {
+              "NFCE" : "int",
+              "NFE" : "int",
+              "NFSE" : "Integer"
+            },
+            "countsMissing" : "int",
+            "cteCountDiff" : "int",
+            "onlyPeriod" : "int",
+            "onlyPeriodByType" : {
+              "NFCE" : "int",
+              "NFE" : "int",
+              "NFSE" : "Integer"
+            },
+            "pendingReadFailures" : "int",
+            "periodEventsFound" : "int",
+            "streamHealthy" : "boolean",
+            "upToDateRatio" : "BigDecimal"
+          },
+          "failingChecks" : {
+            "array" : "String"
+          },
+          "result" : "String"
+        }
+      },
+      "effectiveMode" : "String",
+      "firmId" : "java.util.UUID",
+      "overdue" : "boolean",
+      "parallelUntil" : "LocalDate",
+      "ready" : "boolean",
+      "requiredDays" : "int",
+      "streakDays" : "int"
     }
   },
   "GET /api/v1/platform/firms/{id}/events" : {
@@ -4154,6 +4567,225 @@
         "enum" : [ "\"ACTIVE\"", "\"INACTIVE\"", "\"CANCELED\"" ]
       },
       "syncWarning" : "String"
+    }
+  },
+  "GET /api/v1/terms-acceptance" : {
+    "params" : { },
+    "response" : {
+      "acceptedAt" : "LocalDateTime",
+      "acceptedVersion" : "String",
+      "canAccept" : "boolean",
+      "currentVersion" : "String",
+      "dpaUrl" : "String",
+      "privacyUrl" : "String",
+      "required" : "boolean",
+      "termsUrl" : "String"
+    }
+  },
+  "GET /api/v1/transport-documents" : {
+    "params" : {
+      "query:companyId" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:issuedFrom" : {
+        "type" : "LocalDate",
+        "required" : false
+      },
+      "query:issuedTo" : {
+        "type" : "LocalDate",
+        "required" : false
+      },
+      "query:roles" : {
+        "multi" : true,
+        "type" : "String",
+        "required" : false
+      },
+      "query:status" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:nfeAccessKey" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:search" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:page" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "0"
+      },
+      "query:size" : {
+        "type" : "int",
+        "required" : false,
+        "default" : "50"
+      },
+      "query:sort" : {
+        "type" : "String",
+        "required" : false
+      }
+    },
+    "response" : {
+      "content" : {
+        "array" : {
+          "accessKey" : "String",
+          "destinationUf" : "String",
+          "icmsAmount" : "BigDecimal",
+          "id" : "java.util.UUID",
+          "issueDate" : "LocalDateTime",
+          "issuerName" : "String",
+          "linkedNfeCount" : "long",
+          "nfeRefCount" : "long",
+          "number" : "String",
+          "originUf" : "String",
+          "parsed" : "boolean",
+          "primaryRole" : "String",
+          "roles" : {
+            "array" : "String"
+          },
+          "series" : "String",
+          "serviceTotal" : "BigDecimal",
+          "status" : "String",
+          "takerName" : "String",
+          "takerRole" : "String",
+          "takerRoleLabel" : "String"
+        }
+      },
+      "empty" : "boolean",
+      "first" : "boolean",
+      "last" : "boolean",
+      "number" : "int",
+      "numberOfElements" : "int",
+      "pageable" : {
+        "offset" : "long",
+        "pageNumber" : "int",
+        "pageSize" : "int",
+        "paged" : "boolean",
+        "sort" : {
+          "empty" : "boolean",
+          "sorted" : "boolean",
+          "unsorted" : "boolean"
+        },
+        "unpaged" : "boolean"
+      },
+      "size" : "int",
+      "sort" : {
+        "empty" : "boolean",
+        "sorted" : "boolean",
+        "unsorted" : "boolean"
+      },
+      "totalElements" : "long",
+      "totalPages" : "int"
+    }
+  },
+  "GET /api/v1/transport-documents/{id}" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : {
+      "accessKey" : "String",
+      "amountReceivable" : "BigDecimal",
+      "canceledAt" : "LocalDateTime",
+      "cargoValue" : "BigDecimal",
+      "cfop" : "String",
+      "cteType" : "String",
+      "cteTypeLabel" : "String",
+      "destinationUf" : "String",
+      "events" : {
+        "array" : {
+          "date" : "LocalDateTime",
+          "type" : "String"
+        }
+      },
+      "icms" : {
+        "amount" : "BigDecimal",
+        "base" : "BigDecimal",
+        "cst" : "String",
+        "group" : "String",
+        "rate" : "BigDecimal"
+      },
+      "icmsAmount" : "BigDecimal",
+      "id" : "java.util.UUID",
+      "issueDate" : "LocalDateTime",
+      "issuer" : {
+        "document" : "String",
+        "documentType" : "String",
+        "name" : "String",
+        "uf" : "String"
+      },
+      "issuerName" : "String",
+      "linkedNfeCount" : "long",
+      "modal" : "String",
+      "modalLabel" : "String",
+      "nfeRefCount" : "long",
+      "nfeRefs" : {
+        "array" : {
+          "fiscalDocumentType" : "String",
+          "nfeIssuerName" : "String",
+          "nfeNumber" : "String",
+          "referencedAccessKey" : "String",
+          "referencedDocumentId" : "java.util.UUID"
+        }
+      },
+      "number" : "String",
+      "operationNature" : "String",
+      "originUf" : "String",
+      "parsed" : "boolean",
+      "primaryRole" : "String",
+      "receiver" : {
+        "document" : "String",
+        "documentType" : "String",
+        "name" : "String",
+        "uf" : "String"
+      },
+      "recipient" : {
+        "document" : "String",
+        "documentType" : "String",
+        "name" : "String",
+        "uf" : "String"
+      },
+      "roles" : {
+        "array" : "String"
+      },
+      "route" : {
+        "destinationCityCode" : "String",
+        "destinationUf" : "String",
+        "originCityCode" : "String",
+        "originUf" : "String"
+      },
+      "sender" : {
+        "document" : "String",
+        "documentType" : "String",
+        "name" : "String",
+        "uf" : "String"
+      },
+      "series" : "String",
+      "serviceTotal" : "BigDecimal",
+      "serviceType" : "String",
+      "serviceTypeLabel" : "String",
+      "shipper" : {
+        "document" : "String",
+        "documentType" : "String",
+        "name" : "String",
+        "uf" : "String"
+      },
+      "status" : "String",
+      "taker" : {
+        "document" : "String",
+        "documentType" : "String",
+        "name" : "String",
+        "uf" : "String"
+      },
+      "takerName" : "String",
+      "takerRole" : "String",
+      "takerRoleLabel" : "String",
+      "xmlAvailable" : "boolean"
     }
   },
   "GET /api/v1/users" : {
@@ -7060,6 +7692,50 @@
       "status" : "String"
     }
   },
+  "POST /api/v1/platform/firms/{firmId}/capture-providers/parallel-check/run" : {
+    "params" : {
+      "path:firmId" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : {
+      "queued" : "boolean"
+    }
+  },
+  "POST /api/v1/platform/firms/{firmId}/capture-providers/parallel-exit" : {
+    "params" : {
+      "path:firmId" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "kind" : "String",
+        "reason" : "String"
+      }
+    },
+    "response" : {
+      "effectiveMode" : "String",
+      "enabled" : "boolean",
+      "firmId" : "java.util.UUID",
+      "mode" : "String",
+      "nsuEnabledInEnvironment" : "boolean",
+      "overdue" : "boolean",
+      "parallelDays" : "int",
+      "parallelExit" : {
+        "approvedAt" : "OffsetDateTime",
+        "approvedBy" : "String",
+        "kind" : "String",
+        "reason" : "String"
+      },
+      "parallelUntil" : "LocalDate",
+      "providerKey" : "String",
+      "ready" : "boolean",
+      "requiredDays" : "int",
+      "streakDays" : "int",
+      "validFrom" : "LocalDate"
+    }
+  },
   "POST /api/v1/platform/firms/{id}/access/{action}" : {
     "params" : {
       "path:id" : {
@@ -7430,6 +8106,23 @@
         "enum" : [ "\"ACTIVE\"", "\"INACTIVE\"", "\"CANCELED\"" ]
       },
       "syncWarning" : "String"
+    }
+  },
+  "POST /api/v1/terms-acceptance" : {
+    "params" : {
+      "body" : {
+        "termsVersion" : "String"
+      }
+    },
+    "response" : {
+      "acceptedAt" : "LocalDateTime",
+      "acceptedVersion" : "String",
+      "canAccept" : "boolean",
+      "currentVersion" : "String",
+      "dpaUrl" : "String",
+      "privacyUrl" : "String",
+      "required" : "boolean",
+      "termsUrl" : "String"
     }
   },
   "POST /api/v1/users" : {
@@ -8096,6 +8789,41 @@
       }
     }
   },
+  "PUT /api/v1/platform/firms/{firmId}/capture-providers" : {
+    "params" : {
+      "path:firmId" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "mode" : "String",
+        "parallel" : "Boolean",
+        "parallelUntil" : "LocalDate",
+        "providerKey" : "String"
+      }
+    },
+    "response" : {
+      "effectiveMode" : "String",
+      "enabled" : "boolean",
+      "firmId" : "java.util.UUID",
+      "mode" : "String",
+      "nsuEnabledInEnvironment" : "boolean",
+      "overdue" : "boolean",
+      "parallelDays" : "int",
+      "parallelExit" : {
+        "approvedAt" : "OffsetDateTime",
+        "approvedBy" : "String",
+        "kind" : "String",
+        "reason" : "String"
+      },
+      "parallelUntil" : "LocalDate",
+      "providerKey" : "String",
+      "ready" : "boolean",
+      "requiredDays" : "int",
+      "streakDays" : "int",
+      "validFrom" : "LocalDate"
+    }
+  },
   "PUT /api/v1/platform/firms/{id}/contact" : {
     "params" : {
       "path:id" : {
@@ -8462,6 +9190,41 @@
       "IsSuccess" : "boolean",
       "StatusCode" : "int"
     }
+  },
+  "~third-party feign:siegNsuClient GET /api/v1/consultar-nsu produces=[application/json]" : {
+    "params" : {
+      "header:X-API-Key" : {
+        "type" : "String",
+        "required" : true
+      }
+    },
+    "response" : "feign.Response"
+  },
+  "~third-party feign:siegNsuClient POST /api/v1/baixar-xml/nsu produces=[application/json]" : {
+    "params" : {
+      "header:X-API-Key" : {
+        "type" : "String",
+        "required" : true
+      },
+      "body" : {
+        "Nsu" : "long"
+      }
+    },
+    "response" : "feign.Response"
+  },
+  "~third-party feign:siegNsuClient POST /api/v1/baixar-xml/nsu/lote produces=[application/json]" : {
+    "params" : {
+      "header:X-API-Key" : {
+        "type" : "String",
+        "required" : true
+      },
+      "body" : {
+        "NumerosNsu" : {
+          "array" : "Long"
+        }
+      }
+    },
+    "response" : "feign.Response"
   },
   "~third-party feign:siegTokenClient POST /api/v1/create-jwt consumes=[application/json] produces=[application/json]" : {
     "params" : {

@@ -47,6 +47,35 @@ public class CaptureStreamStatsRepository {
                 + " ON DUPLICATE KEY UPDATE " + updates + ", last_modified_date = :now", params);
     }
 
+    /**
+     * N2-RN-42 and 07a, one upsert per cycle: the day's scheduled ticks, those that ended up to date (C5) and the most
+     * failures in a row the stream had (C4, only grows).
+     */
+    public void recordTick(String streamId, LocalDate day, int ticks, int ticksUpToDate, int consecutiveFailures,
+                           LocalDateTime now) {
+        jdbc.update("INSERT INTO capture_stream_daily_stats (id, stream_id, stat_date, ticks, ticks_up_to_date,"
+                        + " max_consecutive_failures, created_date) VALUES (:id, :streamId, :day, :ticks, :upToDate, :failures, :now)"
+                        + " ON DUPLICATE KEY UPDATE ticks = ticks + :ticks, ticks_up_to_date = ticks_up_to_date + :upToDate,"
+                        + " max_consecutive_failures = GREATEST(max_consecutive_failures, :failures), last_modified_date = :now",
+                new MapSqlParameterSource().addValue("id", UUID.randomUUID().toString()).addValue("streamId", streamId)
+                        .addValue("day", java.sql.Date.valueOf(day)).addValue("ticks", ticks).addValue("upToDate", ticksUpToDate)
+                        .addValue("failures", consecutiveFailures).addValue("now", Timestamp.valueOf(now)));
+    }
+
+    /** The criterion's counters of one stream on a day (all 0 without a row). */
+    public DayCounters day(String streamId, LocalDate day) {
+        List<DayCounters> rows = jdbc.query("SELECT ticks, ticks_up_to_date, period_events_found, max_consecutive_failures"
+                        + " FROM capture_stream_daily_stats WHERE stream_id = :streamId AND stat_date = :day",
+                new MapSqlParameterSource().addValue("streamId", streamId).addValue("day", java.sql.Date.valueOf(day)),
+                (rs, i) -> new DayCounters(rs.getInt("ticks"), rs.getInt("ticks_up_to_date"), rs.getInt("period_events_found"),
+                        rs.getInt("max_consecutive_failures")));
+        return rows.isEmpty() ? new DayCounters(0, 0, 0, 0) : rows.getFirst();
+    }
+
+    /** The counters of a day the exit criterion reads (N2-RN-07, 07a, 07b). */
+    public record DayCounters(int ticks, int ticksUpToDate, int periodEventsFound, int maxConsecutiveFailures) {
+    }
+
     /** The sum of each counter over the streams on a day (the platform's aggregate panel). */
     public Map<String, Long> totals(Collection<String> streamIds, LocalDate day) {
         Map<String, Long> totals = new LinkedHashMap<>();

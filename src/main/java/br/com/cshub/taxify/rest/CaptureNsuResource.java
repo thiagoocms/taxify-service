@@ -4,8 +4,10 @@ import br.com.cshub.taxify.constants.AppConstants;
 import br.com.cshub.taxify.dto.capture.NsuDTOs;
 import br.com.cshub.taxify.dto.capture.PeriodRequestDTO;
 import br.com.cshub.taxify.enumerated.Permission;
+import br.com.cshub.taxify.security.AdminOnly;
 import br.com.cshub.taxify.security.RequiresPermission;
 import br.com.cshub.taxify.service.capture.nsu.NsuPanelService;
+import br.com.cshub.taxify.service.capture.nsu.NsuParallelReportService;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,8 +28,11 @@ public class CaptureNsuResource {
 
     private final NsuPanelService service;
 
-    public CaptureNsuResource(NsuPanelService service) {
+    private final NsuParallelReportService reportService;
+
+    public CaptureNsuResource(NsuPanelService service, NsuParallelReportService reportService) {
         this.service = service;
+        this.reportService = reportService;
     }
 
     /** 400 {@code error.capture.filter.invalid} ({@code invalidField}) for a bad period, type, side, page, size or sort. */
@@ -51,6 +56,16 @@ public class CaptureNsuResource {
                                                                       @RequestParam(defaultValue = "0") int page,
                                                                       @RequestParam(defaultValue = "50") int size) {
         return ResponseEntity.ok(service.comparisonKeys(companyId, period, documentType, side, kind, page, size));
+    }
+
+    /**
+     * The exit criterion of the firm's own parallel (N2-RN-04 to 08, {@code days}: 60, at most 120) - the whole firm,
+     * so the ADMIN only (FISCAL: 403). The detail by company and key stays in {@code /nsu-comparison}.
+     */
+    @AdminOnly
+    @GetMapping("/nsu-parallel")
+    public ResponseEntity<NsuDTOs.ParallelReport> parallelReport(@RequestParam(required = false) Integer days) {
+        return ResponseEntity.ok(reportService.firmReport(days));
     }
 
     /** The period queue, newest first. {@code status}: PENDING, RUNNING, DONE, FAILED; {@code origin}: the origins. */

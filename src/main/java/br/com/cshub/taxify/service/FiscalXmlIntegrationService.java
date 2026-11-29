@@ -35,6 +35,7 @@ import br.com.cshub.taxify.mapper.fiscaldocument.LegacySourceNames;
 import br.com.cshub.taxify.repository.FiscalDocumentRepository;
 import br.com.cshub.taxify.repository.GoodsInvoiceRepository;
 import br.com.cshub.taxify.service.capture.CaptureCountsService;
+import br.com.cshub.taxify.service.capture.PeriodEventsListener;
 import br.com.cshub.taxify.dto.fiscalxml.*;
 import br.com.cshub.taxify.dto.sieg.XmlDownloadFilterDTO;
 import br.com.cshub.taxify.dto.sieg.XmlDownloadResultDTO;
@@ -61,6 +62,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -158,6 +160,8 @@ public class FiscalXmlIntegrationService {
         this.messageService = messageService;
         this.properties = properties;
     }
+
+    private PeriodEventsListener periodEventsListener;
 
     @Autowired(required = false)
     public void setClock(Clock clock) {
@@ -266,6 +270,7 @@ public class FiscalXmlIntegrationService {
         }
 
         SiegDocumentCounts counts = countDocuments(company, request, apiKey);
+        recordOtherTypeCounts(company, side, month, counts);
         int totalSieg = counts == null ? -1 : counts.nfe();
 
         XmlDownloadResultDTO result;
@@ -394,6 +399,7 @@ public class FiscalXmlIntegrationService {
             return new SiegSideOutcome(none, true, null, null);
         }
         YearMonth month = YearMonth.from(from);
+        recordOtherTypeCounts(company, side, month, counts);
         CaptureSide captureSide = side.captureSide();
         CaptureCounts control = countsService.siegNfe(company);
         int knownGap = control.knownGap(captureSide, month);
@@ -447,6 +453,13 @@ public class FiscalXmlIntegrationService {
      * SIEG's count for the side's filter (NF-e and NFS-e); null = the count failed (RN-07: the download goes on). Always
      * from Skip 0 and without BaixarEventos: the whole window, notes only - comparable with what's stored.
      */
+    /** N2-RN-06: the NFC-e and CT-e of the same count answer, kept for the parallel's exit criterion (no extra call). */
+    private void recordOtherTypeCounts(Company company, FiscalXmlSide side, YearMonth month, SiegDocumentCounts counts) {
+        if (counts != null && month != null) {
+            countsService.recordOtherTypeCounts(company, side.captureSide(), month, counts.nfce(), counts.cte());
+        }
+    }
+
     private SiegDocumentCounts countDocuments(Company company, SiegDownloadXmlsRequest request, String apiKey) {
         try {
             SiegDownloadXmlsRequest countRequest = new SiegDownloadXmlsRequest(request.xmlType(), request.take(), 0,
@@ -638,6 +651,12 @@ public class FiscalXmlIntegrationService {
     /** @param names the name of each XML in the upload's package (null = a capture: no rejection listed) */
     private XmlDownloadResultDTO persistAll(Company company, List<byte[]> xmlContents, List<String> names, DocumentSourceKey source,
                                             RetrievalMode mode, boolean withItems) {
+        return persistAll(company, xmlContents, names, source, mode, withItems, null);
+    }
+
+    /** @param onNewEvent told of each event stored new (null = nobody asks) */
+    private XmlDownloadResultDTO persistAll(Company company, List<byte[]> xmlContents, List<String> names, DocumentSourceKey source,
+                                            RetrievalMode mode, boolean withItems, Consumer<FiscalEventData> onNewEvent) {
         List<XmlDownloadResultDTO.Rejection> rejections = new ArrayList<>();
         List<Runnable> referenceWrites = new ArrayList<>();
         int persistedNew = 0;
@@ -655,6 +674,9 @@ public class FiscalXmlIntegrationService {
             if (event.isPresent()) {
                 if (eventService.record(company, event.get())) {
                     events++;
+                    if (onNewEvent != null) {
+                        onNewEvent.accept(event.get());
+                    }
                 }
                 continue;
             }
@@ -881,19 +903,46 @@ public class FiscalXmlIntegrationService {
         String cnpj = DocumentNumbers.onlyDigits(company.getDocument().getNumber());
         String apiKey = firmIntegrationService.getApiKey(company.getAccountingFirm().getId(), IntegrationType.SIEG);
         int events = 0;
+        OldEvents oldEvents = new OldEvents(LocalDateTime.now(clock));
         for (int page = 0; page < EVENT_SWEEP_MAX_PAGES; page++) {
             SiegDownloadXmlsRequest request = new SiegDownloadXmlsRequest(TIPO_XML_NFE, PAGE_SIZE, page * PAGE_SIZE,
                     startOfDayUtc(from), endOfDayUtc(to),
                     side == FiscalXmlSide.ISSUED ? cnpj : null,
                     side == FiscalXmlSide.RECEIVED ? cnpj : null,
                     true);
-            XmlDownloadResultDTO result = persistAll(company, siegClient.downloadXmls(request, apiKey), DocumentSourceKey.SIEG);
+            XmlDownloadResultDTO result = persistAll(company, siegClient.downloadXmls(request, apiKey), null,
+                    DocumentSourceKey.SIEG, DocumentSourceKey.SIEG.currentRetrievalMode(), true, oldEvents::record);
             events += result.totalEventsRecorded();
             if (result.totalXmlsCounted() < PAGE_SIZE) {
                 break;
             }
         }
+        if (oldEvents.count > 0 && periodEventsListener != null) {
+            periodEventsListener.oldEventsFound(company.getAccountingFirm().getId(), oldEvents.count);
+        }
         return events;
+    }
+
+    /** N2-RN-07: the new events of a sweep whose {@code dhEvento} is more than 24 h before they were stored. */
+    private static final class OldEvents {
+        private final LocalDateTime before;
+        private int count;
+
+        OldEvents(LocalDateTime now) {
+            this.before = now.minusHours(24);
+        }
+
+        void record(FiscalEventData event) {
+            if (event.eventAt() != null && event.eventAt().isBefore(before)) {
+                count++;
+            }
+        }
+    }
+
+    /** N2-RN-07 (C3): told of the old events the sweep found - the NSU's parallel counts them; absent = nobody counts. */
+    @Autowired(required = false)
+    public void setPeriodEventsListener(PeriodEventsListener periodEventsListener) {
+        this.periodEventsListener = periodEventsListener;
     }
 
     /**

@@ -6,9 +6,17 @@ import br.com.cshub.taxify.domain.capture.nsu.NsuAdvance;
 import br.com.cshub.taxify.domain.capture.nsu.NsuCounters;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.enumerated.CaptureLane;
+import br.com.cshub.taxify.enumerated.CaptureStreamCode;
 import br.com.cshub.taxify.enumerated.IntegrationType;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
+import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.repository.AccountingFirmRepository;
+import br.com.cshub.taxify.repository.CompanyRepository;
+import br.com.cshub.taxify.service.FiscalXmlIntegrationService;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import javax.sql.DataSource;
+import java.sql.PreparedStatement;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.service.FirmIntegrationService;
 import br.com.cshub.taxify.service.capture.ProviderRateLimiter;
@@ -47,7 +55,7 @@ import java.nio.file.Path;
 import java.nio.file.Files;
 import java.util.stream.Stream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
+import java.io.UncheckedIOException;
 import br.com.cshub.taxify.support.IntegrationTest;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
@@ -71,7 +79,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "efisco.certidao.enabled=false", "taxify.cte.link-enabled=false", "taxify.cte.reparse-enabled=false",
         "taxify.sieg-nsu.enabled=true", "taxify.sieg-nsu.cron=-", "taxify.sieg-nsu.max-retries=2",
         "taxify.sieg-nsu.start-margin-min=5", "taxify.sieg-nsu.rate-limited-retries=3",
-        "spring.datasource.hikari.maximum-pool-size=6"
+        "spring.datasource.hikari.maximum-pool-size=6",
+        // a row lock not granted fails in 3 s instead of 50 (the lock wait test of B-N2-09)
+        "spring.datasource.hikari.connection-init-sql=SET SESSION innodb_lock_wait_timeout = 3"
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class NsuCaptureIntegrationTest {
@@ -113,6 +123,14 @@ class NsuCaptureIntegrationTest {
     private AccountingFirmRepository firmRepository;
     @Autowired
     private MutableClock clock;
+    @Autowired
+    private CompanyRepository companyRepository;
+    @Autowired
+    private FiscalXmlIntegrationService ingestion;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+    @Autowired
+    private DataSource dataSource;
 
     private UUID firmId;
     private UUID company1;
@@ -559,5 +577,107 @@ class NsuCaptureIntegrationTest {
         assertThat(tasks).hasSize(4);
         assertThat(tasks).allSatisfy(task -> assertThat(task.get("company_id")).isEqualTo(newcomer.toString()));
         assertThat(tasks.stream().map(task -> task.get("month")).distinct()).containsExactly("2026-10", "2026-11");
+    }
+
+    // ------------------------------------------------------------------ B-N2-09 (N2-RN-27): measure and lock waits
+
+    @Test
+    void aCycleRecordsItsPaceAndTheEndOfTheFirstLoad() {
+        cursorAt(100);
+        for (int i = 0; i < 6; i++) {
+            sieg.documents.put(101L + i, NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", 301 + i));
+        }
+        sieg.first = 1;
+        sieg.last = 106;
+
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+
+        CaptureStreamRepository.Stream after = stream();
+        assertThat(after.lastCycleNsus()).isEqualTo(6);
+        assertThat(after.lastCycleMs()).isNotNull().isGreaterThanOrEqualTo(0);
+        assertThat(after.firstLoadDoneAt()).as("up to date for the first time").isNotNull();
+
+        // a cycle with nothing to do keeps the last measure
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(stream().lastCycleNsus()).isEqualTo(6);
+        assertThat(stream().firstLoadDoneAt()).isEqualTo(after.firstLoadDoneAt());
+        // N2-RN-42 (C5): both scheduled ticks ended up to date; N2-RN-36: no failure in a row
+        assertThat(stats()).containsEntry("ticks", 2).containsEntry("ticks_up_to_date", 2);
+        assertThat(stream().consecutiveFailures()).isZero();
+    }
+
+    @Test
+    void failuresInARowAreCountedAndAGoodCycleZeroesThem() {
+        cursorAt(100);
+        sieg.first = 1;
+        sieg.last = 100;
+        jdbc.update("UPDATE firm_integrations SET api_key = NULL WHERE accounting_firm_id = ?", firmId.toString());
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(stream().consecutiveFailures()).isEqualTo(2);
+        assertThat(stats()).containsEntry("max_consecutive_failures", 2).containsEntry("ticks", 2)
+                .containsEntry("ticks_up_to_date", 0);
+    }
+
+    /**
+     * The production {@code batch.failed} with {@code CannotAcquireLockException}: a period transaction that upserted the
+     * SIEG/PERIOD origin of a note (the event sweep keeps its transaction across pages) holds the next-key lock of that
+     * row, and the NSU's insert of the SIEG/NSU origin of the same note ('NSU' &lt; 'PERIOD' in the unique key) waits on
+     * that gap. The batch is given back without STORE_FAILED and is stored on the next cycle.
+     */
+    @Test
+    void aBatchWaitingOnARowLockOfThePeriodModeIsRetriedWithoutAFailure() throws Exception {
+        byte[] xml = NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", 401);
+        Company company = companyRepository.findById(company1).orElseThrow();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                ingestion.ingestCaptured(company, List.of(xml), DocumentSourceKey.SIEG, RetrievalMode.PERIOD));
+        String document = jdbc.queryForObject("SELECT document_id FROM fiscal_document_sources WHERE company_id = ?"
+                + " AND source = 'SIEG' AND retrieval_mode = 'PERIOD'", String.class, company1.toString());
+        cursorAt(400);
+        sieg.documents.put(401L, xml);
+        sieg.first = 1;
+        sieg.last = 401;
+
+        NsuCaptureService.CycleResult waited;
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            try (PreparedStatement upsert = holder.prepareStatement("INSERT INTO fiscal_document_sources (id, document_id,"
+                    + " company_id, source, retrieval_mode, first_seen_at, last_seen_at) VALUES (?, ?, ?, 'SIEG', 'PERIOD', ?, ?)"
+                    + " ON DUPLICATE KEY UPDATE last_seen_at = GREATEST(last_seen_at, ?)")) {
+                Timestamp at = Timestamp.valueOf(NOW);
+                upsert.setString(1, UUID.randomUUID().toString());
+                upsert.setString(2, document);
+                upsert.setString(3, company1.toString());
+                upsert.setTimestamp(4, at);
+                upsert.setTimestamp(5, at);
+                upsert.setTimestamp(6, at);
+                upsert.executeUpdate();
+            }
+            waited = captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+            assertThat(waited.status()).isEqualTo(NsuCaptureService.Status.DONE);
+            assertThat(waited.cursorTo()).as("the batch was given back").isEqualTo(400);
+            assertThat(jdbc.queryForMap("SELECT failure_code FROM capture_stream WHERE scope_id = ?", firmId.toString()))
+                    .containsEntry("failure_code", null);
+            assertThat(stream().lockWaitCycles()).isEqualTo(1);
+            assertThat(stream().consecutiveFailures()).isZero();
+
+            // the 3rd cycle in a row stuck on the lock (TAXIFY_SIEG_NSU_LOCK_WAIT_CYCLES_TO_FAIL = 3) is a failure
+            assertThat(captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED).status())
+                    .isEqualTo(NsuCaptureService.Status.DONE);
+            NsuCaptureService.CycleResult third = captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+            assertThat(third.status()).isEqualTo(NsuCaptureService.Status.FAILED);
+            assertThat(third.failure()).isEqualTo(CaptureStreamCode.STORE_FAILED);
+            assertThat(stream().failureCode()).isEqualTo("STORE_FAILED");
+            assertThat(stream().consecutiveFailures()).isEqualTo(1);
+            assertThat(stats()).containsEntry("max_consecutive_failures", 1);
+            holder.rollback();
+        }
+
+        NsuCaptureService.CycleResult next = captureService.runCycle(firmId, NsuCaptureService.Trigger.SCHEDULED);
+        assertThat(next.cursorTo()).isEqualTo(401);
+        assertThat(stream().lockWaitCycles()).isZero();
+        assertThat(stream().consecutiveFailures()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_document_sources WHERE document_id = ? AND source = 'SIEG'"
+                + " AND retrieval_mode = 'NSU'", Integer.class, document)).isEqualTo(1);
     }
 }

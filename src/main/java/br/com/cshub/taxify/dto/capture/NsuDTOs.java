@@ -1,7 +1,13 @@
 package br.com.cshub.taxify.dto.capture;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /** The NSU screens of the capture panel and of the platform (spec captura SIEG por NSU, section 6). */
@@ -42,14 +48,63 @@ public final class NsuDTOs {
      * The firm's choice and the mode in effect today ({@code PERIOD}, {@code PARALLEL} or {@code NSU}), plus the
      * environment: {@code nsuEnabledInEnvironment} ({@code TAXIFY_SIEG_NSU_ENABLED}; off = every firm captures by period)
      * and {@code parallelDays} ({@code TAXIFY_SIEG_NSU_PARALLEL_DAYS}, the default length of the parallel).
+     * Fase 2 (N2-RN-01, 02, 08): {@code parallelUntil} is the target date; {@code parallelExit} the approval (null =
+     * not approved); {@code overdue} = in the parallel past the target date; {@code ready}, {@code streakDays} and
+     * {@code requiredDays} = the exit criterion.
      */
     public record CaptureProvider(UUID firmId, String providerKey, String mode, boolean enabled, LocalDate validFrom,
                                   LocalDate parallelUntil, String effectiveMode, boolean nsuEnabledInEnvironment,
-                                  int parallelDays) {
+                                  int parallelDays, ParallelExit parallelExit, boolean overdue, boolean ready, int streakDays,
+                                  int requiredDays) {
+    }
+
+    /**
+     * The exit criterion of a firm's parallel (N2-RN-04 to 08, spec section 6.1): the state today and the days, newest
+     * first. Counts only.
+     */
+    public record ParallelReport(UUID firmId, String effectiveMode, LocalDate parallelUntil, boolean overdue, boolean ready,
+                                 int streakDays, int requiredDays, boolean crossesMonthTurn, List<ParallelDay> days) {
+    }
+
+    /** One day of the criterion: {@code result} PASSED, FAILED or SKIPPED; {@code failingChecks} C1..C5. */
+    public record ParallelDay(LocalDate checkDate, String result, ParallelChecks checks, List<String> failingChecks) {
+    }
+
+    /** The numbers of a day. {@code upToDateRatio}: 4 places, HALF_UP (null = no tick that day). */
+    public record ParallelChecks(int onlyPeriod, ByType onlyPeriodByType, int countShortfall, ByType countShortfallByType,
+                                 int countsMissing, int cteCountDiff, int periodEventsFound, boolean streamHealthy,
+                                 BigDecimal upToDateRatio, int pendingReadFailures) {
+    }
+
+    /** A count by document type ({@code NFSE} null where it does not apply). */
+    public record ByType(@JsonProperty("NFE") int nfe, @JsonProperty("NFCE") int nfce,
+                         @JsonProperty("NFSE") @JsonInclude(JsonInclude.Include.NON_NULL) Integer nfse) {
+    }
+
+    /** {@code POST .../parallel-check/run}: the run is in the queue (the minute routine does it). */
+    public record ParallelCheckQueued(boolean queued) {
+    }
+
+    /** The exit of the parallel (N2-RN-02): {@code approvedAt} in UTC, {@code kind} and {@code reason} of closed lists. */
+    public record ParallelExit(OffsetDateTime approvedAt, String approvedBy, String kind, String reason) {
+    }
+
+    /**
+     * {@code POST /platform/firms/{firmId}/capture-providers/parallel-exit}: {@code kind} {@code CRITERIA_MET} or
+     * {@code OVERRIDE}; {@code reason} (closed list) required with {@code OVERRIDE}.
+     */
+    public record ParallelExitRequest(String kind, String reason) {
     }
 
     /** The SIEG channel's NSU on the panel: {@code lagNsu} = provider's last NSU - cursor (of the firm). */
-    public record PanelNsu(Long lagNsu, java.time.OffsetDateTime lastSuccessAt, Gap gap, Parallel parallel) {
+    public record PanelNsu(Long lagNsu, OffsetDateTime lastSuccessAt, Gap gap, Parallel parallel, FirstLoad firstLoad) {
+    }
+
+    /**
+     * N2-RN-27/38: the first load in progress (null once the stream got up to date): {@code remainingNsu} = the lag,
+     * {@code estimatedEndAt} at the pace of the last measured cycle (null = not measured yet).
+     */
+    public record FirstLoad(long remainingNsu, OffsetDateTime estimatedEndAt) {
     }
 
     public record Gap(Long from, Long to) {
