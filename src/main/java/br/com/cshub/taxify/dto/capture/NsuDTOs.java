@@ -30,13 +30,22 @@ public final class NsuDTOs {
                                   long parseErrors, int gaps) {
     }
 
-    /** {@code PUT /platform/firms/{firmId}/capture-providers}: {@code mode} PERIOD or NSU; {@code parallelUntil} optional. */
-    public record CaptureProviderRequest(String providerKey, String mode, LocalDate parallelUntil) {
+    /**
+     * {@code PUT /platform/firms/{firmId}/capture-providers}: {@code mode} PERIOD or NSU; {@code parallelUntil} optional;
+     * {@code parallel} optional - {@code false} with {@code mode=NSU} = NSU direct (no parallel, {@code parallelUntil}
+     * stored null; it cannot come with a {@code parallelUntil}); absent or {@code true} = the behaviour without the field.
+     */
+    public record CaptureProviderRequest(String providerKey, String mode, LocalDate parallelUntil, Boolean parallel) {
     }
 
-    /** The firm's choice and the mode in effect today ({@code PERIOD}, {@code PARALLEL} or {@code NSU}). */
+    /**
+     * The firm's choice and the mode in effect today ({@code PERIOD}, {@code PARALLEL} or {@code NSU}), plus the
+     * environment: {@code nsuEnabledInEnvironment} ({@code TAXIFY_SIEG_NSU_ENABLED}; off = every firm captures by period)
+     * and {@code parallelDays} ({@code TAXIFY_SIEG_NSU_PARALLEL_DAYS}, the default length of the parallel).
+     */
     public record CaptureProvider(UUID firmId, String providerKey, String mode, boolean enabled, LocalDate validFrom,
-                                  LocalDate parallelUntil, String effectiveMode) {
+                                  LocalDate parallelUntil, String effectiveMode, boolean nsuEnabledInEnvironment,
+                                  int parallelDays) {
     }
 
     /** The SIEG channel's NSU on the panel: {@code lagNsu} = provider's last NSU - cursor (of the firm). */
