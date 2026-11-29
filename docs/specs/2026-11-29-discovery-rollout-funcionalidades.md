@@ -6,12 +6,14 @@
 
 ## 0. Status e decisões
 
+> **Decisões do Tony (2026-11-29):** P-RO-01 = (a) construir no Taxify (OpenFeature + OFREP); P-RO-02 = (a) a variável de ambiente continua como teto; P-RO-03 = (a) até `BETA` qualquer admin da plataforma muda pelo console; `GENERAL` (todos) e o kill switch das features marcadas "exige Tony" só com o login dele; P-RO-04 a P-RO-10 pela recomendação. Construção logo após o deploy em curso. **A spec do MVP é [2026-11-29-rollout-funcionalidades-mvp.md](2026-11-29-rollout-funcionalidades-mvp.md).**
+
 | Item | Situação |
 |---|---|
 | Inventário do que existe | Feito (seção 1), conferido no código em 2026-11-29 |
 | Recomendação | **Construir um módulo pequeno no Taxify** (tabelas no MySQL, avaliação em memória), com a interface no formato OpenFeature, e **não** subir Unleash/Flagsmith/GrowthBook na EC2 agora (seção 4) |
-| Bloqueiam a spec do MVP | P-RO-01 (construir × pronto), P-RO-02 (a variável de ambiente continua como teto), P-RO-03 (quem liga no console substitui a "aprovação do Tony na EC2"?) |
-| Têm recomendação aceitável | P-RO-04 a P-RO-10 |
+| Bloqueavam a spec do MVP | P-RO-01, P-RO-02, P-RO-03: **decididas** (quadro acima) |
+| Com recomendação aceita | P-RO-04 a P-RO-10: **decididas pela recomendação** |
 | Regra fiscal | Nenhuma. Não há alíquota, prazo nem cálculo nesta feature |
 
 ## 1. Estado atual: todas as chaves que ligam e desligam funcionalidade
