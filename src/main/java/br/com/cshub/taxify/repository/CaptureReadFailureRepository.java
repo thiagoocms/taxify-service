@@ -105,6 +105,14 @@ public class CaptureReadFailureRepository {
                         .addValue("version", readerVersion).addValue("limit", limit), MAPPER);
     }
 
+    /** The other open rows of the same lot (no NSU known): a lot with two broken documents has two of them. */
+    public List<String> findOpenLotRowIds(String streamId, long lotFrom, long lotTo, String exceptId) {
+        return jdbc.queryForList("SELECT id FROM capture_read_failures WHERE stream_id = :streamId AND lot_from = :from"
+                        + " AND lot_to = :to AND nsu IS NULL AND status IN " + OPEN + " AND id <> :id",
+                new MapSqlParameterSource().addValue("streamId", streamId).addValue("from", lotFrom).addValue("to", lotTo)
+                        .addValue("id", exceptId), String.class);
+    }
+
     /** The row tried again: its new state ({@code closed} for a final one), one more attempt, the request cleared. */
     public int finishAttempt(String id, ReadFailureStatus status, int readerVersion, Instant now) {
         return jdbc.update("UPDATE capture_read_failures SET status = :status, attempts = attempts + 1,"

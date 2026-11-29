@@ -268,7 +268,7 @@ Migrations em Java, `V90_7` em diante (ou o próximo número livre depois da V90
 | V90_10 | `capture_read_failures` (nova) | `id` varchar(36) PK, `stream_id` varchar(36) not null FK, `lot_from` bigint not null, `lot_to` bigint not null, `nsu` bigint null, `reason` varchar(30) not null, `root_element` varchar(40) null, `ingestion_reason` varchar(40) null, `status` varchar(15) not null, `attempts` int not null default 0, `reader_version` int not null, `detected_at`, `last_attempt_at`, `reprocess_requested_at`, `closed_at` datetime(6), auditoria. Índices `idx_crf_stream_status (stream_id, status)`, `idx_crf_status_detected (status, detected_at)`. Volume: dezenas por dia por escritório (25 em ~1,2 milhão no piloto) |
 | V90_10 | `capture_stream_alerts` (nova) | `id`, `stream_id`, `reason` varchar(40), `alert_date` date (Recife), `sent_at` datetime(6). Único `(stream_id, reason, alert_date)` |
 | V90_11 | `firm_integrations` | `api_key_fingerprint char(64) null`, `api_key_validation varchar(15) null`, `api_key_validated_at datetime(6) null`, `provider_documents bigint null`. Único `uk_firm_integration_fingerprint (type, api_key_fingerprint)` (nulos não conflitam no MySQL). **Antes de criar o índice**, a migration conta chaves repetidas entre escritórios (pela comparação do texto, sem logar a chave); se houver, não cria o índice, loga só a quantidade e o deploy para para decisão (CT-N2-11) |
-| *Implementado (onda 1)* | — | Numeração real, uma tabela por migration (`TableMigration`): **V90_7** `firm_capture_providers` (aprovação + `parallel_streak_from`); **V90_8** `capture_stream` só com `last_cycle_nsus`, `last_cycle_ms`, `first_load_done_at` (B-N2-09); **V90_9** `nsu_parallel_checks`; **V90_10** `capture_stream_daily_stats` + `ticks`, `ticks_up_to_date`, `period_events_found`, `max_consecutive_failures`; **V90_11** `capture_stream` + `consecutive_failures` (B-N2-02). As demais (erros de leitura, alertas, `firm_integrations`, o resto da saúde) seguem do V90_12 em diante |
+| *Implementado (onda 1)* | — | Numeração real, uma tabela por migration (`TableMigration`): **V90_7** `firm_capture_providers` (aprovação + `parallel_streak_from`); **V90_8** `capture_stream` só com `last_cycle_nsus`, `last_cycle_ms`, `first_load_done_at` (B-N2-09); **V90_9** `nsu_parallel_checks`; **V90_10** `capture_stream_daily_stats` + `ticks`, `ticks_up_to_date`, `period_events_found`, `max_consecutive_failures`; **V90_11** `capture_stream` + `consecutive_failures` (B-N2-02). As demais (erros de leitura, alertas, `firm_integrations`, o resto da saúde) seguem do V91_8 em diante (V90_12..15 foram renumeradas depois da vitrine): **V91_8** `capture_read_failures`; **V91_9** `capture_stream.last_up_to_date_at`; **V91_10** `capture_stream_alerts`; **V91_11** `capture_stream_daily_stats` + `unsupported_cte_os`, `read_failures_resolved` |
 | — | `capture_period_counts` | Sem coluna nova: linhas novas com `document_type` `NFCE` e `CTE` (N2-RN-06). Conferir se a chave única já inclui `document_type` (a spec da remodelagem diz que sim) |
 
 ## 8. Variáveis de ambiente
@@ -486,6 +486,14 @@ começar junto com o backend) → QA. B-N2-10 só depois da medição.
 | P-N2-11 | A sequência de dias precisa atravessar uma virada de mês? | Sim: a virada muda o mês-limite e o descarte por idade (NSU-RN-23), e é onde um erro apareceria | Sem a exigência, um paralelo de 15 dias pode não passar por nenhuma virada |
 | P-N2-12 | O SIEG tem teto por integrador (JWT) somando os escritórios? | Perguntar ao suporte do SIEG; enquanto isso, monitorar `RATE_LIMITED` | Se houver, entra um limitador global por integrador |
 | P-N2-13 | Tolerância de C1 e C2 | Zero, com `OVERRIDE` por motivo da lista | Uma tolerância percentual (ex.: 0,1% das entregues), com o risco de deixar passar nota perdida |
+
+## Pendências da onda 2 (ficam para a onda 3)
+
+- `CREDENTIAL_CHANGED` (N2-RN-37): a saúde mostra o motivo enquanto o `warning_code` estiver ativo, **sem a janela de 24 h**,
+  porque o fluxo ainda não guarda a hora do aviso; a janela chega com a troca de chave (N2-RN-17, B-N2-07).
+- `FIRST_LOAD_WAITING` (N2-RN-25): existe no enum e na ordenação, mas a onda 2 não o produz; quem o gera é a ordem do tick e
+  a primeira carga por instância (B-N2-08).
+- `INGESTION_REJECTED` grava o motivo `OTHER`: a ingestão ainda não expõe o motivo por documento nas capturas.
 
 ## Decisões do Tony (2026-11-29)
 - **P-N2-01:** o paralelo termina só com aprovação; a data vira meta (recomendação aceita). B-N2-01 liberada.

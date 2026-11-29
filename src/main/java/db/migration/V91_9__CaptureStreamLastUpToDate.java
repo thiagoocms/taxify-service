@@ -6,9 +6,9 @@ package db.migration;
  * lê; um fluxo que já estava em dia ganha o valor no próximo ciclo em dia (5 min). Tabela pequena (uma linha por
  * escritório).
  */
-public class V90_13__CaptureStreamLastUpToDate extends TableMigration {
+public class V91_9__CaptureStreamLastUpToDate extends TableMigration {
 
-    public V90_13__CaptureStreamLastUpToDate() {
+    public V91_9__CaptureStreamLastUpToDate() {
         super("capture_stream");
         lockWaitSeconds(5);
 

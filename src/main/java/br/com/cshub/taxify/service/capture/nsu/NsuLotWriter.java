@@ -46,7 +46,10 @@ public class NsuLotWriter {
     }
 
     /** One XML of the batch with the companies it goes to and whether it is an old event (counted apart). */
-    public record Routed(byte[] xml, NsuRouting.Decision decision) {
+    public record Routed(byte[] xml, NsuRouting.Decision decision, Long nsu) {
+        public Routed(byte[] xml, NsuRouting.Decision decision) {
+            this(xml, decision, null);
+        }
     }
 
     /** The lot's NSU range and the documents of it that were not read (N2-RN-30), written with the advance. */
@@ -108,34 +111,55 @@ public class NsuLotWriter {
 
     /**
      * N2-RN-32: one failure tried again, in one transaction and without touching the cursor - the documents read now are
-     * stored like any other, the failure is closed with {@code status} (or kept {@code STILL_FAILING}) and, for a lot
-     * row, each NSU that still fails becomes a row of its own ({@code stillFailing}, with the NSU).
+     * stored like any other. A lot row closes together with every other open lot row of the same lot
+     * ({@code siblingIds}: a lot with two broken documents has two rows but is asked for once) and each NSU that still
+     * fails (not read, or refused again by the ingestion) becomes a row of its own with the NSU. An NSU row stays
+     * {@code STILL_FAILING} while it fails and is resolved only when nothing failed.
+     *
+     * @return true when nothing failed (resolved)
      */
     @Transactional
-    public NsuCounters storeReprocessed(String streamId, CaptureReadFailureRepository.Row failure, List<Routed> routed,
-                                        List<ReadFailure> stillFailing, ReadFailureStatus status, NsuCounters counters,
-                                        DocumentSourceKey source, LocalDate statDay, Instant now, LocalDateTime nowRecife) {
+    public boolean storeReprocessed(String streamId, CaptureReadFailureRepository.Row failure, List<String> siblingIds,
+                                    List<Routed> routed, List<ReadFailure> stillFailing, NsuCounters counters,
+                                    DocumentSourceKey source, LocalDate statDay, Instant now, LocalDateTime nowRecife) {
         List<ReadFailure> rejected = new ArrayList<>();
         ingest(routed, source, counters, rejected);
-        for (ReadFailure found : stillFailing) {
-            failureRepository.insertStillFailing(streamId, failure.lotFrom(), failure.lotTo(), found,
+        counters.parseErrors = 0; // counted when the documents were first read
+        boolean clean = stillFailing.isEmpty() && rejected.isEmpty();
+        boolean lotRow = failure.nsu() == null;
+        if (lotRow) {
+            for (ReadFailure found : stillFailing) {
+                failureRepository.insertStillFailing(streamId, failure.lotFrom(), failure.lotTo(), found,
+                        FiscalXmlEnvelopeReader.VERSION, now);
+            }
+            for (ReadFailure found : rejected) {
+                failureRepository.insertStillFailing(streamId, failure.lotFrom(), failure.lotTo(), found,
+                        FiscalXmlEnvelopeReader.VERSION, now);
+            }
+            failureRepository.finishAttempt(failure.id(), ReadFailureStatus.RESOLVED, FiscalXmlEnvelopeReader.VERSION, now);
+            for (String sibling : siblingIds) {
+                failureRepository.finishAttempt(sibling, ReadFailureStatus.RESOLVED, FiscalXmlEnvelopeReader.VERSION, now);
+            }
+        } else {
+            failureRepository.finishAttempt(failure.id(), clean ? ReadFailureStatus.RESOLVED : ReadFailureStatus.STILL_FAILING,
                     FiscalXmlEnvelopeReader.VERSION, now);
         }
-        for (ReadFailure found : rejected) {
-            failureRepository.insertStillFailing(streamId, failure.lotFrom(), failure.lotTo(), found,
-                    FiscalXmlEnvelopeReader.VERSION, now);
+        if (clean) {
+            counters.readFailuresResolved += 1 + (lotRow ? siblingIds.size() : 0); // N2-RN-42
         }
-        failureRepository.finishAttempt(failure.id(), status, FiscalXmlEnvelopeReader.VERSION, now);
         statsRepository.add(streamId, statDay, counters, nowRecife);
-        return counters;
+        return clean;
     }
 
-    /** Stores the routed documents of every company they go to, adding what the ingestion refuses to {@code failures}. */
+    /**
+     * Stores the routed documents of every company they go to, adding what the ingestion refuses to {@code failures}
+     * (with the NSU when the document's NSU is known: those go one by one so the refusal can be told apart).
+     */
     private void ingest(List<Routed> routed, DocumentSourceKey source, NsuCounters counters, List<ReadFailure> failures) {
-        Map<UUID, List<byte[]>> regular = new LinkedHashMap<>();
-        Map<UUID, List<byte[]>> oldEvents = new LinkedHashMap<>();
+        Map<UUID, List<Routed>> regular = new LinkedHashMap<>();
+        Map<UUID, List<Routed>> oldEvents = new LinkedHashMap<>();
         for (Routed item : routed) {
-            Map<UUID, List<byte[]>> target = switch (item.decision().outcome()) {
+            Map<UUID, List<Routed>> target = switch (item.decision().outcome()) {
                 case STORE, EVENT -> regular;
                 case OLD_EVENT -> oldEvents;
                 default -> null;
@@ -144,7 +168,7 @@ public class NsuLotWriter {
                 continue;
             }
             for (UUID companyId : item.decision().companies()) {
-                target.computeIfAbsent(companyId, key -> new ArrayList<>()).add(item.xml());
+                target.computeIfAbsent(companyId, key -> new ArrayList<>()).add(item);
             }
         }
         Map<UUID, Company> companies = new LinkedHashMap<>();
@@ -152,30 +176,43 @@ public class NsuLotWriter {
         oldEvents.keySet().stream().filter(id -> !regular.containsKey(id)).forEach(ids::add);
         companyRepository.findAllById(ids).forEach(company -> companies.put(company.getId(), company));
 
-        regular.forEach((companyId, xmls) -> {
+        regular.forEach((companyId, items) -> {
             Company company = companies.get(companyId);
-            if (company != null) {
-                XmlDownloadResultDTO result = ingestion.ingestCaptured(company, xmls, source, RetrievalMode.NSU);
-                counters.storedNew += result.totalPersistedNew();
-                counters.duplicated += result.totalDuplicatedSkipped();
-                counters.parseErrors += result.totalParseErrors();
-                counters.eventsStored += result.totalEventsRecorded();
-                addRejected(failures, result.totalParseErrors());
+            if (company == null) {
+                return;
+            }
+            List<byte[]> unknownNsu = new ArrayList<>();
+            for (Routed item : items) {
+                if (item.nsu() == null) {
+                    unknownNsu.add(item.xml());
+                } else {
+                    storeDocuments(company, List.of(item.xml()), source, counters, failures, item.nsu());
+                }
+            }
+            if (!unknownNsu.isEmpty()) {
+                storeDocuments(company, unknownNsu, source, counters, failures, null);
             }
         });
-        oldEvents.forEach((companyId, xmls) -> {
+        oldEvents.forEach((companyId, items) -> {
             Company company = companies.get(companyId);
             if (company != null) {
-                XmlDownloadResultDTO result = ingestion.ingestCaptured(company, xmls, source, RetrievalMode.NSU);
+                XmlDownloadResultDTO result = ingestion.ingestCaptured(company, items.stream().map(Routed::xml).toList(), source,
+                        RetrievalMode.NSU);
                 counters.oldEventsApplied += result.totalEventsRecorded();
             }
         });
     }
 
-    /** N2-RN-29: a document of a company that the ingestion refused - only that it was, never which. */
-    private static void addRejected(List<ReadFailure> failures, int count) {
-        for (int i = 0; i < count; i++) {
-            failures.add(new ReadFailure(ReadFailureReason.INGESTION_REJECTED, null, null, "OTHER"));
+    private void storeDocuments(Company company, List<byte[]> xmls, DocumentSourceKey source, NsuCounters counters,
+                                List<ReadFailure> failures, Long nsu) {
+        XmlDownloadResultDTO result = ingestion.ingestCaptured(company, xmls, source, RetrievalMode.NSU);
+        counters.storedNew += result.totalPersistedNew();
+        counters.duplicated += result.totalDuplicatedSkipped();
+        counters.parseErrors += result.totalParseErrors();
+        counters.eventsStored += result.totalEventsRecorded();
+        // N2-RN-29: a document the ingestion refused - only that it was (and its NSU when known), never its content
+        for (int i = 0; i < result.totalParseErrors(); i++) {
+            failures.add(new ReadFailure(ReadFailureReason.INGESTION_REJECTED, null, nsu, "OTHER"));
         }
     }
 

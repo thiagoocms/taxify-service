@@ -42,7 +42,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
+import java.util.stream.Stream;
 import br.com.cshub.taxify.support.IntegrationTest;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;

@@ -5,10 +5,11 @@ package db.migration;
  * (Recife), com chave única: a instância que inserir primeiro envia, a outra não. Só códigos: nenhum dado de empresa ou
  * de documento. Tabela nova e vazia.
  */
-public class V90_14__CaptureStreamAlerts extends TableMigration {
+public class V91_10__CaptureStreamAlerts extends TableMigration {
 
-    public V90_14__CaptureStreamAlerts() {
+    public V91_10__CaptureStreamAlerts() {
         super("capture_stream_alerts");
+        lockWaitSeconds(5);
 
         column("id", "varchar(36) not null");
         column("stream_id", "varchar(36) not null");

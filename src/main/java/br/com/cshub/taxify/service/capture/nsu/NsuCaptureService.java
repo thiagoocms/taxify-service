@@ -615,6 +615,8 @@ public class NsuCaptureService {
          * A lot already outside the provider's window is closed without a call. The cursor never moves. Never fails the
          * cycle.
          */
+        private final Set<String> closedThisTick = new HashSet<>();
+
         private void reprocessReadFailures() {
             int perTick = properties.getReadFailureReprocessPerTick();
             if (perTick <= 0 || range == null) {
@@ -630,6 +632,9 @@ public class NsuCaptureService {
                 expired = failureRepository.expireBefore(streamId, range.first(), clock.instant());
                 for (CaptureReadFailureRepository.Row row : failureRepository.findDue(streamId, FiscalXmlEnvelopeReader.VERSION,
                         properties.isReadFailureAutoReprocess(), perTick)) {
+                    if (closedThisTick.contains(row.id())) {
+                        continue; // closed with the lot row that was just reprocessed
+                    }
                     if (!clock.instant().isBefore(deadline) || !renewLease()) {
                         break;
                     }
@@ -688,17 +693,16 @@ public class NsuCaptureService {
             counters.fetched += xmls.size();
             List<ReadFailure> failing = new ArrayList<>();
             List<NsuLotWriter.Routed> routed = timed(() -> route(xmls, xmlNsus, counters, failing), false);
-            counters.parseErrors = 0; // the same documents were counted when they were first read
-            if (failing.isEmpty()) {
-                counters.readFailuresResolved++; // N2-RN-42
-            }
-            // a lot row closes (each NSU that still fails gets a row of its own); an NSU row stays while it still fails
-            boolean lotRow = row.nsu() == null;
-            ReadFailureStatus status = failing.isEmpty() || lotRow ? ReadFailureStatus.RESOLVED : ReadFailureStatus.STILL_FAILING;
-            lotWriter.storeReprocessed(streamId, row, routed, lotRow ? failing : List.of(), status, counters, DocumentSourceKey.SIEG,
+            // the same documents were counted when they were first read
+            counters.parseErrors = 0;
+            // N2-RN-32: a lot with two broken documents has two rows but is asked for once - they close together
+            List<String> siblings = row.nsu() == null
+                    ? failureRepository.findOpenLotRowIds(streamId, row.lotFrom(), row.lotTo(), row.id()) : List.of();
+            boolean clean = lotWriter.storeReprocessed(streamId, row, siblings, routed, failing, counters, DocumentSourceKey.SIEG,
                     LocalDate.now(clock), clock.instant(), LocalDateTime.now(clock));
+            closedThisTick.addAll(siblings);
             total.add(counters);
-            return failing.isEmpty() ? ReadFailureStatus.RESOLVED : ReadFailureStatus.STILL_FAILING;
+            return clean ? ReadFailureStatus.RESOLVED : ReadFailureStatus.STILL_FAILING;
         }
 
         /** The lease for one more batch; false = lost (another instance took the stream). */
@@ -733,7 +737,7 @@ public class NsuCaptureService {
                 NsuRouting.Decision decision = NsuRouting.route(envelope, reach, companies,
                         envelope.accessKey() == null ? Set.of() : holders.getOrDefault(envelope.accessKey(), Set.of()));
                 switch (decision.outcome()) {
-                    case STORE, EVENT, OLD_EVENT -> routed.add(new NsuLotWriter.Routed(xmls.get(i), decision));
+                    case STORE, EVENT, OLD_EVENT -> routed.add(new NsuLotWriter.Routed(xmls.get(i), decision, nsus == null ? null : nsus.get(i)));
                     case UNMATCHED -> batchCounters.unmatched++;
                     case TOO_OLD -> batchCounters.discardedTooOld++;
                     case CFE -> batchCounters.unsupportedCfe++;

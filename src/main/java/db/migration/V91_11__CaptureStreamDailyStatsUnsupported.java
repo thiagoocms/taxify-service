@@ -6,9 +6,9 @@ package db.migration;
  * resolveu). Colunas com padrão 0: a versão anterior, rodando junto, não as escreve. Tabela pequena (escritórios x 400
  * dias).
  */
-public class V90_15__CaptureStreamDailyStatsUnsupported extends TableMigration {
+public class V91_11__CaptureStreamDailyStatsUnsupported extends TableMigration {
 
-    public V90_15__CaptureStreamDailyStatsUnsupported() {
+    public V91_11__CaptureStreamDailyStatsUnsupported() {
         super("capture_stream_daily_stats");
         lockWaitSeconds(5);
 
