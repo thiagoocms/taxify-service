@@ -35,7 +35,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static br.com.cshub.taxify.support.NsuXmls.E1;
 import static br.com.cshub.taxify.support.NsuXmls.OUTSIDER;
+import br.com.cshub.taxify.service.capture.PeriodEventsListener;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
@@ -58,6 +63,8 @@ class EventSweepTransactionIntegrationTest {
 
     @MockitoBean
     private SiegClient siegClient;
+    @MockitoBean
+    private PeriodEventsListener periodEventsListener;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -108,8 +115,13 @@ class EventSweepTransactionIntegrationTest {
         String id = companyId.toString();
         jdbc.update("DELETE r FROM fiscal_document_references r JOIN fiscal_documents d ON d.id = r.document_id WHERE d.company_id = ?", id);
         jdbc.update("DELETE i FROM fiscal_document_items i JOIN fiscal_documents d ON d.id = i.document_id WHERE d.company_id = ?", id);
+        jdbc.update("DELETE FROM fiscal_document_events WHERE company_id = ?", id);
         jdbc.update("DELETE FROM fiscal_document_sources WHERE company_id = ?", id);
         jdbc.update("DELETE FROM fiscal_documents WHERE company_id = ?", id);
+        for (String table : jdbc.queryForList("SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND column_name = 'company_id' AND table_name NOT IN ('companies')", String.class)) {
+            jdbc.update("DELETE FROM `" + table + "` WHERE company_id = ?", id);
+        }
         jdbc.update("DELETE FROM companies WHERE id = ?", id);
         jdbc.update("DELETE FROM firm_integrations WHERE accounting_firm_id = ?", firmId.toString());
         jdbc.update("DELETE FROM accounting_firms WHERE id = ?", firmId.toString());
@@ -146,6 +158,27 @@ class EventSweepTransactionIntegrationTest {
                 companyId.toString())).isEqualTo(PAGE + 1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_document_sources WHERE company_id = ? AND source = 'SIEG'"
                 + " AND retrieval_mode = 'PERIOD'", Integer.class, companyId.toString())).isEqualTo(PAGE + 1);
+    }
+
+    @Test
+    void theOldEventsOfACommittedPageAreCountedEvenIfALaterPageFails() {
+        List<byte[]> first = new ArrayList<>();
+        for (int i = 0; i < PAGE; i++) {
+            first.add(NsuXmls.nfe(E1, OUTSIDER, "2026-11-10T10:00:00-03:00", 900 + i));
+        }
+        first.add(NsuXmls.cancellation(NsuXmls.key(E1, "2611", "55", 900), E1, "2026-11-10T12:00:00-03:00"));
+        AtomicInteger requests = new AtomicInteger();
+        when(siegClient.downloadXmls(any(SiegDownloadXmlsRequest.class), anyString())).thenAnswer(call -> {
+            if (requests.getAndIncrement() == 0) {
+                return first;
+            }
+            throw new IllegalStateException("SIEG down");
+        });
+
+        assertThatThrownBy(() -> service.refreshRecentEvents(companyId, FiscalXmlSide.ISSUED,
+                LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 27))).isInstanceOf(IllegalStateException.class);
+
+        verify(periodEventsListener, times(1)).oldEventsFound(firmId, 1);
     }
 
     @Test

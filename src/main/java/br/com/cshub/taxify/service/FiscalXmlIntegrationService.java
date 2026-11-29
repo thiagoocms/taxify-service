@@ -65,6 +65,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -164,6 +165,7 @@ public class FiscalXmlIntegrationService {
     }
 
     private PeriodEventsListener periodEventsListener;
+    private PlatformTransactionManager transactions;
 
     @Autowired(required = false)
     public void setClock(Clock clock) {
@@ -900,7 +902,7 @@ public class FiscalXmlIntegrationService {
             return 0;
         }
         int events = 0;
-        OldEvents oldEvents = new OldEvents(LocalDateTime.now(clock));
+        LocalDateTime now = LocalDateTime.now(clock);
         for (int page = 0; page < EVENT_SWEEP_MAX_PAGES; page++) {
             SiegDownloadXmlsRequest request = new SiegDownloadXmlsRequest(TIPO_XML_NFE, PAGE_SIZE, page * PAGE_SIZE,
                     startOfDayUtc(from), endOfDayUtc(to),
@@ -910,15 +912,17 @@ public class FiscalXmlIntegrationService {
             // the SIEG request (paced by its rate limit) runs outside any transaction: only the storing of a page holds
             // row locks, and it commits before the next request - a long sweep never blocks the NSU's inserts
             List<byte[]> xmls = siegClient.downloadXmls(request, target.apiKey());
+            OldEvents oldEvents = new OldEvents(now);
             XmlDownloadResultDTO result = inTransaction(false, () -> persistAll(companyForBatch(companyId), xmls, null,
                     DocumentSourceKey.SIEG, DocumentSourceKey.SIEG.currentRetrievalMode(), true, oldEvents::record));
+            // told right after the page's commit (the listener adds up): a later failure keeps what was stored counted
+            if (oldEvents.count > 0 && periodEventsListener != null) {
+                periodEventsListener.oldEventsFound(target.firmId(), oldEvents.count);
+            }
             events += result.totalEventsRecorded();
             if (result.totalXmlsCounted() < PAGE_SIZE) {
                 break;
             }
-        }
-        if (oldEvents.count > 0 && periodEventsListener != null) {
-            periodEventsListener.oldEventsFound(target.firmId(), oldEvents.count);
         }
         return events;
     }
@@ -939,7 +943,7 @@ public class FiscalXmlIntegrationService {
     private record SweepTarget(String cnpj, UUID firmId, String apiKey) {
     }
 
-    private <T> T inTransaction(boolean readOnly, java.util.function.Supplier<T> work) {
+    private <T> T inTransaction(boolean readOnly, Supplier<T> work) {
         if (transactions == null) {
             return work.get();
         }
@@ -947,8 +951,6 @@ public class FiscalXmlIntegrationService {
         template.setReadOnly(readOnly);
         return template.execute(status -> work.get());
     }
-
-    private PlatformTransactionManager transactions;
 
     @Autowired(required = false)
     public void setTransactionManager(PlatformTransactionManager transactions) {
