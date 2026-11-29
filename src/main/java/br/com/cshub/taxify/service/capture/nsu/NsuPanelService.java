@@ -277,24 +277,36 @@ public class NsuPanelService {
         } else {
             throw invalid("mode");
         }
+        boolean withoutParallel = mode == RetrievalMode.NSU && Boolean.FALSE.equals(request.parallel());
+        if (withoutParallel && request.parallelUntil() != null) {
+            throw invalid("parallel"); // "no parallel" and a parallel end date contradict each other
+        }
         if (request.parallelUntil() != null && request.parallelUntil().isBefore(LocalDate.now(clock).minusDays(1))) {
             throw invalid("parallelUntil");
         }
+        checkFirmExists(firmId);
+        FirmCaptureProviderRepository.Row row = withoutParallel ? modeService.configureNsuWithoutParallel(firmId, actor)
+                : modeService.configure(firmId, mode, request.parallelUntil(), actor);
+        return toDto(row);
+    }
+
+    /** The firm's choice (PERIOD with no row); 404 for a firm that does not exist, like the PUT. */
+    public NsuDTOs.CaptureProvider providerOf(UUID firmId) {
+        checkFirmExists(firmId);
+        return providerRepository.find(firmId, ProviderKey.SIEG.value()).map(this::toDto)
+                .orElse(new NsuDTOs.CaptureProvider(firmId, ProviderKey.SIEG.value(), RetrievalMode.PERIOD.name(), false, null, null,
+                        NsuModeService.Mode.PERIOD.name(), modeService.globallyEnabled(), modeService.parallelDays()));
+    }
+
+    private void checkFirmExists(UUID firmId) {
         if (firmId == null || !firmRepository.existsById(firmId)) {
             throw new ResourceNotFoundException("error.generic.not.found", messageService.getMessage("error.generic.not.found"));
         }
-        return toDto(modeService.configure(firmId, mode, request.parallelUntil(), actor));
-    }
-
-    public NsuDTOs.CaptureProvider providerOf(UUID firmId) {
-        return providerRepository.find(firmId, ProviderKey.SIEG.value()).map(this::toDto)
-                .orElse(new NsuDTOs.CaptureProvider(firmId, ProviderKey.SIEG.value(), RetrievalMode.PERIOD.name(), false, null, null,
-                        NsuModeService.Mode.PERIOD.name()));
     }
 
     private NsuDTOs.CaptureProvider toDto(FirmCaptureProviderRepository.Row row) {
         return new NsuDTOs.CaptureProvider(row.firmId(), row.providerKey(), row.retrievalMode(), row.enabled(), row.validFrom(),
-                row.parallelUntil(), modeService.modeOf(row).name());
+                row.parallelUntil(), modeService.modeOf(row).name(), modeService.globallyEnabled(), modeService.parallelDays());
     }
 
     // ------------------------------------------------------------------ helpers

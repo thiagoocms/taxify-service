@@ -46,6 +46,11 @@ public class NsuModeService {
         return properties.isEnabled();
     }
 
+    /** {@code TAXIFY_SIEG_NSU_PARALLEL_DAYS}: the default length of the parallel. */
+    public int parallelDays() {
+        return properties.getParallelDays();
+    }
+
     public Optional<Row> row(UUID firmId) {
         return repository.find(firmId, provider.providerKey());
     }
@@ -102,18 +107,34 @@ public class NsuModeService {
     /**
      * The platform's choice (PUT capture-providers): {@code NSU} turns the row on from today, with the parallel until
      * {@code parallelUntil} (default today + {@code TAXIFY_SIEG_NSU_PARALLEL_DAYS}); {@code PERIOD} turns it off (the
-     * stream and its cursor stay, to continue if turned on again).
+     * stream and its cursor stay, to continue if turned on again). A row already on keeps its {@code parallelUntil}
+     * when none comes (a null one too: NSU direct stays direct). {@link #configureNsuWithoutParallel} = NSU direct.
      */
     public Row configure(UUID firmId, RetrievalMode mode, LocalDate parallelUntil, String actor) {
         LocalDate today = LocalDate.now(clock);
-        boolean nsu = mode == RetrievalMode.NSU;
         Optional<Row> current = row(firmId);
+        // already on: keep its parallel end - also a null one (NSU direct), so a re-save does not start a parallel
+        LocalDate until = mode != RetrievalMode.NSU ? current.map(Row::parallelUntil).orElse(null)
+                : parallelUntil != null ? parallelUntil
+                : current.filter(Row::enabled).isPresent() ? current.get().parallelUntil()
+                : today.plusDays(properties.getParallelDays());
+        return save(firmId, mode, current, until, actor);
+    }
+
+    /**
+     * NSU direct: the row on (from today, or since when it was already on) with no parallel ({@code parallel_until}
+     * null), so the mode is {@code NSU} at once.
+     */
+    public Row configureNsuWithoutParallel(UUID firmId, String actor) {
+        return save(firmId, RetrievalMode.NSU, row(firmId), null, actor);
+    }
+
+    private Row save(UUID firmId, RetrievalMode mode, Optional<Row> current, LocalDate parallelUntil, String actor) {
+        LocalDate today = LocalDate.now(clock);
+        boolean nsu = mode == RetrievalMode.NSU;
         LocalDate validFrom = nsu ? current.filter(Row::enabled).map(Row::validFrom).orElse(today) : current.map(Row::validFrom).orElse(null);
-        LocalDate until = nsu ? (parallelUntil != null ? parallelUntil
-                : current.filter(Row::enabled).map(Row::parallelUntil).orElse(today.plusDays(properties.getParallelDays())))
-                : current.map(Row::parallelUntil).orElse(null);
         repository.upsert(firmId, provider.providerKey(), nsu ? RetrievalMode.NSU.name() : RetrievalMode.PERIOD.name(), nsu,
-                validFrom, until, actor, LocalDateTime.now(clock));
+                validFrom, parallelUntil, actor, LocalDateTime.now(clock));
         return row(firmId).orElseThrow();
     }
 }
