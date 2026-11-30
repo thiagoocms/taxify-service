@@ -63,6 +63,11 @@ public class SaasProperties {
     private List<String> trustedProxies = new ArrayList<>();
     /** TAXIFY_ACCESS_ENABLED - o registro diário do BLOCKED (FirmAccessScheduler). */
     private boolean accessEnabled = true;
+    /**
+     * TAXIFY_SIGNUP_EMAIL_VERIFICATION_REQUIRED - false (SES em sandbox): o cadastro já nasce verificado, o login não
+     * exige o e-mail verificado e o expurgo dos não verificados não apaga nada. Padrão true = comportamento original.
+     */
+    private boolean signupEmailVerificationRequired = true;
     /** TAXIFY_UNVERIFIED_PURGE_ENABLED - o expurgo dos cadastros não verificados (UnverifiedSignupPurge). */
     private boolean purgeEnabled = true;
     /** TAXIFY_TRIAL_NOTICE_ENABLED - os avisos do fim do teste (TrialNoticeScheduler). */
@@ -74,6 +79,14 @@ public class SaasProperties {
 
     public void setAccessEnabled(boolean accessEnabled) {
         this.accessEnabled = accessEnabled;
+    }
+
+    public boolean isSignupEmailVerificationRequired() {
+        return signupEmailVerificationRequired;
+    }
+
+    public void setSignupEmailVerificationRequired(boolean signupEmailVerificationRequired) {
+        this.signupEmailVerificationRequired = signupEmailVerificationRequired;
     }
 
     public boolean isPurgeEnabled() {

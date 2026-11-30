@@ -243,6 +243,8 @@ taxify:
     # Teto diário dos reenvios do link (dia civil de Recife): por login e por IP. Acima dele: 202 sem envio.
     email-resend-per-day: ${TAXIFY_EMAIL_RESEND_PER_DAY:5}
     email-resend-per-ip-per-day: ${TAXIFY_EMAIL_RESEND_PER_IP_PER_DAY:10}
+    # false = sem verificação de e-mail (SES em sandbox): cadastro já verificado, login livre, sem expurgo e sem reenvio.
+    signup-email-verification-required: ${TAXIFY_SIGNUP_EMAIL_VERIFICATION_REQUIRED:true}
     unverified-purge-days: ${TAXIFY_UNVERIFIED_PURGE_DAYS:7}
     # Na reativação, recupera os meses bloqueados (SIEG e e-Fisco) até N meses atrás do mês atual.
     unblock-recovery-months: ${TAXIFY_UNBLOCK_RECOVERY_MONTHS:3}

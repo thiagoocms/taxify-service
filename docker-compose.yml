@@ -137,6 +137,8 @@ services:
       # Teto diário dos reenvios do link de verificação (dia de Recife), por login e por IP.
       TAXIFY_EMAIL_RESEND_PER_DAY: ${TAXIFY_EMAIL_RESEND_PER_DAY:-5}
       TAXIFY_EMAIL_RESEND_PER_IP_PER_DAY: ${TAXIFY_EMAIL_RESEND_PER_IP_PER_DAY:-10}
+      # false = sem verificação de e-mail (SES em sandbox): cadastro já verificado, login livre, sem expurgo e sem reenvio.
+      TAXIFY_SIGNUP_EMAIL_VERIFICATION_REQUIRED: ${TAXIFY_SIGNUP_EMAIL_VERIFICATION_REQUIRED:-true}
       TAXIFY_UNVERIFIED_PURGE_DAYS: ${TAXIFY_UNVERIFIED_PURGE_DAYS:-7}
       # Na reativação, os meses bloqueados são recuperados (SIEG e e-Fisco) até N meses atrás do mês atual.
       TAXIFY_UNBLOCK_RECOVERY_MONTHS: ${TAXIFY_UNBLOCK_RECOVERY_MONTHS:-3}
