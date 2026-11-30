@@ -35,7 +35,7 @@ class TaxAssessmentServiceIbsCbsTest {
     private final TaxAssessmentService service = new TaxAssessmentService(companyValidation, mock(CompanyRepository.class),
             new LiveAssessmentFigures(itemRepository, documentRepository), mock(FiscalPeriodClosingRepository.class),
             mock(TenantAccessService.class), mock(MessageService.class), mock(CompanyTaxRegimeService.class), mock(ObjectMapper.class),
-            new TaxAssessmentCache());
+            new TaxAssessmentCache(), mock(org.springframework.transaction.PlatformTransactionManager.class));
 
     @Test
     void debitsFromSalesCreditsFromPurchasesAndTheBalance() {

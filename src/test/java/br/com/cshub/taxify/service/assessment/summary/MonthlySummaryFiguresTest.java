@@ -40,8 +40,30 @@ class MonthlySummaryFiguresTest {
     private final LiveAssessmentFigures live = mock(LiveAssessmentFigures.class);
     private final AssessmentMonthlySummaryRepository repository = mock(AssessmentMonthlySummaryRepository.class);
     private final MonthlySummaryRefresher refresher = mock(MonthlySummaryRefresher.class);
-    private final MonthlySummaryFigures figures = new MonthlySummaryFigures(live, repository, refresher,
+    private final MonthlySummaryWatch watch = verifiedWatch();
+    private final MonthlySummaryFigures figures = new MonthlySummaryFigures(live, repository, refresher, watch,
             mock(PlatformTransactionManager.class), true);
+
+    private static MonthlySummaryWatch verifiedWatch() {
+        MonthlySummaryWatch watch = mock(MonthlySummaryWatch.class);
+        when(watch.verified()).thenReturn(true);
+        return watch;
+    }
+
+    @Test
+    void untilTheWritesSinceTheLastBeatAreCheckedEverythingComesFromTheNotes() {
+        MonthlySummaryWatch unverified = mock(MonthlySummaryWatch.class);
+        MonthlySummaryFigures early = new MonthlySummaryFigures(live, repository, refresher, unverified,
+                mock(PlatformTransactionManager.class), true);
+        when(live.load(any())).thenReturn(AssessmentFigures.empty());
+
+        early.load(request(List.of(BUILT)));
+        early.pendingReviews(List.of(BUILT), OCT);
+
+        verify(live).pendingReviews(List.of(BUILT), OCT);
+        verify(repository, never()).builtCompanies(anyCollection());
+        verify(repository, never()).changes(anyCollection());
+    }
 
     private static AssessmentFigures.Request request(List<UUID> ids) {
         return new AssessmentFigures.Request(ids, OCT.minusMonths(12), OCT, ids, false);
@@ -49,7 +71,7 @@ class MonthlySummaryFiguresTest {
 
     @Test
     void offEverythingComesFromTheNotes() {
-        MonthlySummaryFigures off = new MonthlySummaryFigures(live, repository, refresher, mock(PlatformTransactionManager.class), false);
+        MonthlySummaryFigures off = new MonthlySummaryFigures(live, repository, refresher, watch, mock(PlatformTransactionManager.class), false);
         AssessmentFigures expected = AssessmentFigures.empty();
         when(live.load(any())).thenReturn(expected);
 

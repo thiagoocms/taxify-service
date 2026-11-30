@@ -1,6 +1,8 @@
 package br.com.cshub.taxify.rest;
 
+import br.com.cshub.taxify.config.ClockConfig;
 import br.com.cshub.taxify.domain.company.Company;
+import br.com.cshub.taxify.service.assessment.summary.MonthlySummaryWatch;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocumentItem;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
@@ -90,6 +92,8 @@ class AssessmentMonthlySummaryIntegrationTest {
     @Autowired
     private MonthlySummaryMaintenance maintenance;
     @Autowired
+    private MonthlySummaryWatch watch;
+    @Autowired
     private PlatformTransactionManager transactionManager;
     @Autowired
     private EntityManagerFactory entityManagerFactory;
@@ -141,6 +145,8 @@ class AssessmentMonthlySummaryIntegrationTest {
         }
         // one canceled sale of October
         upload(retailer, NsuXmls.cancellation(lastKey(retailer, "2026-10-03"), retailerCnpj, "2026-10-04T10:00:00-03:00"));
+        // the check of the way up done (the context's own runs in the background)
+        watch.verifyNow();
     }
 
     @AfterEach
@@ -263,14 +269,50 @@ class AssessmentMonthlySummaryIntegrationTest {
         assertThat(pendingChanges()).isEqualTo(1);
         assertFiguresMatch("second transaction of the session");
 
-        // SQL by hand, bypassing the tracking: the summary doesn't see it until the nightly rebuild
-        Map<String, JsonNode> before = answers();
-        jdbc.update("UPDATE fiscal_documents SET deleted = 1 WHERE id = ?", noteId(retailer, "2026-09-03"));
-        assertThat(answers()).isEqualTo(before);
-        assertThat(refresher.rebuildCompany(UUID.fromString(retailer))).as("drift found").isTrue();
-        assertThat(refresher.rebuildCompany(UUID.fromString(wholesaler))).isFalse();
-        assertThat(answers()).isNotEqualTo(before);
+        // SQL by hand, bypassing the tracking: the summary doesn't see it until the nightly check
+        YearMonth current = YearMonth.now(ClockConfig.RECIFE);
+        upload(retailer, note("55", retailerCnpj, SUPPLIER, current, 2, List.of(item("5102", 321.09, false))));
+        AssessmentFigures.Request request = requestOf(current);
+        AssessmentFigures before = summary.load(request);
+        assertThat(before).isEqualTo(transaction.execute(status -> live.load(request)));
+        jdbc.update("UPDATE fiscal_documents SET deleted = 1 WHERE company_id = ? AND DATE(issue_date) = ?", retailer,
+                current.atDay(2).toString());
+        assertThat(summary.load(request)).as("untracked: not seen yet").isEqualTo(before)
+                .isNotEqualTo(transaction.execute(status -> live.load(request)));
+        assertThat(maintenance.reconcileNow()).as("drift found").isPositive();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM assessment_summary_changes WHERE company_id IN (?, ?)",
+                Integer.class, wholesaler, outsider)).as("no false drift").isZero();
+        assertThat(summary.load(request)).isEqualTo(transaction.execute(status -> live.load(request)));
         assertFiguresMatch("reconciled");
+    }
+
+    @Test
+    void notesWrittenByAVersionWithoutTheTrackingAreCaughtOnTheWayUp() throws Exception {
+        build();
+        watch.verifyNow();
+        maintenance.applyPendingNow();
+        assertThat(pendingChanges()).isZero();
+        Map<String, JsonNode> fromSummary = answers();
+        AssessmentFigures.Request request = requestOf(YearMonth.of(2026, 10));
+        // an older image after a rollback: a note canceled and a new one stored, no month recorded
+        jdbc.update("UPDATE fiscal_documents SET status = 'CANCELED', last_modified_date = ? WHERE id = ?",
+                Timestamp.valueOf(LocalDateTime.now()), noteId(retailer, "2026-08-03"));
+        jdbc.update("UPDATE fiscal_documents SET company_id = company_id, last_modified_date = ? WHERE id = ?",
+                Timestamp.valueOf(LocalDateTime.now()), noteId(wholesaler, "2026-10-11"));
+        jdbc.update("UPDATE fiscal_document_items i JOIN fiscal_documents d ON d.id = i.document_id"
+                + " SET i.total_amount = i.total_amount + 1000 WHERE d.id = ?", noteId(wholesaler, "2026-10-11"));
+        assertThat(answers()).as("the summary alone doesn't see them").isEqualTo(fromSummary);
+        assertThat(summary.load(request)).isNotEqualTo(transaction.execute(status -> live.load(request)));
+
+        // the new version comes up again
+        assertThat(watch.verifyNow()).isGreaterThanOrEqualTo(2);
+        assertFiguresMatch("after the check, before the rebuild (read from the notes)");
+        maintenance.applyPendingNow();
+        assertThat(pendingChanges()).isZero();
+        assertFiguresMatch("rebuilt");
+        Map<String, JsonNode> rebuilt = answers();
+        jdbc.update("DELETE FROM assessment_summary_companies WHERE company_id IN (?, ?, ?)", retailer, wholesaler, outsider);
+        assertThat(answers()).as("the same as read from the notes").isEqualTo(rebuilt);
     }
 
     @Test
@@ -316,6 +358,11 @@ class AssessmentMonthlySummaryIntegrationTest {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    private AssessmentFigures.Request requestOf(YearMonth month) {
+        List<UUID> ids = List.of(UUID.fromString(retailer), UUID.fromString(wholesaler), UUID.fromString(outsider));
+        return new AssessmentFigures.Request(ids, month.minusMonths(12), month, ids, false);
+    }
 
     private void build() {
         for (String company : List.of(retailer, wholesaler, outsider)) {

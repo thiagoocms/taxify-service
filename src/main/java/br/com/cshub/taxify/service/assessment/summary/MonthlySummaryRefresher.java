@@ -14,7 +14,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -36,8 +35,6 @@ public class MonthlySummaryRefresher {
 
     private static final Logger log = LoggerFactory.getLogger(MonthlySummaryRefresher.class);
     private static final String LOCK_PREFIX = "taxify_asum_";
-    private static final YearMonth FIRST = YearMonth.of(1000, 1);
-    private static final YearMonth LAST = YearMonth.of(9999, 11);
 
     /** What a refresh did. */
     public enum Outcome {
@@ -86,28 +83,6 @@ public class MonthlySummaryRefresher {
             repository.deleteChanges(changes.stream().map(Change::id).toList());
             return Outcome.CURRENT;
         })));
-    }
-
-    /**
-     * Rebuilds every month of the company whatever is pending (the nightly reconciliation).
-     *
-     * @return {@code null} when the company's lock was busy; {@code true} when the summary differed from the notes
-     *         without any pending change (something wrote the notes without being tracked)
-     */
-    public Boolean rebuildCompany(UUID companyId) {
-        return transaction.execute(status -> locked(companyId, null, () -> {
-            List<Change> changes = repository.changes(List.of(companyId));
-            var cfopBefore = repository.cfopTotals(List.of(companyId), FIRST, LAST);
-            var totalsBefore = repository.totals(List.of(companyId), FIRST, LAST);
-            repository.rebuildCompany(companyId, LocalDateTime.now(clock));
-            repository.deleteChanges(changes.stream().map(Change::id).toList());
-            return changes.isEmpty() && (!sameRows(cfopBefore, repository.cfopTotals(List.of(companyId), FIRST, LAST))
-                    || !sameRows(totalsBefore, repository.totals(List.of(companyId), FIRST, LAST)));
-        }));
-    }
-
-    private static <T> boolean sameRows(List<T> before, List<T> after) {
-        return before.size() == after.size() && new HashSet<>(before).equals(new HashSet<>(after));
     }
 
     /** Runs {@code work} holding the company's named lock (released when the transaction ends); {@code busy} if not got. */

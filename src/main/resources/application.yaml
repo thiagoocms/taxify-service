@@ -165,9 +165,13 @@ taxify:
     maintenance-delay-ms: ${TAXIFY_ASSESSMENT_SUMMARY_MAINTENANCE_DELAY_MS:60000}
     initial-delay-ms: ${TAXIFY_ASSESSMENT_SUMMARY_INITIAL_DELAY_MS:30000}
     batch: ${TAXIFY_ASSESSMENT_SUMMARY_BATCH:500}
-    # Reconstrução noturna de todas as empresas (rede de segurança para SQL rodado à mão nas notas).
+    # Verificação noturna barata (contagens dos últimos meses pelo índice) que reconstrói só os meses divergentes.
+    # SQL à mão nas notas: docs/runbooks/resumo-mensal-apuracao.md.
     reconcile-enabled: ${TAXIFY_ASSESSMENT_SUMMARY_RECONCILE_ENABLED:true}
     reconcile-cron: ${TAXIFY_ASSESSMENT_SUMMARY_RECONCILE_CRON:0 40 3 * * *}
+    reconcile-months: 3
+    # Batimento: na subida, as notas gravadas depois do último (versão antiga, rollback) marcam a empresa inteira.
+    heartbeat-ms: 60000
     lock-seconds: 5
   # Chave de API das integrações (SIEG, Acessórias) em firm_integrations.api_key (spec NSU fase 2, N2-RN-13 a 16a).
   integration-key:

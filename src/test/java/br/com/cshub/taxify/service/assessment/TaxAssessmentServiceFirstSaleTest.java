@@ -34,7 +34,7 @@ class TaxAssessmentServiceFirstSaleTest {
             new LiveAssessmentFigures(mock(FiscalDocumentItemRepository.class), documentRepository),
             mock(FiscalPeriodClosingRepository.class),
             mock(TenantAccessService.class), mock(MessageService.class), mock(CompanyTaxRegimeService.class), mock(ObjectMapper.class),
-            new TaxAssessmentCache());
+            new TaxAssessmentCache(), mock(org.springframework.transaction.PlatformTransactionManager.class));
 
     @Test
     void withAnOpeningDateTheHistoryIsNotScanned() {

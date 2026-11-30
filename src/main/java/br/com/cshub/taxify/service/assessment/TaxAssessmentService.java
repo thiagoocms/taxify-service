@@ -15,7 +15,8 @@ import br.com.cshub.taxify.validation.CompanyValidation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -25,6 +26,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -51,12 +53,16 @@ public class TaxAssessmentService {
     private final CompanyTaxRegimeService taxRegimeService;
     private final ObjectMapper objectMapper;
     private final TaxAssessmentCache cache;
+    private final TransactionTemplate readOnlyTransaction;
 
     public TaxAssessmentService(CompanyValidation companyValidation, CompanyRepository companyRepository,
                                 AssessmentFigureSource figureSource, FiscalPeriodClosingRepository closingRepository,
                                 TenantAccessService tenantAccessService, MessageService messageService,
-                                CompanyTaxRegimeService taxRegimeService, ObjectMapper objectMapper, TaxAssessmentCache cache) {
+                                CompanyTaxRegimeService taxRegimeService, ObjectMapper objectMapper, TaxAssessmentCache cache,
+                                PlatformTransactionManager transactionManager) {
         this.cache = cache;
+        this.readOnlyTransaction = new TransactionTemplate(transactionManager);
+        this.readOnlyTransaction.setReadOnly(true);
         this.companyValidation = companyValidation;
         this.companyRepository = companyRepository;
         this.figureSource = figureSource;
@@ -68,23 +74,21 @@ public class TaxAssessmentService {
     }
 
     /** One company, with its 13-month history. */
-    @Transactional(readOnly = true)
     public TaxAssessmentDTO assess(UUID companyId, String month) {
-        Company company = companyValidation.checkExist(companyId);
+        Company company = readOnly(() -> companyValidation.checkExist(companyId));
         return assessAll(List.of(company), parseMonth(month), true).getFirst();
     }
 
     /** Every active company of the current user's firm (only their portfolio for non-admins), without history. */
-    @Transactional(readOnly = true)
     public List<TaxAssessmentDTO> assessFirm(String month) {
         UUID firmId = tenantAccessService.getCurrentAccountingFirmId()
                 .orElseThrow(() -> new BadRequestException("error.assessment.firm.required", messageService.getMessage("error.assessment.firm.required")));
         YearMonth period = parseMonth(month);
-        List<Company> companies = tenantAccessService.filterAccessible(
+        List<Company> companies = readOnly(() -> tenantAccessService.filterAccessible(
                 companyRepository.findByAccountingFirm_IdAndDeletedIsFalseOrderByNameAsc(firmId).stream()
                         .filter(company -> !Boolean.FALSE.equals(company.getActive()))
                         .toList(),
-                Company::getId);
+                Company::getId));
         return companies.isEmpty() ? List.of() : assessAll(companies, period, false);
     }
 
@@ -94,7 +98,6 @@ public class TaxAssessmentService {
      *
      * @return regime -> the 12 monthly assessments, oldest first
      */
-    @Transactional(readOnly = true)
     public Map<br.com.cshub.taxify.enumerated.TaxRegime, List<TaxAssessmentDTO>> simulate(Company company, YearMonth month,
                                                                                           List<br.com.cshub.taxify.enumerated.TaxRegime> regimes) {
         AssessmentFigures figures = figureSource.load(new AssessmentFigures.Request(List.of(company.getId()),
@@ -102,7 +105,7 @@ public class TaxAssessmentService {
         Map<YearMonth, TaxAssessmentCalculator.MonthRevenue> revenue = figures.revenue().getOrDefault(company.getId(), Map.of());
         YearMonth activityStart = company.getOpeningDate() != null ? YearMonth.from(company.getOpeningDate())
                 : figures.firstSales().get(company.getId());
-        CompanyTaxRegimeService.RegimeAt current = taxRegimeService.regimesAt(List.of(company), month).get(company.getId());
+        CompanyTaxRegimeService.RegimeAt current = readOnly(() -> taxRegimeService.regimesAt(List.of(company), month)).get(company.getId());
         Map<br.com.cshub.taxify.enumerated.TaxRegime, List<TaxAssessmentDTO>> result = new java.util.LinkedHashMap<>();
         for (br.com.cshub.taxify.enumerated.TaxRegime regime : regimes) {
             CompanyTaxRegimeService.RegimeAt simulated = new CompanyTaxRegimeService.RegimeAt(regime,
@@ -143,7 +146,7 @@ public class TaxAssessmentService {
     private List<TaxAssessmentDTO> assessAll(List<Company> companies, YearMonth month, boolean withHistory) {
         List<UUID> ids = companies.stream().map(Company::getId).toList();
         Map<UUID, FiscalPeriodClosing> closings = new HashMap<>();
-        for (FiscalPeriodClosing closing : closingRepository.findByCompany_IdInAndPeriodAndDeletedIsFalse(ids, month.atDay(1))) {
+        for (FiscalPeriodClosing closing : readOnly(() -> closingRepository.findByCompany_IdInAndPeriodAndDeletedIsFalse(ids, month.atDay(1)))) {
             closings.put(closing.getCompany().getId(), closing);
         }
         Map<UUID, Long> pending = figureSource.pendingReviews(ids, month);
@@ -194,18 +197,28 @@ public class TaxAssessmentService {
         List<UUID> ids = companies.stream().map(Company::getId).toList();
         AssessmentFigures figures = figureSource.load(new AssessmentFigures.Request(ids, month.minusMonths(12), month,
                 withoutOpeningDate(companies), false));
-        Map<UUID, CompanyTaxRegimeService.RegimeAt> regimes = taxRegimeService.regimesAt(companies, month);
+        return readOnly(() -> {
+            Map<UUID, CompanyTaxRegimeService.RegimeAt> regimes = taxRegimeService.regimesAt(companies, month);
+            return companies.stream()
+                    .map(company -> TaxAssessmentCalculator.assess(new TaxAssessmentCalculator.Input(
+                            company, month,
+                            regimes.get(company.getId()),
+                            figures.revenue().getOrDefault(company.getId(), Map.of()),
+                            figures.outboundInvoices().getOrDefault(company.getId(), 0L),
+                            company.getOpeningDate() != null ? YearMonth.from(company.getOpeningDate()) : figures.firstSales().get(company.getId()),
+                            withHistory, figures.nfceMonths().getOrDefault(company.getId(), Set.of())))
+                            .withIbsCbs(toIbsCbs(figures.ibsCbs().get(company.getId()))))
+                    .toList();
+        });
+    }
 
-        return companies.stream()
-                .map(company -> TaxAssessmentCalculator.assess(new TaxAssessmentCalculator.Input(
-                        company, month,
-                        regimes.get(company.getId()),
-                        figures.revenue().getOrDefault(company.getId(), Map.of()),
-                        figures.outboundInvoices().getOrDefault(company.getId(), 0L),
-                        company.getOpeningDate() != null ? YearMonth.from(company.getOpeningDate()) : figures.firstSales().get(company.getId()),
-                        withHistory, figures.nfceMonths().getOrDefault(company.getId(), Set.of())))
-                        .withIbsCbs(toIbsCbs(figures.ibsCbs().get(company.getId()))))
-                .toList();
+    /**
+     * A read in a transaction of its own (or the caller's). The figures are loaded <b>between</b> these reads, never
+     * inside one: on a request (open-in-view, no transaction around the service) each step uses the request's session
+     * one after the other - one connection per request even when the summary is refreshed first.
+     */
+    private <T> T readOnly(Supplier<T> read) {
+        return readOnlyTransaction.execute(status -> read.get());
     }
 
     /**

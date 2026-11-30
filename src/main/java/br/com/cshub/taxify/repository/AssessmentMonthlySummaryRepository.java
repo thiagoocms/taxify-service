@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -172,6 +173,61 @@ public class AssessmentMonthlySummaryRepository {
     public List<UUID> allBuiltCompanies() {
         return jdbc.query("SELECT company_id FROM assessment_summary_companies ORDER BY company_id",
                 new MapSqlParameterSource(), (rs, n) -> UUID.fromString(rs.getString(1)));
+    }
+
+    /** Per company, month and direction, the notes' counts the summary keeps - from the covering index only. */
+    public record DocumentCounts(UUID companyId, YearMonth month, FiscalDirection direction, long goodsDocuments,
+                                 long nfceDocuments, long pendingReviews) {
+    }
+
+    /**
+     * The counts of [first, last] read from the notes (index {@code idx_fd_company_issue_cover}: company, issue date,
+     * type, direction, status, deleted, review - no row of the table is read). The nightly check.
+     */
+    public List<DocumentCounts> documentCounts(Collection<UUID> companyIds, YearMonth first, YearMonth last) {
+        if (companyIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query("SELECT d.company_id, " + PERIOD + ", d.direction, COUNT(*),"
+                        + " SUM(CASE WHEN d.document_type = 'NFCE' THEN 1 ELSE 0 END),"
+                        + " SUM(CASE WHEN d.direction = 'INBOUND' AND (d.review_status IS NULL OR d.review_status = 'PENDING')"
+                        + " THEN 1 ELSE 0 END)"
+                        + " FROM fiscal_documents d WHERE d.company_id IN (:ids) AND d.document_type IN ('NFE', 'NFCE')"
+                        + " AND d.deleted = 0 AND d.direction IS NOT NULL AND d.status <> 'CANCELED'"
+                        + " AND d.issue_date >= :from AND d.issue_date < :to"
+                        + " GROUP BY d.company_id, " + PERIOD + ", d.direction",
+                new MapSqlParameterSource("ids", strings(companyIds))
+                        .addValue("from", first.atDay(1).atStartOfDay()).addValue("to", last.plusMonths(1).atDay(1).atStartOfDay()),
+                (rs, n) -> new DocumentCounts(UUID.fromString(rs.getString(1)), YearMonth.from(LocalDate.parse(rs.getString(2))),
+                        FiscalDirection.valueOf(rs.getString(3)), rs.getLong(4), rs.getLong(5), rs.getLong(6)));
+    }
+
+    /** Built companies with a note written (inserted or updated - the audit date) at or after {@code since}. */
+    public List<UUID> builtCompaniesWrittenSince(LocalDateTime since) {
+        return jdbc.query("SELECT DISTINCT s.company_id FROM fiscal_documents d"
+                        + " JOIN assessment_summary_companies s ON s.company_id = d.company_id WHERE d.last_modified_date >= :since",
+                new MapSqlParameterSource("since", since), (rs, n) -> UUID.fromString(rs.getString(1)));
+    }
+
+    public Optional<LocalDateTime> lastHeartbeat() {
+        List<LocalDateTime> beats = jdbc.query("SELECT beat_at FROM assessment_summary_state WHERE name = 'heartbeat'",
+                new MapSqlParameterSource(), (rs, n) -> rs.getObject(1, LocalDateTime.class));
+        return beats.stream().findFirst();
+    }
+
+    public void heartbeat(LocalDateTime at) {
+        jdbc.update("INSERT INTO assessment_summary_state (name, beat_at) VALUES ('heartbeat', :at)"
+                + " ON DUPLICATE KEY UPDATE beat_at = GREATEST(beat_at, VALUES(beat_at))", new MapSqlParameterSource("at", at));
+    }
+
+    /** Records changes outside a writing transaction (the watch, the nightly check, the runbook's procedure). */
+    public void recordChanges(Collection<CompanyMonth> changes, LocalDateTime at) {
+        if (changes.isEmpty()) {
+            return;
+        }
+        jdbc.batchUpdate("INSERT INTO assessment_summary_changes (company_id, period, created_at) VALUES (:companyId, :period, :at)",
+                changes.stream().map(change -> new MapSqlParameterSource("companyId", change.companyId().toString())
+                        .addValue("period", change.period()).addValue("at", at)).toArray(MapSqlParameterSource[]::new));
     }
 
     // ------------------------------------------------------------------ writes (inside the caller's transaction)

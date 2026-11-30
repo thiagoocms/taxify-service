@@ -49,7 +49,12 @@ import java.util.stream.Collectors;
  *       ({@link LiveAssessmentFigures}) in the same snapshot. Every committed write of the notes commits its change with
  *       it ({@link MonthlySummaryChangeTracker}), so "no pending change" means the summary has every note.</li>
  * </ol>
- * Off ({@code taxify.assessment-summary.enabled=false}) everything is read from the notes, as before.
+ * Off ({@code taxify.assessment-summary.enabled=false}), or until {@link MonthlySummaryWatch} checked the writes made
+ * while nothing tracked them, everything is read from the notes, as before.
+ *
+ * <p>Connections: the transactions here are {@code REQUIRES_NEW}, run one after the other and never nested. Called
+ * outside a transaction - the Apuração request, where {@code TaxAssessmentService} loads the figures between its own
+ * reads - they all run on the request's (open-in-view) session: one connection per request.
  */
 @Primary
 @Component
@@ -60,15 +65,18 @@ public class MonthlySummaryFigures implements AssessmentFigureSource {
     private final LiveAssessmentFigures live;
     private final AssessmentMonthlySummaryRepository repository;
     private final MonthlySummaryRefresher refresher;
+    private final MonthlySummaryWatch watch;
     private final TransactionTemplate snapshot;
     private final boolean enabled;
 
     public MonthlySummaryFigures(LiveAssessmentFigures live, AssessmentMonthlySummaryRepository repository,
-                                 MonthlySummaryRefresher refresher, PlatformTransactionManager transactionManager,
+                                 MonthlySummaryRefresher refresher, MonthlySummaryWatch watch,
+                                 PlatformTransactionManager transactionManager,
                                  @Value("${taxify.assessment-summary.enabled:true}") boolean enabled) {
         this.live = live;
         this.repository = repository;
         this.refresher = refresher;
+        this.watch = watch;
         this.enabled = enabled;
         this.snapshot = new TransactionTemplate(transactionManager);
         this.snapshot.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -77,7 +85,7 @@ public class MonthlySummaryFigures implements AssessmentFigureSource {
 
     @Override
     public AssessmentFigures load(AssessmentFigures.Request request) {
-        if (!enabled || request.companyIds().isEmpty()) {
+        if (!enabled || !watch.verified() || request.companyIds().isEmpty()) {
             return live.load(request);
         }
         return read(request.companyIds(), ready -> fromSummary(ready, request),
@@ -88,7 +96,7 @@ public class MonthlySummaryFigures implements AssessmentFigureSource {
 
     @Override
     public Map<UUID, Long> pendingReviews(Collection<UUID> companyIds, YearMonth month) {
-        if (!enabled || companyIds.isEmpty()) {
+        if (!enabled || !watch.verified() || companyIds.isEmpty()) {
             return live.pendingReviews(companyIds, month);
         }
         return read(companyIds, ready -> {
