@@ -23,6 +23,7 @@ import br.com.cshub.taxify.repository.SubscriptionRepository;
 import br.com.cshub.taxify.service.CompanyCertificateService;
 import br.com.cshub.taxify.service.FiscalXmlQueryService;
 import br.com.cshub.taxify.service.SefazManifestationScreenService;
+import br.com.cshub.taxify.service.obligation.ObligationPendencies;
 import br.com.cshub.taxify.service.taxclearance.TaxClearancePendencies;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -72,6 +73,7 @@ public class PendencyFinder {
     private final br.com.cshub.taxify.service.retention.RetentionCalculator retentionCalculator;
     private final br.com.cshub.taxify.repository.NfseAdnControlRepository adnControlRepository;
     private final TaxClearancePendencies taxClearancePendencies;
+    private final ObligationPendencies obligationPendencies;
 
     public PendencyFinder(CompanyCertificateService certificateService, SefazDistControlRepository controlRepository,
                           SefazNoteSummaryRepository summaryRepository, GoodsInvoiceRepository documentRepository,
@@ -79,7 +81,9 @@ public class PendencyFinder {
                           SefazManifestationScreenService manifestationService, SefazProperties sefazProperties,
                           br.com.cshub.taxify.service.retention.RetentionCalculator retentionCalculator,
                           br.com.cshub.taxify.repository.NfseAdnControlRepository adnControlRepository,
-                          TaxClearancePendencies taxClearancePendencies) {
+                          TaxClearancePendencies taxClearancePendencies,
+                          ObligationPendencies obligationPendencies) {
+        this.obligationPendencies = obligationPendencies;
         this.adnControlRepository = adnControlRepository;
         this.taxClearancePendencies = taxClearancePendencies;
         this.retentionCalculator = retentionCalculator;
@@ -125,6 +129,7 @@ public class PendencyFinder {
         regime(company, findings);
         retentions(company, findings);
         findings.addAll(taxClearancePendencies.find(company));
+        findings.addAll(obligationPendencies.find(company));
         return findings;
     }
 

@@ -130,12 +130,12 @@ class PlatformFeatureIntegrationTest {
         JsonNode page = it.ok(get(FEATURES), admin);
         assertThat(page.get("moduleEnabled").asBoolean()).isTrue();
         assertThat(page.get("viewer").get("platformOwner").asBoolean()).isFalse();
-        assertThat(page.get("totalElements").asLong()).isEqualTo(4);
+        assertThat(page.get("totalElements").asLong()).isEqualTo(5);
         assertThat(page.get("size").asInt()).isEqualTo(50);
         // order: application, stage (DEVELOPMENT before GENERAL), key
-        assertThat(keys(page)).containsExactly(FeatureKeys.IBS_CBS_CALCULATOR, FeatureKeys.STOCK_CREDIT,
-                FeatureKeys.MENU_CTE, FeatureKeys.MENU_NFCE);
-        JsonNode calc = page.get("content").get(0);
+        assertThat(keys(page)).containsExactly(FeatureKeys.MONTH_CLOSING_BOARD, FeatureKeys.IBS_CBS_CALCULATOR,
+                FeatureKeys.STOCK_CREDIT, FeatureKeys.MENU_CTE, FeatureKeys.MENU_NFCE);
+        JsonNode calc = page.get("content").get(1);
         assertThat(calc.get("name").asText()).isEqualTo("Calculadora de IBS/CBS");
         assertThat(calc.get("stage").asText()).isEqualTo("DEVELOPMENT");
         assertThat(calc.get("requiresOwner").asBoolean()).isTrue();
@@ -147,7 +147,7 @@ class PlatformFeatureIntegrationTest {
         assertThat(calc.get("effectiveSummary").asText()).isEqualTo("OFF_BY_CEILING");
         assertThat(calc.get("version").asLong()).isZero();
         assertThat(calc.get("updatedBy").asText()).isEqualTo("system");
-        JsonNode cte = page.get("content").get(2);
+        JsonNode cte = page.get("content").get(3);
         assertThat(cte.get("ceiling").isNull()).isTrue();
         assertThat(cte.get("failValue").asBoolean()).isTrue();
         assertThat(cte.get("effectiveSummary").asText()).isEqualTo("ALL");
@@ -156,10 +156,10 @@ class PlatformFeatureIntegrationTest {
         assertThat(keys(it.ok(get(FEATURES).param("q", "CT-E"), admin))).containsExactly(FeatureKeys.MENU_CTE);
         assertThat(keys(it.ok(get(FEATURES).param("q", "nfce"), admin))).containsExactly(FeatureKeys.MENU_NFCE);
         assertThat(keys(it.ok(get(FEATURES).param("stage", "development"), admin)))
-                .containsExactly(FeatureKeys.IBS_CBS_CALCULATOR, FeatureKeys.STOCK_CREDIT);
+                .containsExactly(FeatureKeys.MONTH_CLOSING_BOARD, FeatureKeys.IBS_CBS_CALCULATOR, FeatureKeys.STOCK_CREDIT);
         assertThat(keys(it.ok(get(FEATURES).param("application", "portal"), admin))).isEmpty();
         JsonNode second = it.ok(get(FEATURES).param("size", "3").param("page", "1"), admin);
-        assertThat(keys(second)).containsExactly(FeatureKeys.MENU_NFCE);
+        assertThat(keys(second)).containsExactly(FeatureKeys.MENU_CTE, FeatureKeys.MENU_NFCE);
         assertThat(second.get("totalPages").asInt()).isEqualTo(2);
         assertThat(second.get("last").asBoolean()).isTrue();
         expectError(get(FEATURES).param("stage", "LAUNCHED"), admin, 400, "error.feature.flag.stage.invalid");

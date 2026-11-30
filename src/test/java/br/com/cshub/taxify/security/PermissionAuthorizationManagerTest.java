@@ -48,6 +48,8 @@ class PermissionAuthorizationManagerTest {
             "UserCompanyResource#getAll", "UserCompanyResource#getById",
             "AccountingFirmResource#getAll", "AccountingFirmResource#getById",
             "FirmIntegrationResource#list",
+            // the confirmed obligation catalog (FM-RN-16): any logged-in user, 404 while the month closing is off
+            "ObligationTypeResource#list",
             // the accountant's e-CPF status - open to the firm's users on purpose (see its Javadoc)
             "FirmCertificateResource#status",
             // the logged-in user's own firm access situation (F1-RN-07) - every user sees the banners
@@ -111,6 +113,9 @@ class PermissionAuthorizationManagerTest {
             "TaxifyBillingResource#contactRequest",
             // @AllowedWhenBlocked - /platform/** (F1-RN-09): marks read failures to be tried again, writes no fiscal data (N2-RN-32)
             "PlatformNsuResource#reprocessReadFailures",
+            // @AllowedWhenBlocked - /platform/** (F1-RN-09): the obligation catalog and the holidays (spec 2026-11-30, FM-RN-16)
+            "PlatformObligationTypeResource#create", "PlatformObligationTypeResource#update",
+            "PlatformObligationTypeResource#confirm", "PlatformHolidayResource#create", "PlatformHolidayResource#delete",
             // @AllowedWhenBlocked - accepting the new terms writes no fiscal data (NSU-RN-38)
             "TermsAcceptanceResource#accept",
             // @AllowedWhenBlocked - password is a credential, the notice a personal preference (P-SN-05, AV-RN-08)
@@ -190,6 +195,29 @@ class PermissionAuthorizationManagerTest {
             }
         }
         assertThat(allowed).as("writes allowed for a read-only firm").containsExactlyInAnyOrderElementsOf(WRITES_ALLOWED_WHEN_BLOCKED);
+    }
+
+    /** FM-RN-16: reading the board needs TAX_ASSESSMENT_VIEW, marking TAX_ASSESSMENT_CLOSE, the setting is the ADMIN's. */
+    @Test
+    void monthClosingRoutesDeclareTheirRule() {
+        assertThat(rule(br.com.cshub.taxify.rest.MonthClosingResource.class, "board"))
+                .contains(Requirement.anyOf(Permission.TAX_ASSESSMENT_VIEW));
+        assertThat(rule(br.com.cshub.taxify.rest.MonthClosingResource.class, "sheet"))
+                .contains(Requirement.anyOf(Permission.TAX_ASSESSMENT_VIEW));
+        assertThat(rule(br.com.cshub.taxify.rest.MonthClosingResource.class, "mark"))
+                .contains(Requirement.anyOf(Permission.TAX_ASSESSMENT_CLOSE));
+        assertThat(rule(br.com.cshub.taxify.rest.CompanyObligationSettingResource.class, "list"))
+                .contains(Requirement.anyOf(Permission.COMPANIES_VIEW));
+        assertThat(rule(br.com.cshub.taxify.rest.CompanyObligationSettingResource.class, "put")).contains(Requirement.admin());
+        assertThat(rule(br.com.cshub.taxify.rest.ObligationTypeResource.class, "list")).isEmpty();
+        for (String endpoint : java.util.List.of("list", "get", "create", "update", "confirm")) {
+            assertThat(rule(br.com.cshub.taxify.rest.PlatformObligationTypeResource.class, endpoint))
+                    .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
+        }
+        for (String endpoint : java.util.List.of("list", "create", "delete")) {
+            assertThat(rule(br.com.cshub.taxify.rest.PlatformHolidayResource.class, endpoint))
+                    .hasValueSatisfying(r -> assertThat(r.platformAdmin()).isTrue());
+        }
     }
 
     /** F1-RN-15: the console is the platform admin's only - a firm's ADMIN gets 403. */

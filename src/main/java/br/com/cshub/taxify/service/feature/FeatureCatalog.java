@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.service.feature;
 
 import br.com.cshub.taxify.config.IbsCbsSimulationProperties;
+import br.com.cshub.taxify.config.MonthClosingProperties;
 import br.com.cshub.taxify.config.StockSurveyProperties;
 import br.com.cshub.taxify.domain.feature.FeatureDefinition;
 import br.com.cshub.taxify.domain.feature.FeatureKeys;
@@ -24,16 +25,25 @@ public class FeatureCatalog {
 
     public static final String CEILING_CALCULATOR = "TAXIFY_IBSCBS_SIMULATION_ENABLED";
     public static final String CEILING_STOCK_CREDIT = "TAXIFY_STOCK_SURVEY_ENABLED";
+    public static final String CEILING_MONTH_CLOSING = "TAXIFY_MONTH_CLOSING_ENABLED";
 
     private final Map<String, FeatureDefinition> definitions = new LinkedHashMap<>();
 
-    @Autowired
+    /** Without the month closing ceiling (it stays off): the tests of the other features. */
     public FeatureCatalog(IbsCbsSimulationProperties simulationProperties, StockSurveyProperties stockSurveyProperties) {
+        this(simulationProperties, stockSurveyProperties, new MonthClosingProperties());
+    }
+
+    @Autowired
+    public FeatureCatalog(IbsCbsSimulationProperties simulationProperties, StockSurveyProperties stockSurveyProperties,
+                          MonthClosingProperties monthClosingProperties) {
         this(List.of(
                 new FeatureDefinition(FeatureKeys.IBS_CBS_CALCULATOR, FeatureKeys.TAXIFY, false, CEILING_CALCULATOR,
                         simulationProperties::isEnabled, true),
                 new FeatureDefinition(FeatureKeys.STOCK_CREDIT, FeatureKeys.TAXIFY, false, CEILING_STOCK_CREDIT,
                         stockSurveyProperties::isEnabled, true),
+                new FeatureDefinition(FeatureKeys.MONTH_CLOSING_BOARD, FeatureKeys.TAXIFY, false, CEILING_MONTH_CLOSING,
+                        monthClosingProperties::isEnabled, true),
                 FeatureDefinition.withoutCeiling(FeatureKeys.MENU_NFCE, FeatureKeys.TAXIFY, true, false),
                 FeatureDefinition.withoutCeiling(FeatureKeys.MENU_CTE, FeatureKeys.TAXIFY, true, false)));
     }

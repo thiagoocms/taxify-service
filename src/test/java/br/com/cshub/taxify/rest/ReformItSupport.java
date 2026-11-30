@@ -123,7 +123,9 @@ final class ReformItSupport {
             jdbc.update("DELETE FROM stock_credit_surveys WHERE company_id = ?", company);
             jdbc.update("DELETE i FROM fiscal_document_items i JOIN fiscal_documents d ON d.id = i.document_id"
                     + " WHERE d.company_id = ?", company);
-            for (String table : List.of("fiscal_document_sources", "fiscal_documents", "company_tax_regimes", "users_companies",
+            jdbc.update("DELETE n FROM efisco_extract_notes n JOIN efisco_extracts e ON e.id = n.extract_id WHERE e.company_id = ?", company);
+            for (String table : List.of("company_obligations", "company_obligation_settings", "efisco_extracts",
+                    "fiscal_document_sources", "fiscal_documents", "company_tax_regimes", "users_companies",
                     "retention_reviews", "assessment_month_cfop_totals", "assessment_month_totals", "assessment_summary_changes",
                     "assessment_summary_companies")) {
                 jdbc.update("DELETE FROM " + table + " WHERE company_id = ?", company);

@@ -9,7 +9,7 @@
 
 | Fase | O que entrega | Status | Depende de |
 |---|---|---|---|
-| **F1. Painel do fechamento e calendário de obrigações** | Por empresa e mês: obrigações que se aplicam, prazo, situação, e a "ficha de digitação" com os valores que o Taxify já tem (PGDAS-D/DAS em prévia, DARFs de retenção, DAE da Fronteira, PIS/COFINS do Presumido). Lembrete de prazo como pendência | **Pronta para implementar** (seção 4). Nasce desligada. **Na fila de dev logo após a completude** (decisão do Tony de 30/11) | Nada bloqueia o dev. **Ligar** depende do time Fiscal da CS Hub confirmar o catálogo (P-FM-01 decidida) e do ok do Tony na P-FM-02 (feriados, sem resposta) |
+| **F1. Painel do fechamento e calendário de obrigações** | Por empresa e mês: obrigações que se aplicam, prazo, situação, e a "ficha de digitação" com os valores que o Taxify já tem (PGDAS-D/DAS em prévia, DARFs de retenção, DAE da Fronteira, PIS/COFINS do Presumido). Lembrete de prazo como pendência | **Backend implementado** na branch `feature/fechamento-mes-f1`; contrato final em [2026-11-30-fechamento-mes-f1-contrato-api.md](2026-11-30-fechamento-mes-f1-contrato-api.md). Frontend pendente. Nasce desligada. **Na fila de dev logo após a completude** (decisão do Tony de 30/11) | Nada bloqueia o dev. **Ligar** depende do time Fiscal da CS Hub confirmar o catálogo (P-FM-01 decidida) e do ok do Tony na P-FM-02 (feriados, sem resposta) |
 | F2. Acessórias: leitura das entregas | Para quem usa o Acessórias, o painel mostra a situação da entrega lá (prazo, entregue, guia lida pelo cliente) ao lado da situação fiscal | Em especificação (seção 5) | P-FM-06 |
 | F3. SERPRO Integra Contador: só consultas | Importa o PGDAS-D transmitido, o extrato do DAS e os pagamentos; compara o declarado com as notas capturadas | Em especificação (seção 5) | **Bloqueiam:** P-FM-07 (modelo de contratação/certificado), P-FM-08 (LGPD). D-FM-01 |
 | F4. Entrega ao cliente | PDF do DAS (pela API) + resumo do mês do Taxify, enviados pelo canal escolhido | Em especificação (seção 5). Canal decidido (P-FM-10): Acessórias para a CS Hub, e-mail com link para os outros escritórios | SES fora do sandbox para e-mail. F3 para o DAS. P-FM-08 |
@@ -459,6 +459,10 @@ apuração pelo cache existente. Sem N+1. A ficha usa o detalhe da apuração (u
 | `INFO_ANUAL_SN` | Simples | ANNUAL, março de 2027, LAST_BUSINESS_DAY (a confirmar) | Res. CGSN 190/2026, art. 38-B | A validar (P-FM-16) |
 | `EFD_ICMS_IPI_PE` | Regime normal de ICMS (cadastro a definir), IE em PE | a definir | Decreto PE 44.650/2017; Portaria SF 126/2018 | P-FM-03 |
 | `DSR_E_RECIFE`, `ISS_RECIFE` | Município 2611606 | a definir | Decreto Recife 28.048/2014; Portaria SEFIN 12/2026 | P-FM-05 |
+
+**Convenção do código de receita do Presumido (FM-RN-12):** a ficha só mostra o `revenue_code` de PIS e COFINS se o catálogo tiver uma obrigação `CONFIRMED` de código `DARF_PIS` / `DARF_COFINS` com `revenue_code` preenchido (o Fiscal cadastra com a norma). Sem ela, a linha sai sem código.
+
+**Pergunta ao Fiscal (obrigação anual, ex.: `INFO_ANUAL_SN`):** o filtro de regime vale o do mês `annual_month` (como está implementado: a obrigação aparece na competência `annual_month` e usa o regime dessa competência) ou o do ano de referência (dezembro do ano anterior)? Confirmar antes de confirmar a obrigação anual.
 
 ## 5. Fases seguintes (em especificação; detalhar antes do dev)
 
