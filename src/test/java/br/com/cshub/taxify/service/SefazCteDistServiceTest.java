@@ -102,7 +102,7 @@ class SefazCteDistServiceTest {
         company.setDocument(new Document(CNPJ, DocumentTypeEnum.CNPJ));
         company.setUf("PE");
         stored = new CompanyCertificate();
-        stored.setValidUntil(LocalDateTime.now().plusYears(1));
+        stored.setValidUntil(LocalDateTime.ofInstant(NOW, ZoneId.systemDefault()).plusYears(1));
         certificate = mock(A1Certificate.class);
         when(certificateService.resolve(company)).thenReturn(Optional.of(stored));
         when(certificateService.open(stored)).thenReturn(certificate);
@@ -269,7 +269,7 @@ class SefazCteDistServiceTest {
     @Test
     void anExpiredCertificateNeverCallsSefaz() throws Exception {
         // CT-07
-        stored.setValidUntil(LocalDateTime.now().minusDays(1));
+        stored.setValidUntil(LocalDateTime.ofInstant(NOW, ZoneId.systemDefault()).minusDays(1));
 
         SefazCteDistService.Outcome outcome = service.capture(company, 20);
 
