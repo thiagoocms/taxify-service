@@ -5773,7 +5773,8 @@
       "termsUrl" : "String",
       "termsVersion" : "String",
       "trialDays" : "int",
-      "verificationHours" : "int"
+      "verificationHours" : "int",
+      "verificationRequired" : "boolean"
     }
   },
   "GET /api/v1/subscriptions" : {

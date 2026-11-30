@@ -75,6 +75,7 @@ class EmailVerificationServiceTest {
         lenient().when(users.findByLoginAndDeletedIsFalse("dono.ficticio")).thenReturn(user);
         lenient().when(subscriptions.findByAccountingFirmIdAndDeletedIsFalse(firm.getId())).thenReturn(Optional.of(subscription));
         lenient().when(subscriptions.findForUpdate(firm.getId())).thenReturn(Optional.of(subscription));
+        lenient().when(subscriptions.findStatusForUpdate(firm.getId().toString())).thenAnswer(invocation -> List.of(subscription.getStatus().name()));
         lenient().when(verifications.save(any(EmailVerification.class))).thenAnswer(invocation -> {
             EmailVerification verification = invocation.getArgument(0);
             org.springframework.test.util.ReflectionTestUtils.setField(verification, "id", UUID.randomUUID());

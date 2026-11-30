@@ -188,6 +188,13 @@ class FirmAccessQaIntegrationTest {
         assertThat(config.get("dpaUrl").asText()).isEqualTo("https://exemplo.test/operador");
         assertThat(config.get("trialDays").asInt()).isEqualTo(14);
         assertThat(config.get("verificationHours").asInt()).isEqualTo(24);
+        assertThat(config.get("verificationRequired").asBoolean()).isTrue();
+        saasProperties.setSignupEmailVerificationRequired(false);
+        try {
+            assertThat(body(mvc.perform(get(BASE + "/signup/config")).andReturn(), 200).get("verificationRequired").asBoolean()).isFalse();
+        } finally {
+            saasProperties.setSignupEmailVerificationRequired(true);
+        }
 
         String ip = ip(1);
         // CT1-24 / CA1-14: without a version → 400; an old one → 409
@@ -956,6 +963,45 @@ class FirmAccessQaIntegrationTest {
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM firm_subscription_events WHERE type = 'TRIAL_STARTED' AND accounting_firm_id"
                     + " = (SELECT id FROM accounting_firms WHERE document_number = ?)", Integer.class, oldCnpj)).isEqualTo(1);
         } finally {
+            saasProperties.setSignupEmailVerificationRequired(true);
+        }
+    }
+
+    /** Two simultaneous first logins of an old pending firm: the trial starts once (one EMAIL_VERIFIED, one TRIAL_STARTED). */
+    @Test
+    void concurrentFirstLoginsStartTheTrialOnce() throws Exception {
+        saasProperties.setSignupEmailVerificationRequired(true);
+        List<String[]> pendings = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            String login = login();
+            String cnpj = cnpj();
+            body(signup(cnpj, login, cpf(), ip(10 + i), "QA-2026-11", "81999990000", "fin@example.com", login + "@example.com"), 201);
+            pendings.add(new String[]{login, cnpj});
+        }
+        saasProperties.setSignupEmailVerificationRequired(false);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (String[] pending : pendings) {
+                java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+                List<java.util.concurrent.Future<Integer>> calls = new ArrayList<>();
+                for (int t = 0; t < 2; t++) {
+                    calls.add(pool.submit(() -> {
+                        go.await();
+                        return authenticate(pending[0], PASSWORD).getResponse().getStatus();
+                    }));
+                }
+                go.countDown();
+                for (java.util.concurrent.Future<Integer> call : calls) {
+                    assertThat(call.get()).isEqualTo(200);
+                }
+                for (String type : List.of("EMAIL_VERIFIED", "TRIAL_STARTED")) {
+                    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM firm_subscription_events WHERE type = ? AND accounting_firm_id"
+                            + " = (SELECT id FROM accounting_firms WHERE document_number = ?)", Integer.class, type, pending[1]))
+                            .as(type).isEqualTo(1);
+                }
+            }
+        } finally {
+            pool.shutdownNow();
             saasProperties.setSignupEmailVerificationRequired(true);
         }
     }

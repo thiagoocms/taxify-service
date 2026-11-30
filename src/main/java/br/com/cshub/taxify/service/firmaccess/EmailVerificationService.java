@@ -157,9 +157,15 @@ public class EmailVerificationService {
      * starts its trial at the first login. Idempotent - locks the row, and only a firm still pending is touched.
      */
     public void releasePendingWithoutVerification(UUID firmId) {
-        transaction.executeWithoutResult(status -> subscriptionRepository.findForUpdate(firmId)
-                .filter(found -> found.getStatus() == FirmSubscriptionStatus.PENDING_VERIFICATION)
-                .ifPresent(found -> startTrial(found, LocalDateTime.now(clock))));
+        transaction.executeWithoutResult(status -> {
+            // the lock and the decision come from a scalar read from the database: the entity may be a stale copy of the
+            // persistence context (loaded before the lock), and two concurrent logins would both see PENDING_VERIFICATION
+            List<String> current = subscriptionRepository.findStatusForUpdate(firmId.toString());
+            if (current.isEmpty() || !FirmSubscriptionStatus.PENDING_VERIFICATION.name().equals(current.getFirst())) {
+                return;
+            }
+            subscriptionRepository.findForUpdate(firmId).ifPresent(found -> startTrial(found, LocalDateTime.now(clock)));
+        });
     }
 
     /**

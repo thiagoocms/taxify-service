@@ -89,7 +89,8 @@ public class SignupService {
         boolean available = isAvailable();
         return new SignupConfigDTO(available, available ? properties.getTermsVersion() : null,
                 blankToNull(properties.getTermsUrl()), blankToNull(properties.getPrivacyUrl()), blankToNull(properties.getDpaUrl()),
-                properties.getTrialDays(), properties.getEmailVerificationHours());
+                properties.getTrialDays(), properties.getEmailVerificationHours(),
+                properties.isSignupEmailVerificationRequired());
     }
 
     public SignupResponseDTO signup(SignupRequestDTO request, String ip) {
