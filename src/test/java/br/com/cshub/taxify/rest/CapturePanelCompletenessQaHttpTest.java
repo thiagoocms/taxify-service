@@ -332,6 +332,108 @@ class CapturePanelCompletenessQaHttpTest {
         System.out.println("QA-MEMORIA co-stale: " + staleRow);
     }
 
+    /**
+     * Contadores (decisao de 30/11: a lista le contadores recontados por completo, ate ~5 min velhos; o detalhe conta ao vivo).
+     * Com a massa da spec (inclusive as bordas de fuso): a lista pelos contadores = a lista ao vivo, empresa a empresa; nota gravada
+     * aparece na lista so na rodada seguinte e no detalhe na hora; countedAt na lista, nulo no detalhe; fallbacks ao vivo:
+     * chave dos contadores desligada, tabela nunca montada, carga velha (mais de 3 intervalos, com a fronteira exata) e empresa em
+     * capture_count_stale.
+     */
+    @Test
+    void countersMatchLiveAndEveryFallbackCountsLive() throws Exception {
+        Assumptions.assumeFalse(Boolean.getBoolean("qa.perf"));
+        seed();
+        String carla = token("carla.admin");
+        panel.setCompletenessEnabled(true);
+        long delay = 300_000L;
+        panel.setCompletenessCountersDelayMs(delay);
+        try {
+            // 1) tabela nunca montada: ao vivo (countedAt nulo), mesmo com a chave dos contadores ligada
+            panel.setCompletenessCountersEnabled(true);
+            jdbc.update("DELETE FROM capture_count_state");
+            jdbc.update("DELETE FROM fiscal_document_day_counts");
+            JsonNode live = ok("/capture-panel?size=100", carla);
+            for (JsonNode r : live.at("/page/content")) {
+                assertThat(r.at("/completeness/countedAt").isNull()).as("tabela vazia: " + r.get("companyName").asText()).isTrue();
+            }
+            assertThat(row(live, "co-p4").at("/channels/SIEG/issued/present").asInt()).isEqualTo(280);
+
+            // 2) montada: a lista pelos contadores e igual a lista ao vivo (todas as empresas, os dois lados, completude)
+            assertThat(counters.runOnce()).isGreaterThan(0);
+            JsonNode counted = ok("/capture-panel?size=100", carla);
+            for (JsonNode r : counted.at("/page/content")) {
+                assertThat(r.at("/completeness/countedAt").asText()).as("countedAt na lista").endsWith("-03:00");
+                JsonNode expected = rowById(live, r.get("companyId").asText());
+                for (String side : List.of("received", "issued")) {
+                    assertThat(r.at("/channels/SIEG/" + side + "/present").asInt()).as(r.get("companyName").asText() + " " + side)
+                            .isEqualTo(expected.at("/channels/SIEG/" + side + "/present").asInt());
+                    assertThat(r.at("/channels/SIEG/" + side + "/missing").asInt())
+                            .isEqualTo(expected.at("/channels/SIEG/" + side + "/missing").asInt());
+                }
+                assertThat(r.at("/completeness/status").asText()).isEqualTo(expected.at("/completeness/status").asText());
+                assertThat(r.at("/completeness/text").asText()).isEqualTo(expected.at("/completeness/text").asText());
+                assertThat(r.get("status").asText()).isEqualTo(expected.get("status").asText());
+            }
+            assertThat(row(counted, "co-p4").at("/channels/SIEG/issued/present").asInt()).as("borda de fuso pelos contadores").isEqualTo(280);
+            assertThat(row(counted, "co-mixed").at("/channels/SIEG/received/present").asInt()).isEqualTo(1420);
+            assertThat(row(counted, "co-stale").at("/channels/SIEG/issued/present").asInt()).isEqualTo(117);
+            assertThat(counted.at("/summary/completeness").toString()).isEqualTo(live.at("/summary/completeness").toString());
+
+            // 3) nota gravada agora: detalhe na hora (countedAt nulo), lista so na rodada seguinte
+            String p2 = ids.get("co-p2");
+            notes(p2, "NFE", "ISSUER", 1, "SIEG", "NSU", LocalDateTime.of(2026, 11, 20, 10, 0));
+            JsonNode detail = ok("/capture-panel/companies/" + p2, carla);
+            assertThat(detail.at("/channels/SIEG/issued/present").asInt()).as("detalhe ao vivo").isEqualTo(99);
+            assertThat(detail.at("/completeness/countedAt").isNull()).isTrue();
+            assertThat(row(ok("/capture-panel?size=100", carla), "co-p2").at("/channels/SIEG/issued/present").asInt())
+                    .as("a lista ainda mostra a contagem da ultima rodada").isEqualTo(98);
+            counters.runOnce();
+            assertThat(row(ok("/capture-panel?size=100", carla), "co-p2").at("/channels/SIEG/issued/present").asInt()).isEqualTo(99);
+
+            // 4) carga velha: fronteira de 3 intervalos. Adultera a tabela para saber qual dos dois caminhos respondeu.
+            jdbc.update("UPDATE fiscal_document_day_counts SET total = total + 1000 WHERE company_id = ?", ids.get("co-p3"));
+            jdbc.update("UPDATE capture_count_state SET built_at = ?", Timestamp.valueOf(LocalDateTime.now().minusNanos(3 * delay * 1_000_000L).plusMinutes(1)));
+            JsonNode justInside = row(ok("/capture-panel?size=100", carla), "co-p3");
+            assertThat(justInside.at("/channels/SIEG/issued/present").asInt()).as("carga com 3 intervalos menos 1 min: le a tabela").isEqualTo(1300);
+            assertThat(justInside.at("/completeness/countedAt").isNull()).isFalse();
+            jdbc.update("UPDATE capture_count_state SET built_at = ?", Timestamp.valueOf(LocalDateTime.now().minusNanos(3 * delay * 1_000_000L).minusMinutes(1)));
+            JsonNode old = row(ok("/capture-panel?size=100", carla), "co-p3");
+            assertThat(old.at("/channels/SIEG/issued/present").asInt()).as("carga com 3 intervalos mais 1 min: ao vivo").isEqualTo(300);
+            assertThat(old.at("/completeness/countedAt").isNull()).isTrue();
+            assertThat(old.at("/completeness/status").asText()).isEqualTo("COMPLETE");
+
+            // 5) empresa em capture_count_stale: so ela ao vivo; as demais seguem pela tabela
+            jdbc.update("UPDATE capture_count_state SET built_at = ?", Timestamp.valueOf(LocalDateTime.now()));
+            jdbc.update("UPDATE fiscal_document_day_counts SET total = total + 1000 WHERE company_id = ?", ids.get("co-p1"));
+            jdbc.update("INSERT INTO capture_count_stale (company_id, failed_at) VALUES (?, ?)",
+                    ids.get("co-p3"), Timestamp.valueOf(LocalDateTime.now()));
+            JsonNode mixedView = ok("/capture-panel?size=100", carla);
+            assertThat(row(mixedView, "co-p3").at("/channels/SIEG/issued/present").asInt()).as("empresa stale: ao vivo").isEqualTo(300);
+            assertThat(row(mixedView, "co-p3").at("/completeness/countedAt").isNull()).isTrue();
+            assertThat(row(mixedView, "co-p1").at("/channels/SIEG/issued/present").asInt()).as("as outras: tabela").isEqualTo(2020);
+            jdbc.update("DELETE FROM capture_count_stale");
+
+            // 6) chave dos contadores desligada: ao vivo (tabela adulterada nao e lida)
+            panel.setCompletenessCountersEnabled(false);
+            JsonNode off = row(ok("/capture-panel?size=100", carla), "co-p1");
+            assertThat(off.at("/channels/SIEG/issued/present").asInt()).isEqualTo(1020);
+            assertThat(off.at("/completeness/countedAt").isNull()).isTrue();
+        } finally {
+            panel.setCompletenessCountersEnabled(false);
+            panel.setCompletenessCountersDelayMs(delay);
+            jdbc.update("DELETE FROM capture_count_stale");
+        }
+    }
+
+    private JsonNode rowById(JsonNode view, String companyId) {
+        for (JsonNode r : view.at("/page/content")) {
+            if (r.get("companyId").asText().equals(companyId)) {
+                return r;
+            }
+        }
+        throw new AssertionError(companyId);
+    }
+
     // ============================================================================================ desempenho (CT-18)
 
     @Test
@@ -677,7 +779,7 @@ class CapturePanelCompletenessQaHttpTest {
     private void removeFirm(String firm) {
         for (String company : jdbc.queryForList("SELECT id FROM companies WHERE accounting_firm_id = ?", String.class, firm)) {
             for (String table : List.of("fiscal_xml_sync_control", "sefaz_dist_control", "company_certificates", "fiscal_document_sources",
-                    "fiscal_documents", "capture_period_counts", "subscriptions", "users_companies", "capture_stage_status")) {
+                    "fiscal_documents", "fiscal_document_day_counts", "capture_count_stale", "capture_period_counts", "subscriptions", "users_companies", "capture_stage_status")) {
                 jdbc.update("DELETE FROM " + table + " WHERE company_id = ?", company);
             }
         }
