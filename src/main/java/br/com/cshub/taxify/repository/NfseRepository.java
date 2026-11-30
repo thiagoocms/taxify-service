@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.repository;
 
 import br.com.cshub.taxify.common.AbstractJpaRepository;
+import br.com.cshub.taxify.common.InListChunks;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.domain.fiscaldocument.Nfse;
 import br.com.cshub.taxify.enumerated.CompanyDocumentRole;
@@ -68,14 +69,25 @@ public interface NfseRepository extends AbstractJpaRepository<Nfse, UUID>, Fisca
     /**
      * The retentions' source (M1): the companies' non-canceled NFS-e of a competence that can give a retention or an
      * issue - ISS marked as withheld, PIS/COFINS marked as withheld ({@link Nfse#withheldPis()}) or IRRF, CSLL or INSS
-     * withheld above zero (RetentionCalculator reads nothing else). Index idx_fd_company_type_competence.
+     * withheld above zero (RetentionCalculator reads nothing else). In two steps (perf/retencoes-2): the keys from the
+     * covering index idx_fd_nfse_retention_cover (no read of the wide rows of the notes without a retention, which in
+     * production came from disk), then only the notes found, by primary key, in the order of the first step.
      */
-    @Query("select n from Nfse n join fetch n.company where n.company.id in :companyIds and n.deleted = false"
+    default List<Nfse> findForRetentions(Collection<UUID> companyIds, LocalDate from, LocalDate to) {
+        return InListChunks.fetchInOrder(findIdsForRetentions(companyIds, from, to), this::findAllByIdIn, Nfse::getId);
+    }
+
+    /** First step of {@link #findForRetentions}: every column read is in idx_fd_nfse_retention_cover (V91_20). */
+    @Query("select n.id from Nfse n where n.company.id in :companyIds and n.deleted = false"
             + " and n.status <> " + CANCELED + " and n.competence between :from and :to"
             + " and (n.iss.withheld = true or n.pisCofinsWithheld = true or n.withholdings.irrf > 0"
             + "      or n.withholdings.csll > 0 or n.withholdings.inss > 0)")
-    List<Nfse> findForRetentions(@Param("companyIds") Collection<UUID> companyIds,
-                                 @Param("from") LocalDate from, @Param("to") LocalDate to);
+    List<UUID> findIdsForRetentions(@Param("companyIds") Collection<UUID> companyIds,
+                                    @Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    /** The NFS-e of the keys (primary key range). */
+    @Query("select n from Nfse n where n.id in :ids")
+    List<Nfse> findAllByIdIn(@Param("ids") Collection<UUID> ids);
 
     /**
      * The period's notes that aren't canceled - totals and retentions -, with their origins in the same query (the

@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.repository;
 
 import br.com.cshub.taxify.common.AbstractJpaRepository;
+import br.com.cshub.taxify.common.InListChunks;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
@@ -75,15 +76,25 @@ public interface GoodsInvoiceRepository extends AbstractJpaRepository<GoodsInvoi
 
     /**
      * The retentions' source (M1) on goods notes: non-canceled notes issued in the period with a federal retention
-     * (retTrib), or purchases with ICMS-ST (informative).
+     * (retTrib), or purchases with ICMS-ST (informative). In two steps (perf/retencoes-2): the keys from the covering
+     * index idx_fd_goods_retention_cover, then only the notes found, by primary key, in the order of the first step.
      */
-    @Query("select d from GoodsInvoice d join fetch d.company where d.company.id in :companyIds and d.deleted = false"
+    default List<GoodsInvoice> findForRetentions(Collection<UUID> companyIds, LocalDateTime from, LocalDateTime to) {
+        return InListChunks.fetchInOrder(findIdsForRetentions(companyIds, from, to), this::findAllByIdIn, GoodsInvoice::getId);
+    }
+
+    /** First step of {@link #findForRetentions}: every column read is in idx_fd_goods_retention_cover (V91_20). */
+    @Query("select d.id from GoodsInvoice d where d.company.id in :companyIds and d.deleted = false"
             + " and d.status <> " + CANCELED + " and d.issueDate >= :from and d.issueDate < :to"
             + " and (d.withholdings.pis > 0 or d.withholdings.cofins > 0 or d.withholdings.csll > 0"
             + "      or d.withholdings.irrf > 0 or d.withholdings.inss > 0"
             + "      or (d.companyRole <> " + ISSUER + " and d.goodsTotals.icmsStAmount > 0))")
-    List<GoodsInvoice> findForRetentions(@Param("companyIds") Collection<UUID> companyIds,
-                                         @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+    List<UUID> findIdsForRetentions(@Param("companyIds") Collection<UUID> companyIds,
+                                    @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /** The NF-e/NFC-e of the keys (primary key range). */
+    @Query("select d from GoodsInvoice d where d.id in :ids")
+    List<GoodsInvoice> findAllByIdIn(@Param("ids") Collection<UUID> ids);
 
     /** Purchases per supplier (curva ABC): document, name, value, notes. Canceled notes out. */
     @Query("select d.issuer.document, max(d.issuer.name), coalesce(sum(d.totalAmount), 0), count(d)"
