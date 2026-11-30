@@ -27,6 +27,11 @@ comportamento anterior idêntico. Em `application.yaml` e `docker-compose.yml`. 
   o SES sair do sandbox; a resposta continua 202 e sem erro.
 - **EV-RN-07 Antiabuso:** limite de cadastros por IP e aceite dos termos não mudam.
 
+## Aviso operacional
+
+Nunca ligar `TAXIFY_MAIL_LOG_BODY=true` em produção com esta chave em `false`: o provider LOG passaria a registrar o corpo
+dos e-mails, e o log mostraria os links de redefinição de senha (quem lê o log poderia tomar a conta).
+
 ## Disparos com LOG
 
 `LogMailSender` nunca lança. Todos os remetentes (verificação, aviso do fim do teste, senha alterada, reset de senha,

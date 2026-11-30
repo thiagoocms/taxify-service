@@ -389,6 +389,28 @@ class PasswordResetServiceTest {
         assertThat(sent).isEmpty();
     }
 
+    /** EV-RN-06: with the e-mail verification required (explicit true) the pending signup is skipped. */
+    @Test
+    void aPendingSignupIsSkippedWhenEmailVerificationIsRequired() {
+        saas.setSignupEmailVerificationRequired(true);
+        User ana = ana();
+        firmStatus.put(ana.getAccountingFirm().getId(), FirmSubscriptionStatus.PENDING_VERIFICATION);
+        service.requestReset("ana.fiscal", IP);
+        assertThat(stored).isEmpty();
+        assertThat(sent).isEmpty();
+    }
+
+    /** EV-RN-06: without the e-mail verification the pending signup is no longer skipped (the link goes to the mailer). */
+    @Test
+    void aPendingSignupIsNotSkippedWhenEmailVerificationIsOff() {
+        saas.setSignupEmailVerificationRequired(false);
+        User ana = ana();
+        firmStatus.put(ana.getAccountingFirm().getId(), FirmSubscriptionStatus.PENDING_VERIFICATION);
+        service.requestReset("ana.fiscal", IP);
+        assertThat(stored).hasSize(1);
+        assertThat(sent).hasSize(1);
+    }
+
     /** CT-SN-19 / CA-SN-11: deleted before the request - nothing; deleted between the request and the use - 400. */
     @Test
     void aDeletedUserGetsNothingAndHisOldLinkIsInvalid() {
