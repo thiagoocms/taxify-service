@@ -342,6 +342,14 @@ taxify:
     retention-days: ${TAXIFY_CAPTURE_PRIORITY_RETENTION_DAYS:90}
     purge-cron: ${TAXIFY_CAPTURE_PRIORITY_PURGE_CRON:0 45 3 * * *}
     purge-enabled: ${TAXIFY_CAPTURE_PRIORITY_PURGE_ENABLED:true}
+  # Fechamento do mês, F1 (spec 2026-11-30-fechamento-mes-etapas-4-a-6, FM-RN-18). Nasce desligado: com false toda rota
+  # /fiscal/month-closing e /companies/{id}/obligation-settings responde 404 error.feature.not.available e as pendências de
+  # obrigação não são geradas. Ligar na EC2 só depois do catálogo confirmado pelo Fiscal (P-FM-01) e do ok do Tony nos
+  # feriados (P-FM-02), com aprovação do Tony.
+  month-closing:
+    enabled: ${TAXIFY_MONTH_CLOSING_ENABLED:false}
+    # "Perto do prazo": dias úteis até o vencimento (FM-RN-07).
+    due-soon-business-days: ${TAXIFY_MONTH_CLOSING_DUE_SOON_BUSINESS_DAYS:3}
   # Reforma Tributária (specs 2026-11-27, Onda 1).
   reform:
     # Levantamento do crédito presumido de CBS sobre o estoque (F5a). Nasce desligado: com false a rotina não roda e

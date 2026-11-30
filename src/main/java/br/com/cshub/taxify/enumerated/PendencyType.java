@@ -22,7 +22,11 @@ public enum PendencyType {
     CERTIDAO_PE_VENCENDO(PendencySeverity.MEDIA, "Certidão estadual (PE) vencendo"),
     CERTIDAO_PE_VENCIDA(PendencySeverity.ALTA, "Certidão estadual (PE) vencida"),
     /** A finding of the Auditoria tipo malha (M9) - written by AuditService per company and competence. */
-    AUDIT_FINDING(PendencySeverity.MEDIA, "Auditoria tipo malha");
+    AUDIT_FINDING(PendencySeverity.MEDIA, "Auditoria tipo malha"),
+    /** Month closing (FM-RN-15): an obligation close to its deadline, not yet marked as done. */
+    OBLIGATION_DUE_SOON(PendencySeverity.MEDIA, "Obrigação perto do prazo"),
+    /** Month closing (FM-RN-15): an obligation past its deadline without being marked (MEDIA in the parallel run, P-FM-11). */
+    OBLIGATION_OVERDUE(PendencySeverity.MEDIA, "Obrigação vencida sem baixa");
 
     public final PendencySeverity defaultSeverity;
     public final String label;

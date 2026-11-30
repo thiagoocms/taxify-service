@@ -14,6 +14,9 @@ public final class FeatureKeys {
     /** The CT-e item of the menu (only the front reads it). */
     public static final String MENU_CTE = "taxify.menu.cte";
 
+    /** Fechamento do mês, F1 (spec 2026-11-30); ceiling TAXIFY_MONTH_CLOSING_ENABLED. */
+    public static final String MONTH_CLOSING_BOARD = "taxify.fiscal.month-closing-board";
+
     private FeatureKeys() {
     }
 }

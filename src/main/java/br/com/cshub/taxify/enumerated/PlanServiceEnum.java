@@ -19,7 +19,9 @@ public enum PlanServiceEnum {
      */
     SEFAZ_MANIFESTATION,
     /** NFS-e capture from the Ambiente Nacional (Sistema Nacional NFS-e) with the company's A1 certificate. */
-    NFSE_NATIONAL_INTEGRATION;
+    NFSE_NATIONAL_INTEGRATION,
+    /** Month closing board (spec 2026-11-30-fechamento-mes-etapas-4-a-6, FM-RN-17): obligations, deadlines and the entry sheet. */
+    MONTH_CLOSING;
 
     /** Whether a plan with these services imports notes from this source (SIEG or SEFAZ integration). */
     public static boolean importsFrom(java.util.Collection<PlanServiceEnum> services, PlanServiceEnum source) {
