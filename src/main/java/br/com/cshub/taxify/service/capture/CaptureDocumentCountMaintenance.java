@@ -2,7 +2,6 @@ package br.com.cshub.taxify.service.capture;
 
 import br.com.cshub.taxify.config.CapturePanelProperties;
 import br.com.cshub.taxify.repository.CaptureDocumentCountRepository;
-import br.com.cshub.taxify.repository.CaptureDocumentCountRepository.State;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,21 +17,18 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Keeps {@code fiscal_document_day_counts} built, off the requests (spec 2026-11-30, CMP-RN-12): every minute it rebuilds the
- * companies with a note written since the last build (audit date {@code last_modified_date}, index
- * {@code idx_fd_last_modified_company}, minus a margin for transactions still committing), and once a day, every company - the
- * first run is that backfill, one company at a time, each in a short transaction. The panel does not trust the table blindly:
- * a company written after the last build is counted live, so what it shows is exact whatever this routine does; the routine
- * only makes the common case cheap.
+ * Keeps {@code fiscal_document_day_counts} built, off the requests (spec 2026-11-30, CMP-RN-12; decision of the product owner:
+ * the completeness may be up to about 5 minutes old, in exchange for a fast screen): every {@code completeness-counters-delay-ms}
+ * (5 min) it recounts every company, one at a time, in a short transaction each - the first run is the backfill. No margin and no
+ * transaction timeout are needed: a note committed late is in the next recount.
  *
  * <p>Off by default ({@code TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_ENABLED}). One run at a time per instance
  * ({@link AtomicBoolean}) and, between instances, one at a time by the named lock {@code GET_LOCK}, held on one connection until
- * the run ends. The failure of one company does not stop the others, and the state only advances when none failed. Logs carry
+ * the run ends. The failure of one company does not stop the others, and the state always advances (the ones that fail are kept in capture_count_stale). Logs carry
  * counts only.
  */
 @Component
@@ -40,7 +36,6 @@ public class CaptureDocumentCountMaintenance {
 
     private static final Logger log = LoggerFactory.getLogger(CaptureDocumentCountMaintenance.class);
     static final String LOCK = "taxify-capture-doc-counts";
-    private static final int FULL_EVERY_HOURS = 24;
 
     private final CaptureDocumentCountRepository repository;
     private final CapturePanelProperties properties;
@@ -65,8 +60,8 @@ public class CaptureDocumentCountMaintenance {
         this.auditClock = auditClock;
     }
 
-    @Scheduled(initialDelayString = "${taxify.capture-panel.completeness-counters-delay-ms:60000}",
-            fixedDelayString = "${taxify.capture-panel.completeness-counters-delay-ms:60000}")
+    @Scheduled(initialDelayString = "${taxify.capture-panel.completeness-counters-delay-ms:300000}",
+            fixedDelayString = "${taxify.capture-panel.completeness-counters-delay-ms:300000}")
     public void run() {
         if (!properties.isCompletenessCountersEnabled() || !running.compareAndSet(false, true)) {
             return;
@@ -111,15 +106,16 @@ public class CaptureDocumentCountMaintenance {
         }
     }
 
-    /** The companies rebuilt in this run. */
+    /**
+     * One full recount: every company, one at a time, each in a short transaction of its own (READ COMMITTED, no waiting for the
+     * transactions that save notes). A note committed late is simply in the next run - no margin, no transaction timeout. A company that
+     * fails is kept in {@code capture_count_stale} (counted live by the panel, tried again next run) and never holds the state back.
+     * Returns the companies rebuilt.
+     */
     int cycle() {
         long started = System.nanoTime();
         LocalDateTime now = LocalDateTime.now(auditClock);
-        Optional<State> state = repository.state();
-        boolean full = state.isEmpty() || state.get().fullAt() == null
-                || state.get().fullAt().isBefore(now.minusHours(FULL_EVERY_HOURS));
-        Set<UUID> companies = new LinkedHashSet<>(full ? repository.allCompanies() : repository.companiesModifiedSince(
-                state.get().builtAt().minusMinutes(properties.getCompletenessCountersMarginMinutes())));
+        Set<UUID> companies = new LinkedHashSet<>(repository.allCompanies());
         companies.addAll(repository.staleCompanies());
         LocalDate from = YearMonth.from(LocalDate.now(clock)).minusMonths(1).atDay(1);
         int failures = 0;
@@ -129,18 +125,13 @@ public class CaptureDocumentCountMaintenance {
                 repository.clearStale(company);
             } catch (RuntimeException e) {
                 failures++;
-                markStaleQuietly(company, now);
                 log.warn("capture.counts.company.failed company={} error={}", company, e.getClass().getSimpleName());
+                markStaleQuietly(company, now);
             }
         }
-        // the state advances whatever failed: a company that always fails is kept in capture_count_stale (tried again next run,
-        // counted live by the panel), and never turns every run into a full one
-        if (full) {
-            repository.purgeBefore(from);
-        }
-        repository.saveState(now, full ? now : state.map(State::fullAt).orElse(now));
-        log.info("capture.counts.cycle companies={} full={} failures={} ms={}", companies.size(), full, failures,
-                (System.nanoTime() - started) / 1_000_000);
+        repository.purgeBefore(from);
+        repository.saveState(now);
+        log.info("capture.counts.cycle companies={} failures={} ms={}", companies.size(), failures, (System.nanoTime() - started) / 1_000_000);
         return companies.size();
     }
 }

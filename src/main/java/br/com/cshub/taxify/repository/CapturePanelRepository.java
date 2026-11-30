@@ -237,21 +237,18 @@ public class CapturePanelRepository {
     public record ProviderCounts(Map<UUID, List<CaptureCompletenessRules.ProviderCount>> byCompany, LocalDateTime countersAt) {
     }
 
-    /** What the day counters hold for the windows, and the companies written since {@code since} (their counters are not to be trusted). */
-    public record CounterRead(List<WindowCount> counts, Set<UUID> modified) {
+    /** What the day counters hold for the windows, and the companies whose counters could not be rebuilt (counted live by the caller). */
+    public record CounterRead(List<WindowCount> counts, Set<UUID> stale) {
     }
 
     /**
-     * The same counts as {@link #presents} from {@code fiscal_document_day_counts} (CMP-RN-12): a sum of a few day rows per company,
-     * and in the same statement the companies with a note written at or after {@code since} (audit index only), which the caller
-     * counts live. One statement, whatever the number of companies.
+     * The same counts as {@link #presents} from {@code fiscal_document_day_counts} (CMP-RN-12): a sum of a few day rows per company, and in
+     * the same statement the companies in {@code capture_count_stale}. One statement, whatever the number of companies.
      */
-    public CounterRead presentsFromCounters(List<WindowCompanies> windows, LocalDateTime since) {
+    public CounterRead presentsFromCounters(List<WindowCompanies> windows) {
         StringBuilder sql = new StringBuilder("(SELECT -1 AS w, company_id, 'NFE' AS document_type, 'X' AS company_role, 0 AS n"
-                + " FROM fiscal_documents WHERE last_modified_date >= :since GROUP BY company_id)"
-                // the companies whose counters could not be rebuilt are counted live as well
-                + " UNION ALL (SELECT -1, company_id, 'NFE', 'X', 0 FROM capture_count_stale)");
-        MapSqlParameterSource params = new MapSqlParameterSource("since", since);
+                + " FROM capture_count_stale)");
+        MapSqlParameterSource params = new MapSqlParameterSource();
         for (int i = 0; i < windows.size(); i++) {
             CaptureCompletenessRules.Span span = windows.get(i).span();
             sql.append(" UNION ALL (SELECT ").append(i).append(" AS w, company_id, document_type, company_role, SUM(total) AS n"
@@ -262,17 +259,17 @@ public class CapturePanelRepository {
             params.addValue("to" + i, span.to());
         }
         List<WindowCount> counts = new ArrayList<>();
-        Set<UUID> modified = new HashSet<>();
+        Set<UUID> stale = new HashSet<>();
         jdbc.query(sql.toString(), params, (ResultSet rs) -> {
             if (rs.getInt("w") < 0) {
-                modified.add(uuid(rs, "company_id"));
+                stale.add(uuid(rs, "company_id"));
                 return;
             }
             counts.add(new WindowCount(rs.getInt("w"), uuid(rs, "company_id"),
                     CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), roleOf(rs.getString("company_role")),
                     rs.getLong("n")));
         });
-        return new CounterRead(counts, modified);
+        return new CounterRead(counts, stale);
     }
 
     /** One window of SIEG days and the companies whose count was made in it (CMP-RN-02). */

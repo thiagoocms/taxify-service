@@ -458,11 +458,12 @@ class CapturePanelCompletenessIntegrationTest {
     // ================================================================== the day counters (CMP-RN-12)
 
     /**
-     * The panel reads the counters the maintenance built (proved by a tampered number), but a company written after the build -
-     * or any company when the table is old or was never built - is counted live: the numbers are exact at the request.
+     * The panel reads only the counters the maintenance built (decision of 2026-11-30: up to about 5 minutes old, always fast) and says
+     * when they were counted; the detail counts its one company now. A table never built, old (three intervals) or off, and a company in the
+     * stale list, are counted live.
      */
     @Test
-    void theDayCountersAreReadButAWriteAfterTheBuildIsCountedLive() throws Exception {
+    void thePanelReadsTheCountersAndSaysWhenTheyWereCounted() throws Exception {
         control(xc, 20, 0, 12, 0);
         notes(xc, "NFE", "RECIPIENT", 17, "SIEG", "NSU", LocalDateTime.of(2026, 11, 16, 10, 0));
         notes(xc, "NFE", "ISSUER", 12, "SIEG", "NSU", LocalDateTime.of(2026, 11, 15, 10, 0));
@@ -470,35 +471,38 @@ class CapturePanelCompletenessIntegrationTest {
         panelProperties.setCompletenessCountersEnabled(true);
         String carlaToken = token("carla.admin");
 
-        // never built: live
-        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(17);
+        // never built: live, counted now
+        JsonNode live = row(ok(get(BASE + "/capture-panel"), carlaToken), xc);
+        assertThat(live.at("/channels/SIEG/received/present").asInt()).isEqualTo(17);
+        assertThat(live.at("/completeness/countedAt").isNull()).isTrue();
+
         assertThat(countMaintenance.runOnce()).as("the first run is the backfill of every company").isGreaterThanOrEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(total), 0) FROM fiscal_document_day_counts WHERE company_id = ?", Integer.class, xc))
                 .isEqualTo(17 + 12 + 1);
         JsonNode built = row(ok(get(BASE + "/capture-panel"), carlaToken), xc);
         assertThat(built.at("/channels/SIEG/received/present").asInt()).isEqualTo(17);
         assertThat(built.at("/channels/SIEG/issued/present").asInt()).isEqualTo(12);
+        assertThat(built.at("/completeness/countedAt").asText()).as("when it was counted, with the offset of Recife").endsWith("-03:00");
 
-        // the number comes from the table: a tampered one shows
+        // the list comes from the table: a tampered number shows; the detail counts its one company now
         jdbc.update("UPDATE fiscal_document_day_counts SET total = total + 100 WHERE company_id = ? AND company_role = 'RECIPIENT'", xc);
-        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(117 + 1 - 1);
+        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(117);
+        JsonNode detail = ok(get(BASE + "/capture-panel/companies/" + xc), carlaToken);
+        assertThat(detail.at("/channels/SIEG/received/present").asInt()).isEqualTo(17);
+        assertThat(detail.at("/completeness/countedAt").isNull()).isTrue();
 
-        // a note written now (audit date after the build): the company is counted live, the tampered table is not read for it
+        // a note saved after the build is in the next recount, not before (up to the interval late)
         notes(xc, "NFE", "RECIPIENT", 1, "SIEG", "NSU", LocalDateTime.of(2026, 11, 17, 10, 0));
-        jdbc.update("UPDATE fiscal_documents SET last_modified_date = ? WHERE company_id = ? AND issue_date = ?",
-                Timestamp.valueOf(LocalDateTime.now()), xc, Timestamp.valueOf(LocalDateTime.of(2026, 11, 17, 10, 0)));
-        JsonNode written = row(ok(get(BASE + "/capture-panel"), carlaToken), xc);
-        assertThat(written.at("/channels/SIEG/received/present").asInt()).isEqualTo(18);
-        assertThat(written.at("/channels/SIEG/issued/present").asInt()).isEqualTo(12);
-
-        // the next run catches up and the table is right again
+        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(117);
         countMaintenance.runOnce();
         assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(18);
 
-        // a table built long ago is not read
+        // a table built long ago (more than three intervals) is not read
         jdbc.update("UPDATE fiscal_document_day_counts SET total = total + 100 WHERE company_id = ?", xc);
         jdbc.update("UPDATE capture_count_state SET built_at = ?", Timestamp.valueOf(LocalDateTime.now().minusHours(2)));
-        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(18);
+        JsonNode old = row(ok(get(BASE + "/capture-panel"), carlaToken), xc);
+        assertThat(old.at("/channels/SIEG/received/present").asInt()).isEqualTo(18);
+        assertThat(old.at("/completeness/countedAt").isNull()).isTrue();
         // and with the key off the counters are not read either
         jdbc.update("UPDATE capture_count_state SET built_at = ?", Timestamp.valueOf(LocalDateTime.now()));
         panelProperties.setCompletenessCountersEnabled(false);
@@ -518,9 +522,11 @@ class CapturePanelCompletenessIntegrationTest {
         countMaintenance.runOnce();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM capture_count_state", Integer.class)).as("the state advanced").isEqualTo(1);
         assertThat(jdbc.queryForList("SELECT company_id FROM capture_count_stale", String.class)).contains(xc);
-        jdbc.update("UPDATE capture_count_state SET full_at = ?", Timestamp.valueOf(LocalDateTime.now()));
         String carlaToken = token("carla.admin");
-        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/issued/present").asInt()).as("live").isEqualTo(5);
+        jdbc.update("UPDATE fiscal_document_day_counts SET total = total + 100 WHERE company_id = ?", xc);
+        JsonNode stale = row(ok(get(BASE + "/capture-panel"), carlaToken), xc);
+        assertThat(stale.at("/channels/SIEG/issued/present").asInt()).as("live, the tampered table is not read").isEqualTo(5);
+        assertThat(stale.at("/completeness/countedAt").isNull()).isTrue();
 
         Mockito.reset(countRepository);
         countMaintenance.runOnce();

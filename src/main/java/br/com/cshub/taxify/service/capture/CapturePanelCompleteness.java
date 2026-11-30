@@ -27,9 +27,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -95,7 +97,12 @@ public class CapturePanelCompleteness {
 
     /** What the scope's companies share: the provider's counts, the notes in the windows and the NSU signals of the firms. */
     public record Loaded(Map<UUID, List<ProviderCount>> counts, Map<UUID, List<Present>> presents,
-                         Map<UUID, List<Signal>> firmSignals) {
+                         Map<UUID, List<Signal>> firmSignals, LocalDateTime countedAt, Set<UUID> live) {
+
+        /** When the company's numbers were counted: the counters' build, or null when they are counted now. */
+        LocalDateTime countedAtOf(UUID companyId) {
+            return countedAt == null || live.contains(companyId) ? null : countedAt;
+        }
     }
 
     /** The months the panel shows (CP-RN-22): the current one and the closed one before it. */
@@ -110,11 +117,12 @@ public class CapturePanelCompleteness {
             YearMonth current = YearMonth.from(now);
             CapturePanelRepository.ProviderCounts found = repository.providerCounts(firmId, portfolioUserId, companyId, months(current));
             Map<UUID, List<ProviderCount>> counts = found.byCompany();
-            Map<UUID, List<Present>> presents = presents(counts, found.countersAt());
+            Held held = held(counts, found.countersAt());
+            Map<UUID, List<Present>> presents = held.presents();
             Map<UUID, List<Signal>> signals = nsuSignals(firmIds);
             log.info("capture.panel.completeness firm={} companies={} presentRows={} ms={}", firmId == null ? "all" : firmId,
                     counts.size(), presents.values().stream().mapToInt(List::size).sum(), (System.nanoTime() - started) / 1_000_000);
-            return new Loaded(counts, presents, signals);
+            return new Loaded(counts, presents, signals, held.countedAt(), held.live());
         } catch (RuntimeException e) {
             log.warn("capture.panel.completeness.failed firm={} error={}", firmId == null ? "all" : firmId,
                     e.getClass().getSimpleName());
@@ -122,11 +130,11 @@ public class CapturePanelCompleteness {
         }
     }
 
-    /**
-     * What Taxify holds inside each window the NF-e totals were counted in (CMP-RN-01, 02): the companies are grouped by window - in
-     * practice the month's and the closed month's - and counted in one statement.
-     */
-    private Map<UUID, List<Present>> presents(Map<UUID, List<ProviderCount>> counts, LocalDateTime countersAt) {
+    /** The windows the NF-e totals were counted in (CMP-RN-02), each with the companies counted in it - in practice the month's and the closed month's. */
+    private record Windows(List<CaptureCompletenessRules.Span> spans, List<CapturePanelRepository.WindowCompanies> windows) {
+    }
+
+    private static Windows windowsOf(Map<UUID, List<ProviderCount>> counts) {
         Map<CaptureCompletenessRules.Span, Set<UUID>> companiesBySpan = new LinkedHashMap<>();
         counts.forEach((company, list) -> list.forEach(count -> {
             CaptureCompletenessRules.Span span = count.type() == Type.NFE ? CaptureCompletenessRules.spanOf(count) : null;
@@ -135,11 +143,48 @@ public class CapturePanelCompleteness {
             }
         }));
         List<CaptureCompletenessRules.Span> spans = List.copyOf(companiesBySpan.keySet());
-        List<CapturePanelRepository.WindowCompanies> windows = spans.stream()
-                .map(span -> new CapturePanelRepository.WindowCompanies(span, companiesBySpan.get(span))).toList();
-        Map<Integer, Map<UUID, List<CapturePanelRepository.WindowCount>>> held = new HashMap<>();
-        for (CapturePanelRepository.WindowCount count : held(windows, countersAt)) {
-            held.computeIfAbsent(count.window(), key -> new HashMap<>()).computeIfAbsent(count.companyId(), key -> new ArrayList<>())
+        return new Windows(spans, spans.stream().map(span -> new CapturePanelRepository.WindowCompanies(span, companiesBySpan.get(span))).toList());
+    }
+
+    /** What the scope holds, how old that is ({@code countedAt}, null = counted now) and the companies counted live whatever the table says. */
+    private record Held(Map<UUID, List<Present>> presents, LocalDateTime countedAt, Set<UUID> live) {
+    }
+
+    /**
+     * What Taxify holds inside each window (CMP-RN-01, 02, 12). With the day counters on and built recently (at most three intervals ago)
+     * the panel reads only them - a sum of a few rows per company, up to about 5 minutes old (decision of 2026-11-30) - and counts live
+     * just the companies in {@code capture_count_stale} (their rebuild failed). Counters off, empty or old: everyone is counted live.
+     */
+    private Held held(Map<UUID, List<ProviderCount>> counts, LocalDateTime countersAt) {
+        Windows windows = windowsOf(counts);
+        boolean usable = properties.isCompletenessCountersEnabled() && countersAt != null && !windows.windows().isEmpty()
+                && countersAt.isAfter(LocalDateTime.now(auditClock).minus(Duration.ofMillis(3 * properties.getCompletenessCountersDelayMs())));
+        if (!usable) {
+            return new Held(assemble(counts, windows.spans(), repository.presents(windows.windows())), null, Set.of());
+        }
+        CapturePanelRepository.CounterRead read = repository.presentsFromCounters(windows.windows());
+        List<CapturePanelRepository.WindowCount> held = new ArrayList<>(read.counts().stream()
+                .filter(count -> !read.stale().contains(count.companyId())).toList());
+        List<CapturePanelRepository.WindowCompanies> live = windows.windows().stream()
+                .map(window -> new CapturePanelRepository.WindowCompanies(window.span(),
+                        window.companyIds().stream().filter(read.stale()::contains).toList()))
+                .filter(window -> !window.companyIds().isEmpty()).toList();
+        if (!live.isEmpty()) {
+            // the window's index in the answer is the position in the list given: put it back in the full list's
+            for (CapturePanelRepository.WindowCount count : repository.presents(live)) {
+                held.add(new CapturePanelRepository.WindowCount(windows.spans().indexOf(live.get(count.window()).span()),
+                        count.companyId(), count.type(), count.role(), count.count()));
+            }
+        }
+        return new Held(assemble(counts, windows.spans(), held), countersAt, read.stale());
+    }
+
+    /** The counts of each window as the facts of each company's NF-e rows: the side and the month of the row the window belongs to. */
+    private static Map<UUID, List<Present>> assemble(Map<UUID, List<ProviderCount>> counts, List<CaptureCompletenessRules.Span> spans,
+                                                     List<CapturePanelRepository.WindowCount> windowCounts) {
+        Map<Integer, Map<UUID, List<CapturePanelRepository.WindowCount>>> byWindow = new HashMap<>();
+        for (CapturePanelRepository.WindowCount count : windowCounts) {
+            byWindow.computeIfAbsent(count.window(), key -> new HashMap<>()).computeIfAbsent(count.companyId(), key -> new ArrayList<>())
                     .add(count);
         }
         Map<UUID, List<Present>> presents = new HashMap<>();
@@ -148,47 +193,13 @@ public class CapturePanelCompleteness {
             if (span == null) {
                 return;
             }
-            for (CapturePanelRepository.WindowCount inWindow : held.getOrDefault(spans.indexOf(span), Map.of())
+            for (CapturePanelRepository.WindowCount inWindow : byWindow.getOrDefault(spans.indexOf(span), Map.of())
                     .getOrDefault(company, List.of())) {
                 presents.computeIfAbsent(company, key -> new ArrayList<>()).add(new Present(inWindow.type(), count.side(), count.month(),
                         inWindow.role(), inWindow.count()));
             }
         }));
         return presents;
-    }
-
-    /**
-     * What the companies hold in the windows. With the day counters built recently (CMP-RN-12) they are read - a sum of a few rows per
-     * company - except for the companies with a note written since the build (minus the margin), which are counted live: exact whatever
-     * the maintenance did. Without usable counters (off, never built, older than the maximum age) everyone is counted live.
-     */
-    private List<CapturePanelRepository.WindowCount> held(List<CapturePanelRepository.WindowCompanies> windows, LocalDateTime countersAt) {
-        boolean usable = properties.isCompletenessCountersEnabled() && countersAt != null && !windows.isEmpty()
-                && countersAt.isAfter(LocalDateTime.now(auditClock).minusMinutes(properties.getCompletenessCountersMaxAgeMinutes()));
-        if (!usable) {
-            return repository.presents(windows);
-        }
-        CapturePanelRepository.CounterRead read = repository.presentsFromCounters(windows,
-                countersAt.minusMinutes(properties.getCompletenessCountersMarginMinutes()));
-        List<CapturePanelRepository.WindowCount> counts = new ArrayList<>(read.counts().stream()
-                .filter(count -> !read.modified().contains(count.companyId())).toList());
-        List<CapturePanelRepository.WindowCompanies> live = windows.stream()
-                .map(window -> new CapturePanelRepository.WindowCompanies(window.span(),
-                        window.companyIds().stream().filter(read.modified()::contains).toList()))
-                .filter(window -> !window.companyIds().isEmpty()).toList();
-        if (!live.isEmpty()) {
-            // the window's index in the answer is the position in the list given: put it back in the full list's
-            for (CapturePanelRepository.WindowCount count : repository.presents(live)) {
-                counts.add(new CapturePanelRepository.WindowCount(windows.indexOf(windowOf(windows, live.get(count.window()))),
-                        count.companyId(), count.type(), count.role(), count.count()));
-            }
-        }
-        return counts;
-    }
-
-    private static CapturePanelRepository.WindowCompanies windowOf(List<CapturePanelRepository.WindowCompanies> windows,
-                                                                    CapturePanelRepository.WindowCompanies live) {
-        return windows.stream().filter(window -> window.span().equals(live.span())).findFirst().orElseThrow();
     }
 
     /** CMP-RN-08 (a): the firm's NSU stream (only in PARALLEL or NSU mode) - a gap or reading failures it cannot place on a company. */
@@ -222,7 +233,8 @@ public class CapturePanelCompleteness {
 
     // ------------------------------------------------------------------ evaluating one company
 
-    public record Evaluation(Facts facts, Result result) {
+    /** {@code countedAt}: when the numbers were counted (the counters' build) - null when counted now. */
+    public record Evaluation(Facts facts, Result result, LocalDateTime countedAt) {
     }
 
     /** What the company's channels say about the plan and the A1 (CMP-RN-08: a channel off the plan or not set up shows no signal). */
@@ -238,7 +250,7 @@ public class CapturePanelCompleteness {
         Facts facts = new Facts(row.siegRow(), channels.siegEntitled(), YearMonth.from(now), now, properties.getSiegFreshHours(),
                 properties.getCompletenessCountMatchMinutes(), loaded.counts().getOrDefault(row.companyId(), List.of()),
                 loaded.presents().getOrDefault(row.companyId(), List.of()), null, null, signals);
-        return new Evaluation(facts, CaptureCompletenessRules.evaluate(facts));
+        return new Evaluation(facts, CaptureCompletenessRules.evaluate(facts), loaded.countedAtOf(row.companyId()));
     }
 
     /** CMP-RN-08 (b): the queue of the SEFAZ distribution - {@code ult_nsu >= max_nsu} is up to date. */
@@ -263,8 +275,12 @@ public class CapturePanelCompleteness {
                         .forEach(count -> origins.add(new CaptureCompletenessRules.OriginCounts(found.type(), count.side(), count.month(),
                                 found.role(), found.byOrigin(), found.siegAny())));
             }
-            Facts detailed = facts.withDetail(repository.civilMonthPresents(companyId, months(facts.current())), origins);
-            return new Evaluation(detailed, CaptureCompletenessRules.evaluate(detailed));
+            // the detail is one company: its numbers are counted now, not read from the counters
+            Map<UUID, List<ProviderCount>> own = Map.of(companyId, facts.counts());
+            Windows windows = windowsOf(own);
+            List<Present> now = assemble(own, windows.spans(), repository.presents(windows.windows())).getOrDefault(companyId, List.of());
+            Facts detailed = facts.withPresents(now).withDetail(repository.civilMonthPresents(companyId, months(facts.current())), origins);
+            return new Evaluation(detailed, CaptureCompletenessRules.evaluate(detailed), null);
         } catch (RuntimeException e) {
             log.warn("capture.panel.completeness.failed firm={} error={}", "detail", e.getClass().getSimpleName());
             return evaluation;
@@ -300,7 +316,7 @@ public class CapturePanelCompleteness {
                 .filter(signal -> detail || signal.kind() != SignalKind.UP_TO_DATE && signal.kind() != SignalKind.UNKNOWN)
                 .map(this::signalDto).toList();
         return new CaptureCompanyDTO.Completeness(result.status().name(), sentence(result), result.missingTotal(), signals,
-                detail ? result.rows().stream().map(this::rowDto).toList() : null);
+                detail ? result.rows().stream().map(this::rowDto).toList() : null, jvmOffset(evaluation.countedAt()));
     }
 
     private CaptureCompanyDTO.Signal signalDto(Signal signal) {
@@ -395,6 +411,11 @@ public class CapturePanelCompleteness {
 
     private String monthLabel(YearMonth month) {
         return message("capture.month." + month.getMonthValue()) + "/" + month.getYear();
+    }
+
+    /** A time kept in the JVM's zone (the notes' audit clock) as an instant shown with the offset of Recife. */
+    private static OffsetDateTime jvmOffset(LocalDateTime jvm) {
+        return jvm == null ? null : jvm.atZone(ZoneId.systemDefault()).withZoneSameInstant(ClockConfig.RECIFE).toOffsetDateTime();
     }
 
     private static OffsetDateTime offset(LocalDateTime recife) {

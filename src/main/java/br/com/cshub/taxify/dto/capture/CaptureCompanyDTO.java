@@ -118,9 +118,12 @@ public record CaptureCompanyDTO(UUID companyId, String companyName, String estab
 
     /**
      * "Everything of this company is in Taxify?" (spec 2026-11-30, CMP-RN-04 to 10). {@code status}: COMPLETE, MISSING,
-     * NOT_GUARANTEED or NO_REFERENCE; {@code text}: the sentence ready; {@code rows}: the matrix (detail only, null in the list).
+     * NOT_GUARANTEED or NO_REFERENCE; {@code text}: the sentence ready; {@code rows}: the matrix (detail only, null in the list);
+     * {@code countedAt}: when the numbers were counted - the list reads counters up to about 5 minutes old (null = counted now; the
+     * detail always counts now).
      */
-    public record Completeness(String status, String text, int missingTotal, List<Signal> signals, List<Row> rows) {
+    public record Completeness(String status, String text, int missingTotal, List<Signal> signals, List<Row> rows,
+                               OffsetDateTime countedAt) {
     }
 
     /** A channel without a total that may still be hiding notes: {@code channel} SIEG_NSU, SEFAZ, SEFAZ_CTE; {@code signal} GAP... */

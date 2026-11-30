@@ -26,7 +26,7 @@ public class CaptureDocumentCountRepository {
     static final String NAME = "main";
     private static final String TYPES = "('NFE', 'NFCE', 'CTE', 'NFSE')";
 
-    public record State(LocalDateTime builtAt, LocalDateTime fullAt) {
+    public record State(LocalDateTime builtAt) {
     }
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -36,21 +36,13 @@ public class CaptureDocumentCountRepository {
     }
 
     public Optional<State> state() {
-        return jdbc.query("SELECT built_at, full_at FROM capture_count_state WHERE name = :name",
-                new MapSqlParameterSource("name", NAME), (rs, i) -> new State(rs.getObject("built_at", LocalDateTime.class),
-                        rs.getObject("full_at", LocalDateTime.class))).stream().findFirst();
+        return jdbc.query("SELECT built_at FROM capture_count_state WHERE name = :name", new MapSqlParameterSource("name", NAME),
+                (rs, i) -> new State(rs.getObject("built_at", LocalDateTime.class))).stream().findFirst();
     }
 
-    public void saveState(LocalDateTime builtAt, LocalDateTime fullAt) {
-        jdbc.update("INSERT INTO capture_count_state (name, built_at, full_at) VALUES (:name, :built, :full)"
-                        + " ON DUPLICATE KEY UPDATE built_at = :built, full_at = :full",
-                new MapSqlParameterSource("name", NAME).addValue("built", builtAt).addValue("full", fullAt));
-    }
-
-    /** The companies with a note written (inserted, changed or soft-deleted) at or after {@code since}: the audit index only. */
-    public List<UUID> companiesModifiedSince(LocalDateTime since) {
-        return jdbc.query("SELECT DISTINCT company_id FROM fiscal_documents WHERE last_modified_date >= :since",
-                new MapSqlParameterSource("since", since), (rs, i) -> UUID.fromString(rs.getString("company_id")));
+    public void saveState(LocalDateTime builtAt) {
+        jdbc.update("INSERT INTO capture_count_state (name, built_at) VALUES (:name, :built) ON DUPLICATE KEY UPDATE built_at = :built",
+                new MapSqlParameterSource("name", NAME).addValue("built", builtAt));
     }
 
     public List<UUID> allCompanies() {

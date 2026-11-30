@@ -1000,6 +1000,7 @@
             "companyId" : "java.util.UUID",
             "companyName" : "String",
             "completeness" : {
+              "countedAt" : "OffsetDateTime",
               "missingTotal" : "int",
               "rows" : {
                 "array" : {
@@ -1292,6 +1293,7 @@
       "companyId" : "java.util.UUID",
       "companyName" : "String",
       "completeness" : {
+        "countedAt" : "OffsetDateTime",
         "missingTotal" : "int",
         "rows" : {
           "array" : {
@@ -3620,6 +3622,7 @@
             "companyId" : "java.util.UUID",
             "companyName" : "String",
             "completeness" : {
+              "countedAt" : "OffsetDateTime",
               "missingTotal" : "int",
               "rows" : {
                 "array" : {
@@ -3912,6 +3915,7 @@
       "companyId" : "java.util.UUID",
       "companyName" : "String",
       "completeness" : {
+        "countedAt" : "OffsetDateTime",
         "missingTotal" : "int",
         "rows" : {
           "array" : {

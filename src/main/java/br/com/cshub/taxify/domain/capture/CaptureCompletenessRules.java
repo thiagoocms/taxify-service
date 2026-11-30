@@ -89,6 +89,10 @@ public final class CaptureCompletenessRules {
                     signals);
         }
 
+        public Facts withPresents(List<Present> held) {
+            return new Facts(siegRow, entitled, current, now, freshHours, matchMinutes, counts, held, civil, origins, signals);
+        }
+
         public Facts withSignals(List<Signal> all) {
             return new Facts(siegRow, entitled, current, now, freshHours, matchMinutes, counts, presents, civil, origins, all);
         }

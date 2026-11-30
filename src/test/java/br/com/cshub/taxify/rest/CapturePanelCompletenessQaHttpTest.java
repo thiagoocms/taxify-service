@@ -386,6 +386,9 @@ class CapturePanelCompletenessQaHttpTest {
         panel.setCompletenessCountersEnabled(true);
         counters.runOnce();
         System.out.println("QA-PERF contadores: carga inicial " + (System.nanoTime() - built) / 1_000_000 + " ms");
+        built = System.nanoTime();
+        counters.runOnce();
+        System.out.println("QA-PERF contadores: rodada completa seguinte " + (System.nanoTime() - built) / 1_000_000 + " ms");
         panel.setCompletenessCountersEnabled(false);
         for (String size : List.of("25", "100")) {
             for (String mode : List.of("off", "on-live", "on-counters", "on-counters-writes")) {

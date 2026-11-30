@@ -62,18 +62,15 @@ public class CapturePanelProperties {
 
     /**
      * TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_ENABLED - keeps {@code fiscal_document_day_counts} and lets the panel read it
-     * (CMP-RN-12); off, the panel counts the notes live (exact, slower). Ligar com a completude, depois de medir.
+     * (CMP-RN-12, decision of 2026-11-30: the completeness may be up to about 5 minutes old); off, the panel counts the notes live
+     * (exact, slower).
      */
     private boolean completenessCountersEnabled = false;
-    /** TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_MARGIN_MINUTES - transactions still committing around a build. */
-    private int completenessCountersMarginMinutes = 30;
     /**
-     * TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_TX_TIMEOUT_SECONDS - with the counters on, no transaction of the application lasts
-     * longer than this; it must be smaller than the margin (see {@link TransactionTimeoutGuard}).
+     * TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_DELAY_MS - the interval between two full recounts of the counters (default 5 min);
+     * counters built more than three intervals ago are not read (the panel counts live).
      */
-    private int completenessCountersTxTimeoutSeconds = 1200;
-    /** TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_MAX_AGE_MINUTES - a table built longer ago than this is not read. */
-    private int completenessCountersMaxAgeMinutes = 15;
+    private long completenessCountersDelayMs = 300_000;
 
     public boolean isCompletenessCountersEnabled() {
         return completenessCountersEnabled;
@@ -83,28 +80,12 @@ public class CapturePanelProperties {
         this.completenessCountersEnabled = completenessCountersEnabled;
     }
 
-    public int getCompletenessCountersMarginMinutes() {
-        return completenessCountersMarginMinutes;
+    public long getCompletenessCountersDelayMs() {
+        return completenessCountersDelayMs;
     }
 
-    public void setCompletenessCountersMarginMinutes(int minutes) {
-        this.completenessCountersMarginMinutes = minutes;
-    }
-
-    public int getCompletenessCountersTxTimeoutSeconds() {
-        return completenessCountersTxTimeoutSeconds;
-    }
-
-    public void setCompletenessCountersTxTimeoutSeconds(int seconds) {
-        this.completenessCountersTxTimeoutSeconds = seconds;
-    }
-
-    public int getCompletenessCountersMaxAgeMinutes() {
-        return completenessCountersMaxAgeMinutes;
-    }
-
-    public void setCompletenessCountersMaxAgeMinutes(int minutes) {
-        this.completenessCountersMaxAgeMinutes = minutes;
+    public void setCompletenessCountersDelayMs(long delayMs) {
+        this.completenessCountersDelayMs = delayMs;
     }
 
     public int getSiegFreshHours() {
