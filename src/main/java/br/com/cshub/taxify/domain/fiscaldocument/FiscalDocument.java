@@ -72,7 +72,14 @@ import java.util.stream.Stream;
                 // V91_17: the assessment's grouped reads and the retentions' NFS-e of a competence
                 @Index(name = "idx_fd_company_issue_cover",
                         columnList = "company_id, issue_date, document_type, direction, status, deleted, review_status"),
-                @Index(name = "idx_fd_company_type_competence", columnList = "company_id, document_type, nfse_competence")
+                @Index(name = "idx_fd_company_type_competence", columnList = "company_id, document_type, nfse_competence"),
+                // V91_20: the first step of the retentions' read (only the keys, from the index alone)
+                @Index(name = "idx_fd_nfse_retention_cover", columnList = "company_id, document_type, nfse_competence, deleted,"
+                        + " status, iss_withheld, nfse_pis_cofins_withheld, withheld_irrf_amount, withheld_csll_amount,"
+                        + " withheld_inss_amount"),
+                @Index(name = "idx_fd_goods_retention_cover", columnList = "company_id, document_type, issue_date, deleted, status,"
+                        + " company_role, withheld_pis_amount, withheld_cofins_amount, withheld_csll_amount, withheld_irrf_amount,"
+                        + " withheld_inss_amount, icms_st_amount")
         })
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
 @DiscriminatorColumn(name = "document_type", length = 10, discriminatorType = DiscriminatorType.STRING)

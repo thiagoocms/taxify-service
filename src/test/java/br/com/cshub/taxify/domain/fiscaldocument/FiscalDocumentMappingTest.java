@@ -204,7 +204,14 @@ class FiscalDocumentMappingTest {
                 // V91_17 (perf/retencoes-apuracao)
                 Map.entry("idx_fd_company_issue_cover", List.of("company_id", "issue_date", "document_type", "direction", "status",
                         "deleted", "review_status")),
-                Map.entry("idx_fd_company_type_competence", List.of("company_id", "document_type", "nfse_competence")));
+                Map.entry("idx_fd_company_type_competence", List.of("company_id", "document_type", "nfse_competence")),
+                // V91_20 (perf/retencoes-2)
+                Map.entry("idx_fd_nfse_retention_cover", List.of("company_id", "document_type", "nfse_competence", "deleted",
+                        "status", "iss_withheld", "nfse_pis_cofins_withheld", "withheld_irrf_amount", "withheld_csll_amount",
+                        "withheld_inss_amount")),
+                Map.entry("idx_fd_goods_retention_cover", List.of("company_id", "document_type", "issue_date", "deleted",
+                        "status", "company_role", "withheld_pis_amount", "withheld_cofins_amount", "withheld_csll_amount",
+                        "withheld_irrf_amount", "withheld_inss_amount", "icms_st_amount")));
         assertThat(indexes("fiscal_document_items"))
                 .containsOnly(Map.entry("idx_fdi_document_cfop_amount", List.of("document_id", "cfop", "total_amount")),
                         Map.entry("idx_fdi_document_effective_cfop", List.of("document_id", "effective_cfop")));

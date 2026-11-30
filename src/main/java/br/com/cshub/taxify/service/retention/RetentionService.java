@@ -7,6 +7,7 @@ import br.com.cshub.taxify.domain.xml.RetentionReview;
 import br.com.cshub.taxify.dto.retention.RetentionDTOs;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.repository.CompanyRepository;
+import br.com.cshub.taxify.repository.RetentionReviewLookupRepository;
 import br.com.cshub.taxify.repository.RetentionReviewRepository;
 import br.com.cshub.taxify.validation.CompanyValidation;
 import org.springframework.data.domain.AuditorAware;
@@ -23,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -43,6 +45,7 @@ public class RetentionService {
 
     private final RetentionCalculator calculator;
     private final RetentionReviewRepository reviewRepository;
+    private final RetentionReviewLookupRepository reviewLookupRepository;
     private final CompanyRepository companyRepository;
     private final CompanyValidation companyValidation;
     private final TenantAccessService tenantAccessService;
@@ -50,11 +53,13 @@ public class RetentionService {
     private final AuditorAware<String> auditorAware;
 
     public RetentionService(RetentionCalculator calculator, RetentionReviewRepository reviewRepository,
-                            CompanyRepository companyRepository, CompanyValidation companyValidation,
+                            RetentionReviewLookupRepository reviewLookupRepository, CompanyRepository companyRepository,
+                            CompanyValidation companyValidation,
                             TenantAccessService tenantAccessService, MessageService messageService,
                             AuditorAware<String> auditorAware) {
         this.calculator = calculator;
         this.reviewRepository = reviewRepository;
+        this.reviewLookupRepository = reviewLookupRepository;
         this.companyRepository = companyRepository;
         this.companyValidation = companyValidation;
         this.tenantAccessService = tenantAccessService;
@@ -142,26 +147,26 @@ public class RetentionService {
 
     private List<RetentionDTOs.Row> rows(List<Company> companies, YearMonth month) {
         RetentionCalculator.Result result = calculator.compute(companies, month);
-        Set<String> keys = result.retentions().stream().map(RetentionCalculator.Retention::key).collect(Collectors.toSet());
-        Map<String, RetentionReview> reviews = keys.isEmpty() ? Map.of() : reviewRepository
-                .findByCompany_IdInAndNaturalKeyIn(companies.stream().map(Company::getId).toList(), keys).stream()
-                .collect(Collectors.toMap(review -> review.getCompany().getId() + "|" + review.getNaturalKey(),
-                        Function.identity(), (a, b) -> a));
+        Set<RetentionReviewLookupRepository.Pair> pairs = result.retentions().stream()
+                .map(retention -> new RetentionReviewLookupRepository.Pair(retention.company().getId(), retention.key()))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<String, RetentionReviewLookupRepository.Mark> marks = reviewLookupRepository.findMarks(pairs).stream()
+                .collect(Collectors.toMap(mark -> mark.companyId() + "|" + mark.naturalKey(), Function.identity(), (a, b) -> a));
         return result.retentions().stream()
-                .map(retention -> toRow(retention, reviews.get(retention.company().getId() + "|" + retention.key())))
+                .map(retention -> toRow(retention, marks.get(retention.company().getId() + "|" + retention.key())))
                 .sorted(Comparator.comparing(RetentionDTOs.Row::companyName, Comparator.nullsLast(String::compareToIgnoreCase))
                         .thenComparing(RetentionDTOs.Row::nature)
                         .thenComparing(RetentionDTOs.Row::issueDate, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
     }
 
-    private static RetentionDTOs.Row toRow(RetentionCalculator.Retention r, RetentionReview review) {
+    private static RetentionDTOs.Row toRow(RetentionCalculator.Retention r, RetentionReviewLookupRepository.Mark review) {
         Company company = r.company();
         return new RetentionDTOs.Row(company.getId() + "|" + r.key(), company.getId(), company.getName(),
                 company.getDocument() == null ? null : company.getDocument().getNumber(), r.documentType(), r.documentId(),
                 r.numero(), r.issueDate(), r.competence().toString(), r.counterpartName(), r.counterpartDocument(),
                 r.nature().name(), r.tax().name(), r.amount(), r.serviceValue(), r.dueDate(), r.action(), r.undue(),
-                review != null, review == null ? null : review.getReviewedBy(), review == null ? null : review.getReviewedAt());
+                review != null, review == null ? null : review.reviewedBy(), review == null ? null : review.reviewedAt());
     }
 
     private static RetentionDTOs.Card card(String nature, List<RetentionDTOs.Row> rows) {
