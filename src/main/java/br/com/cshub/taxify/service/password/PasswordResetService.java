@@ -211,7 +211,7 @@ public class PasswordResetService {
             return null;
         }
         // P-SN-06: the unverified signup has no login yet - its way is "Reenviar e-mail de verificação"
-        if (firmAccessService.accessOf(firm.getId()).pendingVerification()) {
+        if (saasProperties.isSignupEmailVerificationRequired() && firmAccessService.accessOf(firm.getId()).pendingVerification()) {
             log.info("password.reset.skipped reason=PENDING_VERIFICATION");
             return null;
         }

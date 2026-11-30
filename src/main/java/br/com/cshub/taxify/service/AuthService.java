@@ -1,6 +1,8 @@
 package br.com.cshub.taxify.service;
 
 import br.com.cshub.taxify.common.MessageService;
+import br.com.cshub.taxify.config.SaasProperties;
+import br.com.cshub.taxify.service.firmaccess.EmailVerificationService;
 import br.com.cshub.taxify.domain.auth.Auth;
 import br.com.cshub.taxify.dto.auth.AuthLoginDTO;
 import br.com.cshub.taxify.dto.auth.AuthenticatedDTO;
@@ -24,11 +26,16 @@ public class AuthService {
     private final AuthenticationManager manager;
     private final MessageService messageService;
     private final FirmAccessService firmAccessService;
+    private final SaasProperties saasProperties;
+    private final EmailVerificationService verificationService;
 
 
     @Autowired
     public AuthService(TokenService tokenService, AuthenticationManager manager, MessageService messageService,
-                       FirmAccessService firmAccessService) {
+                       FirmAccessService firmAccessService, SaasProperties saasProperties,
+                       EmailVerificationService verificationService) {
+        this.saasProperties = saasProperties;
+        this.verificationService = verificationService;
         this.firmAccessService = firmAccessService;
         this.tokenService = tokenService;
         this.manager = manager;
@@ -57,7 +64,12 @@ public class AuthService {
         // F1-RN-03: antes da verificação do e-mail não há login (o front oferece "Reenviar e-mail")
         if (principal.getAccountingFirm() != null
                 && firmAccessService.accessOf(principal.getAccountingFirm().getId()).pendingVerification()) {
-            throw notVerified();
+            if (saasProperties.isSignupEmailVerificationRequired()) {
+                throw notVerified();
+            }
+            // without e-mail verification: an old pending signup starts its trial now (idempotent)
+            verificationService.releasePendingWithoutVerification(principal.getAccountingFirm().getId());
+            firmAccessService.forgetCurrent();
         }
         String token = tokenService.generateToken(principal);
         return new AuthenticatedDTO(token, principal.getId().toString(), principal.getUsername());

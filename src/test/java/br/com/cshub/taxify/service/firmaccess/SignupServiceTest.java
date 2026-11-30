@@ -36,6 +36,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -132,6 +133,22 @@ class SignupServiceTest {
         verify(subscriptions).save(subscription.capture());
         assertThat(subscription.getValue().getStatus()).isEqualTo(FirmSubscriptionStatus.PENDING_VERIFICATION);
         verify(verification).sendVerification("dona@ficticio.test", "Escritório Fictício", "token-ficticio");
+        assertThat(response.verificationRequired()).isTrue();
+    }
+
+    /** Sem verificação de e-mail (SES em sandbox): o teste começa no cadastro, sem token nem e-mail; o front vai ao login. */
+    @Test
+    void withoutEmailVerificationTheSignupStartsTheTrialAndSendsNothing() {
+        properties.setSignupEmailVerificationRequired(false);
+
+        SignupResponseDTO response = service.signup(valid(), IP);
+
+        assertThat(response.status()).isEqualTo("TRIAL");
+        assertThat(response.verificationRequired()).isFalse();
+        verify(verification).startTrial(any(FirmSubscription.class), eq(LocalDateTime.of(2026, 11, 26, 10, 0)));
+        verify(verification, never()).issue(any(), anyBoolean());
+        verify(verification, never()).sendVerification(anyString(), anyString(), anyString());
+        verify(terms).save(any(TermsAcceptance.class));
     }
 
     /** CA1-13 / CT1-23: fechado (chave desligada ou termos RASCUNHO) → 503 error.signup.unavailable. */

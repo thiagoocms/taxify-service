@@ -9923,7 +9923,8 @@
     },
     "response" : {
       "status" : "String",
-      "verificationHours" : "int"
+      "verificationHours" : "int",
+      "verificationRequired" : "boolean"
     }
   },
   "POST /api/v1/signup/resend" : {
