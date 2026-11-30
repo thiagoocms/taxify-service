@@ -15,6 +15,13 @@ public class CapturePanelProperties {
     private int siegFreshHours = 24;
     /** TAXIFY_CAPTURE_PANEL_DIRECT_FRESH_HOURS - janela de "em dia" da SEFAZ e do ADN (CP-RN-07). */
     private int directFreshHours = 3;
+    /**
+     * TAXIFY_CAPTURE_PANEL_TRANSIENT_MAX_FAILURES - a transient SIEG failure (429, 5xx) is a warning (ATRASADA) while the
+     * stage has fewer failures in a row than this; from it on, COM_ERRO.
+     */
+    private int transientMaxFailures = 3;
+    /** TAXIFY_CAPTURE_PANEL_TRANSIENT_MAX_HOURS - ... and while its last success is at most this many hours old. */
+    private int transientMaxHours = 24;
     /** TAXIFY_CAPTURE_PANEL_STALLED_MINUTES - fila SIEG "parada" (CP-RN-12). */
     private int stalledMinutes = 30;
     /** TAXIFY_CAPTURE_PANEL_MAX_PAGE_SIZE - tamanho máximo da página (CP-RN-14). */
@@ -40,6 +47,22 @@ public class CapturePanelProperties {
 
     public void setDirectFreshHours(int directFreshHours) {
         this.directFreshHours = directFreshHours;
+    }
+
+    public int getTransientMaxFailures() {
+        return transientMaxFailures;
+    }
+
+    public void setTransientMaxFailures(int transientMaxFailures) {
+        this.transientMaxFailures = transientMaxFailures;
+    }
+
+    public int getTransientMaxHours() {
+        return transientMaxHours;
+    }
+
+    public void setTransientMaxHours(int transientMaxHours) {
+        this.transientMaxHours = transientMaxHours;
     }
 
     public int getStalledMinutes() {

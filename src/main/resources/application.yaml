@@ -65,6 +65,15 @@ sieg:
   client-id: ${SIEG_CLIENT_ID}
   client-secret: ${SIEG_CLIENT_SECRET}
   max-requests-per-minute: 2
+  # Segundos somados à janela de 60 s do limitador: o SIEG conta o minuto pela chegada, e na borda da janela a 3ª
+  # chamada caía no mesmo minuto dele (HTTP 429).
+  rate-limit-margin-seconds: ${TAXIFY_SIEG_RATE_LIMIT_MARGIN_SECONDS:5}
+  # 429 e 502/503/504 do SIEG: repete a mesma chamada com espera (Retry-After, senão base dobrando até o teto), segurando
+  # as outras chamadas da instância. 0 = sem repetição (comportamento antigo).
+  transient-retry:
+    max-retries: ${TAXIFY_SIEG_TRANSIENT_RETRIES:2}
+    base-delay-seconds: ${TAXIFY_SIEG_TRANSIENT_RETRY_BASE_SECONDS:30}
+    max-delay-seconds: ${TAXIFY_SIEG_TRANSIENT_RETRY_MAX_SECONDS:120}
   # Varredura diária de eventos só no lado com nota no banco emitida na janela (consulta local, sem chamada).
   events-only-with-recent-notes: ${TAXIFY_SIEG_EVENTS_ONLY_RECENT_NOTES:true}
   # Linha diária no log com as chamadas ao SIEG desta instância por finalidade (só contagens).
@@ -298,6 +307,10 @@ taxify:
   capture-panel:
     sieg-fresh-hours: ${TAXIFY_CAPTURE_PANEL_SIEG_FRESH_HOURS:24}
     direct-fresh-hours: ${TAXIFY_CAPTURE_PANEL_DIRECT_FRESH_HOURS:3}
+    # Falha passageira do SIEG (429/5xx) aparece como aviso (ATRASADA) e não como erro enquanto a etapa tiver menos de N
+    # falhas seguidas e sucesso nas últimas X horas.
+    transient-max-failures: ${TAXIFY_CAPTURE_PANEL_TRANSIENT_MAX_FAILURES:3}
+    transient-max-hours: ${TAXIFY_CAPTURE_PANEL_TRANSIENT_MAX_HOURS:24}
     # Fila SIEG "parada": maior que o intervalo do cron mais a duração de uma rodada.
     stalled-minutes: ${TAXIFY_CAPTURE_PANEL_STALLED_MINUTES:30}
     max-page-size: ${TAXIFY_CAPTURE_PANEL_MAX_PAGE_SIZE:100}

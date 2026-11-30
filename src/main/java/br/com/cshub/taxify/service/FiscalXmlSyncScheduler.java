@@ -117,6 +117,9 @@ public class FiscalXmlSyncScheduler {
     static final int SENTINEL_COUNT_HOURS = 24;
     /** N2-RN-11: up to this day of the month, the sentinel also counts the previous month. */
     static final int SENTINEL_PREVIOUS_MONTH_DAYS = 10;
+    /** NSU-RN-15: what the period mode stops doing for a firm in the NSU mode (the recovery stays). */
+    static final List<CaptureStage> STAGES_REPLACED_BY_NSU = List.of(CaptureStage.SIEG_RECEIVED, CaptureStage.SIEG_ISSUED,
+            CaptureStage.SIEG_EVENTS_RECEIVED, CaptureStage.SIEG_EVENTS_ISSUED, CaptureStage.SIEG_NFSE);
 
     private final CompanyRepository companyRepository;
     private final FiscalXmlSyncControlRepository syncControlRepository;
@@ -257,6 +260,7 @@ public class FiscalXmlSyncScheduler {
                         ProviderCallContext.run(ProviderCallPurpose.COUNT, () -> sentinelCount(provider, control, today));
                     }
                     ProviderCallContext.run(ProviderCallPurpose.RECOVERY, () -> recoverBlockedMonths(provider, control));
+                    closeStagesReplacedByNsu(company.getId());
                     continue;
                 }
                 syncCompany(provider, control, today, slot.forced());
@@ -302,6 +306,17 @@ public class FiscalXmlSyncScheduler {
         }
         if (counted > 0) {
             log.info("capture.nsu.sentinel.count company={} counts={}", companyId, counted);
+        }
+    }
+
+    /**
+     * The stages the NSU replaced for the firm (NSU-RN-15) are never run here again: an open failure of one of them (a
+     * 429 from before the switch, say) is closed as SUCCESS with the warning SIEG_REPLACED_BY_NSU - otherwise the panel
+     * would show it as an error forever. Without an open failure nothing changes (UPDATE of 0 rows).
+     */
+    private void closeStagesReplacedByNsu(UUID companyId) {
+        for (CaptureStage stage : STAGES_REPLACED_BY_NSU) {
+            stageRecorder.closeFailure(companyId, stage, CaptureFailureCode.SIEG_REPLACED_BY_NSU);
         }
     }
 

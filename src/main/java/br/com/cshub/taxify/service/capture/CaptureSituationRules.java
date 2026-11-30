@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -40,7 +41,36 @@ public final class CaptureSituationRules {
     private static final Set<CaptureFailureCode> CERTIFICATE_FAILURES =
             EnumSet.of(CaptureFailureCode.CERT_MISSING, CaptureFailureCode.CERT_EXPIRED);
 
+    /** The SIEG answers that mean "wait and ask again" (429, 5xx): a warning while isolated, an error once they persist. */
+    public static final Set<CaptureFailureCode> TRANSIENT_SIEG_FAILURES =
+            EnumSet.of(CaptureFailureCode.SIEG_RATE_LIMITED, CaptureFailureCode.SIEG_UNAVAILABLE);
+    /** "O SIEG pediu para esperar em {0}. Nova tentativa por volta de {1}." - + the code, + {@code .notime}. */
+    public static final String TRANSIENT_REASON = "capture.reason.sieg.transient.";
+
     private CaptureSituationRules() {
+    }
+
+    /**
+     * When an open transient SIEG failure stops being a warning: {@code maxConsecutiveFailures} failures in a row, or the
+     * stage's last success older than {@code maxHoursWithoutSuccess}. {@link #NONE}: every failure is an error (the old
+     * rule).
+     */
+    public record TransientTolerance(int maxConsecutiveFailures, int maxHoursWithoutSuccess) {
+        public static final TransientTolerance NONE = new TransientTolerance(0, 0);
+    }
+
+    /**
+     * The open failure is a transient SIEG answer still isolated: fewer than N failures in a row and a success of the
+     * stage at most X hours ago (a stage that never succeeded only by the count). The queue retries it on the company's
+     * next turn - the screen warns instead of showing an error.
+     */
+    public static boolean toleratedTransient(StageFacts stage, TransientTolerance tolerance, LocalDateTime now) {
+        if (stage == null || !stage.failure() || tolerance == null || !TRANSIENT_SIEG_FAILURES.contains(stage.failureCode())
+                || stage.consecutiveFailures() >= tolerance.maxConsecutiveFailures()) {
+            return false;
+        }
+        return stage.lastSuccessAt() == null || now == null
+                || Duration.between(stage.lastSuccessAt(), now).compareTo(Duration.ofHours(tolerance.maxHoursWithoutSuccess())) <= 0;
     }
 
     /** Chave do i18n ({@code capture.reason.*} ou {@code capture.failure.*}) e os argumentos já formatáveis. */
@@ -92,6 +122,15 @@ public final class CaptureSituationRules {
     // ------------------------------------------------------------------ SIEG (CP-RN-06)
 
     public static Verdict sieg(SiegFacts facts, Clock clock) {
+        return sieg(facts, clock, TransientTolerance.NONE, null);
+    }
+
+    /**
+     * CP-RN-06 with the transient failures (2026-11-30): an open SIEG failure that is a tolerated transient one
+     * ({@link #toleratedTransient}) is not COM_ERRO but ATRASADA, with when SIEG refused and the queue's next attempt
+     * ({@code nextAttemptAt}, null = unknown). Any other open SIEG failure still wins as COM_ERRO.
+     */
+    public static Verdict sieg(SiegFacts facts, Clock clock, TransientTolerance tolerance, LocalDateTime nextAttemptAt) {
         if (!facts.firmAllowed()) {
             return Verdict.of(CaptureSituation.BLOQUEADA, new Reason("capture.reason.blocked"));
         }
@@ -105,9 +144,14 @@ public final class CaptureSituationRules {
                     // the screen shows the position plus 1 (CP-RN-12): "Posição: 1" is the next one
                     : new Reason("capture.reason.never.attempted", facts.queuePosition() + 1));
         }
-        StageFacts failing = mostRecentFailure(facts.stages(), CaptureChannel.SIEG);
+        StageFacts failing = mostRecentFailure(facts.stages(), CaptureChannel.SIEG,
+                stage -> !toleratedTransient(stage, tolerance, clock.now()));
         if (failing != null) {
             return new Verdict(CaptureSituation.COM_ERRO, failureReason(failing, null), failing.failureCode());
+        }
+        StageFacts waiting = mostRecentFailure(facts.stages(), CaptureChannel.SIEG);
+        if (waiting != null) {
+            return Verdict.of(CaptureSituation.ATRASADA, transientReason(waiting, nextAttemptAt));
         }
         Reason late = siegLate(facts, clock);
         if (late != null) {
@@ -322,14 +366,28 @@ public final class CaptureSituationRules {
 
     // ------------------------------------------------------------------ stages
 
+    /** "O SIEG pediu para esperar em {0}. Nova tentativa por volta de {1}." (sem a hora: "na próxima volta da fila"). */
+    static Reason transientReason(StageFacts stage, LocalDateTime nextAttemptAt) {
+        String key = TRANSIENT_REASON + stage.failureCode().name();
+        LocalDateTime failedAt = stage.lastFailureAt() != null ? stage.lastFailureAt() : stage.outcomeAt();
+        return nextAttemptAt == null ? new Reason(key + ".notime", failedAt) : new Reason(key, failedAt, nextAttemptAt);
+    }
+
     /** A etapa com falha (último resultado FAILURE) mais recente do canal; null = nenhuma. */
     public static StageFacts mostRecentFailure(Map<CaptureStage, StageFacts> stages, CaptureChannel channel) {
+        return mostRecentFailure(stages, channel, stage -> true);
+    }
+
+    /** A etapa com falha mais recente do canal entre as que passam em {@code which}; null = nenhuma. */
+    public static StageFacts mostRecentFailure(Map<CaptureStage, StageFacts> stages, CaptureChannel channel,
+                                               Predicate<StageFacts> which) {
         if (stages == null) {
             return null;
         }
         return stages.values().stream()
                 .filter(Objects::nonNull)
                 .filter(stage -> stage.stage().channel() == channel && stage.failure())
+                .filter(which)
                 .max(Comparator.comparing(StageFacts::outcomeAt, Comparator.nullsFirst(Comparator.naturalOrder())))
                 .orElse(null);
     }
