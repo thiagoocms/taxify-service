@@ -88,17 +88,31 @@ public class CaptureCountsService {
      */
     @Transactional
     public void recordOtherTypeCounts(Company company, CaptureSide side, YearMonth month, Integer nfce, Integer cte) {
+        recordOtherTypeCounts(company, side, month, nfce, cte, null);
+    }
+
+    /**
+     * The same with the NFS-e total (CMP-RN-15): kept as the {@code NFSE} row of the side - {@code CnpjEmit} is ISSUED,
+     * {@code CnpjDest} RECEIVED, like the NF-e's - from the same answer, so no extra call. Atomic upsert on the unique
+     * key (two instances writing the same month never fail); an absent field ({@code null}) writes nothing.
+     */
+    @Transactional
+    public void recordOtherTypeCounts(Company company, CaptureSide side, YearMonth month, Integer nfce, Integer cte,
+                                      Integer nfse) {
         if (repository == null || company == null || side == null || month == null) {
             return; // the in-memory counts of the unit tests
         }
         LocalDateTime now = LocalDateTime.now(clock);
-        if (nfce != null) {
+        record(company, side, month, FiscalDocumentType.NFCE, nfce, now);
+        record(company, side, month, FiscalDocumentType.CTE, cte, now);
+        record(company, side, month, FiscalDocumentType.NFSE, nfse, now);
+    }
+
+    private void record(Company company, CaptureSide side, YearMonth month, FiscalDocumentType type, Integer total,
+                        LocalDateTime now) {
+        if (total != null) {
             repository.recordProviderCount(UUID.randomUUID().toString(), company.getId().toString(), ProviderKey.SIEG.value(),
-                    FiscalDocumentType.NFCE.name(), side.name(), month.toString(), nfce, now);
-        }
-        if (cte != null) {
-            repository.recordProviderCount(UUID.randomUUID().toString(), company.getId().toString(), ProviderKey.SIEG.value(),
-                    FiscalDocumentType.CTE.name(), side.name(), month.toString(), cte, now);
+                    type.name(), side.name(), month.toString(), total, now);
         }
     }
 
