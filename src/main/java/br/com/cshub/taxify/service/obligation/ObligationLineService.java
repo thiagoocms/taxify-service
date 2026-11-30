@@ -138,7 +138,9 @@ public class ObligationLineService {
                     continue;
                 }
                 EfiscoExtract extract = type.getDueRule() == DueRule.FROM_SOURCE ? extracts.get(company.getId()) : null;
-                LocalDate dueDate = DueDateCalculator.dueDate(type.terms(), competence, calendar,
+                // a marked line shows the deadline seen when it was marked (FM-RN-06 snapshot); an unmarked one, the rule in force
+                LocalDate dueDate = marking != null && marking.getDueDate() != null ? marking.getDueDate()
+                        : DueDateCalculator.dueDate(type.terms(), competence, calendar,
                         extract == null ? null : extract.getDueDate()).orElse(null);
                 ObligationStatus status = ObligationStatusResolver.resolve(marking == null ? null : marking.getStatus(), dueDate,
                         today, calendar, dueSoonDays, extract != null && paidAtSource(extract));

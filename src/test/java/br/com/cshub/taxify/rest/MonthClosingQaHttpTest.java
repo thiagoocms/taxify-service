@@ -305,7 +305,7 @@ class MonthClosingQaHttpTest {
         confirm(put.body().get("id").asText());
         JsonNode line = line(board(fiscal, "2026-11"), simples, "QA_PGDAS");
         assertThat(line.get("status").asText()).as("the marking survives the new version").isEqualTo("DONE");
-        System.out.println("QA-OBS board dueDate of the marked line after v2 = " + line.get("dueDate").asText());
+        assertThat(line.get("dueDate").asText()).as("the marked line shows its snapshot deadline, not v2's 25/12").isEqualTo("2026-12-21");
         assertThat(jdbc.queryForObject("SELECT due_date FROM company_obligations WHERE company_id = ?", java.sql.Date.class, simples).toString()).as("DB snapshot of the deadline kept").isEqualTo("2026-12-21");
         assertThat(jdbc.queryForObject("SELECT obligation_version FROM company_obligations WHERE company_id = ?", Integer.class, simples)).isEqualTo(1);
         assertThat(line.get("version").asLong()).isEqualTo(cur);
