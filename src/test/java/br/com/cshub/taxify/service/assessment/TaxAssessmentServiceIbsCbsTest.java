@@ -31,8 +31,9 @@ class TaxAssessmentServiceIbsCbsTest {
 
     private final CompanyValidation companyValidation = mock(CompanyValidation.class);
     private final FiscalDocumentItemRepository itemRepository = mock(FiscalDocumentItemRepository.class);
+    private final GoodsInvoiceRepository documentRepository = mock(GoodsInvoiceRepository.class);
     private final TaxAssessmentService service = new TaxAssessmentService(companyValidation, mock(CompanyRepository.class),
-            itemRepository, mock(GoodsInvoiceRepository.class), mock(FiscalPeriodClosingRepository.class),
+            new LiveAssessmentFigures(itemRepository, documentRepository), mock(FiscalPeriodClosingRepository.class),
             mock(TenantAccessService.class), mock(MessageService.class), mock(CompanyTaxRegimeService.class), mock(ObjectMapper.class),
             new TaxAssessmentCache());
 

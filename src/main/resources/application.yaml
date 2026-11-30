@@ -156,6 +156,19 @@ pendencies:
 taxify:
   secrets:
     key: ${CERT_ENCRYPTION_KEY:}
+  # Resumo mensal da Apuração (somas por empresa/mês/CFOP mantidas ao lado das notas; perf/apuracao-resumo-mensal).
+  assessment-summary:
+    # false = a Apuração soma as notas de 13 meses a cada abertura, como antes (o resumo continua sendo mantido).
+    enabled: ${TAXIFY_ASSESSMENT_SUMMARY_ENABLED:true}
+    # Rotina que constrói as empresas ainda sem resumo (o backfill depois do deploy) e aplica as mudanças pendentes.
+    maintenance-enabled: ${TAXIFY_ASSESSMENT_SUMMARY_MAINTENANCE_ENABLED:true}
+    maintenance-delay-ms: ${TAXIFY_ASSESSMENT_SUMMARY_MAINTENANCE_DELAY_MS:60000}
+    initial-delay-ms: ${TAXIFY_ASSESSMENT_SUMMARY_INITIAL_DELAY_MS:30000}
+    batch: ${TAXIFY_ASSESSMENT_SUMMARY_BATCH:500}
+    # Reconstrução noturna de todas as empresas (rede de segurança para SQL rodado à mão nas notas).
+    reconcile-enabled: ${TAXIFY_ASSESSMENT_SUMMARY_RECONCILE_ENABLED:true}
+    reconcile-cron: ${TAXIFY_ASSESSMENT_SUMMARY_RECONCILE_CRON:0 40 3 * * *}
+    lock-seconds: 5
   # Chave de API das integrações (SIEG, Acessórias) em firm_integrations.api_key (spec NSU fase 2, N2-RN-13 a 16a).
   integration-key:
     # true = grava a chave cifrada (enc:v1:, AES-GCM com a CERT_ENCRYPTION_KEY) e o backfill cifra as antigas. Ligar só

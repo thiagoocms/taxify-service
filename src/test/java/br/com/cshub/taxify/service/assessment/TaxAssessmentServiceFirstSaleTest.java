@@ -31,7 +31,8 @@ class TaxAssessmentServiceFirstSaleTest {
     private final CompanyValidation companyValidation = mock(CompanyValidation.class);
     private final GoodsInvoiceRepository documentRepository = mock(GoodsInvoiceRepository.class);
     private final TaxAssessmentService service = new TaxAssessmentService(companyValidation, mock(CompanyRepository.class),
-            mock(FiscalDocumentItemRepository.class), documentRepository, mock(FiscalPeriodClosingRepository.class),
+            new LiveAssessmentFigures(mock(FiscalDocumentItemRepository.class), documentRepository),
+            mock(FiscalPeriodClosingRepository.class),
             mock(TenantAccessService.class), mock(MessageService.class), mock(CompanyTaxRegimeService.class), mock(ObjectMapper.class),
             new TaxAssessmentCache());
 

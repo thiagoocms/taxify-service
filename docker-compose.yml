@@ -98,6 +98,12 @@ services:
       TAXIFY_INTEGRATION_KEY_VALIDATION_TIMEOUT_SECONDS: ${TAXIFY_INTEGRATION_KEY_VALIDATION_TIMEOUT_SECONDS:-10}
       TAXIFY_INTEGRATION_KEY_BACKFILL_CRON: ${TAXIFY_INTEGRATION_KEY_BACKFILL_CRON:-0 20 4 * * *}
       TAXIFY_INTEGRATION_KEY_DECRYPT_ON_STARTUP: ${TAXIFY_INTEGRATION_KEY_DECRYPT_ON_STARTUP:-false}
+      # Resumo mensal da Apuração: false = volta a somar as notas a cada abertura. A rotina constrói o resumo depois
+      # do deploy (empresa por empresa) e a reconstrução noturna (03:40) é a rede de segurança.
+      TAXIFY_ASSESSMENT_SUMMARY_ENABLED: ${TAXIFY_ASSESSMENT_SUMMARY_ENABLED:-true}
+      TAXIFY_ASSESSMENT_SUMMARY_MAINTENANCE_ENABLED: ${TAXIFY_ASSESSMENT_SUMMARY_MAINTENANCE_ENABLED:-true}
+      TAXIFY_ASSESSMENT_SUMMARY_RECONCILE_ENABLED: ${TAXIFY_ASSESSMENT_SUMMARY_RECONCILE_ENABLED:-true}
+      TAXIFY_ASSESSMENT_SUMMARY_RECONCILE_CRON: ${TAXIFY_ASSESSMENT_SUMMARY_RECONCILE_CRON:-0 40 3 * * *}
       # Logins da CS Hub (vírgula, perfil ADMIN) que alteram as regras gerais - tabela de ICMS do Fronteira e regras
       # da auditoria, que valem para todos os escritórios - e usam o console da plataforma. Só valem para usuários do
       # escritório PLATFORM_FIRM_ID (F1-RN-04). Sem padrão: vazio = ninguém é admin da plataforma (aviso no log).
