@@ -93,6 +93,14 @@ public class TaxAssessmentService {
     }
 
     /**
+     * Some companies of the caller's already-checked list (the month closing board: the page it shows), without history, from
+     * the cache when it has them. The caller is responsible for the access to the companies.
+     */
+    public List<TaxAssessmentDTO> assessCompanies(List<Company> companies, YearMonth month) {
+        return companies.isEmpty() ? List.of() : assessAll(companies, month, false);
+    }
+
+    /**
      * The same assessment rules run under another regime, for the 12 months ending at {@code month}
      * (the regimes simulation of the reports). Closings are ignored - it's a what-if.
      *

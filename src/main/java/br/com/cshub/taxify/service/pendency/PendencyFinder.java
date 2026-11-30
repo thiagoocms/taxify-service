@@ -72,6 +72,7 @@ public class PendencyFinder {
     private final br.com.cshub.taxify.service.retention.RetentionCalculator retentionCalculator;
     private final br.com.cshub.taxify.repository.NfseAdnControlRepository adnControlRepository;
     private final TaxClearancePendencies taxClearancePendencies;
+    private final br.com.cshub.taxify.service.obligation.ObligationPendencies obligationPendencies;
 
     public PendencyFinder(CompanyCertificateService certificateService, SefazDistControlRepository controlRepository,
                           SefazNoteSummaryRepository summaryRepository, GoodsInvoiceRepository documentRepository,
@@ -79,7 +80,9 @@ public class PendencyFinder {
                           SefazManifestationScreenService manifestationService, SefazProperties sefazProperties,
                           br.com.cshub.taxify.service.retention.RetentionCalculator retentionCalculator,
                           br.com.cshub.taxify.repository.NfseAdnControlRepository adnControlRepository,
-                          TaxClearancePendencies taxClearancePendencies) {
+                          TaxClearancePendencies taxClearancePendencies,
+                          br.com.cshub.taxify.service.obligation.ObligationPendencies obligationPendencies) {
+        this.obligationPendencies = obligationPendencies;
         this.adnControlRepository = adnControlRepository;
         this.taxClearancePendencies = taxClearancePendencies;
         this.retentionCalculator = retentionCalculator;
@@ -125,6 +128,7 @@ public class PendencyFinder {
         regime(company, findings);
         retentions(company, findings);
         findings.addAll(taxClearancePendencies.find(company));
+        findings.addAll(obligationPendencies.find(company));
         return findings;
     }
 
