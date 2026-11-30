@@ -127,7 +127,7 @@ class FeatureFlagsTwoInstancesIntegrationTest {
         assertThat(instance2.isEnabled(FeatureKeys.IBS_CBS_CALCULATOR, userA)).isFalse();
         // nothing moved since: the next refresh reads the counter and keeps the photo
         assertThat(instance2.refresh()).isFalse();
-        assertThat(messages()).anyMatch(m -> m.startsWith("feature.flags.reloaded revision=" + (before + 1) + " flags=4 firms=1"));
+        assertThat(messages()).anyMatch(m -> m.startsWith("feature.flags.reloaded revision=" + (before + 1) + " flags=5 firms=1"));
     }
 
     /** ROM-RN-08 / section 8: the refresh interval is at least 5 s; the default 15 s gives 30 s for two instances. */
