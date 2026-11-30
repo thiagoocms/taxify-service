@@ -5,6 +5,9 @@ import br.com.cshub.taxify.service.pendency.PendencyFinder;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.repository.CompanyRepository;
 import br.com.cshub.taxify.support.TaxifySpringBootTest;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -90,6 +93,8 @@ class MonthClosingIntegrationTest {
     private PendencyFinder pendencyFinder;
     @Autowired
     private CompanyRepository companyRepository;
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
 
     private ReformItSupport it;
     private String csadmin;
@@ -395,6 +400,34 @@ class MonthClosingIntegrationTest {
         assertThat(status(it.call(put(BOARD + "/" + simples + "/obligations/IT_PGDAS_D").param("competence", "2026-11")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"DONE\"}"), accounting))).isEqualTo(403);
         assertThat(status(it.call(get(BOARD).param("competence", "2026-11"), payroll))).isEqualTo(403);
+    }
+
+    /** CT-17: the number of queries of the board does not grow with the number of companies (no N+1). */
+    @Test
+    void ct17_theBoardRunsTheSameQueriesWhateverTheNumberOfCompanies() throws Exception {
+        confirm(create(def("IT_PGDAS_D", "PGDAS-D", "FIXED_DAY", 20, "NEXT", List.of("SIMPLES_NACIONAL"), null, "AUTO", "2026-01")));
+        confirm(create(def("IT_FRONTEIRA_PE", "Fronteira PE", "FROM_SOURCE", null, "NONE", List.of(), "PE", "AUTO", "2026-01")));
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        it.ok(get(BOARD).param("competence", "2026-11").param("size", "100"), admin); // warm up (assessment cache)
+        statistics.setStatisticsEnabled(true);
+        try {
+            statistics.clear();
+            it.ok(get(BOARD).param("competence", "2026-11").param("size", "100"), admin);
+            long few = statistics.getPrepareStatementCount();
+
+            for (int i = 0; i < 40; i++) {
+                String company = it.company(firmA, "Empresa em Lote " + i + " Ltda", ReformItSupport.cnpj(String.format("6%07d", i), "0001"), "SIMPLES_NACIONAL");
+                jdbc.update("UPDATE companies SET state_registration = '7654321/PE' WHERE id = ?", company);
+            }
+            it.ok(get(BOARD).param("competence", "2026-11").param("size", "100"), admin); // warm up the new ones
+            statistics.clear();
+            JsonNode board = it.ok(get(BOARD).param("competence", "2026-11").param("size", "100"), admin);
+            long many = statistics.getPrepareStatementCount();
+            assertThat(board.get("totalElements").asInt()).isEqualTo(42);
+            assertThat(many).as("queries with 42 companies = with 2").isEqualTo(few);
+        } finally {
+            statistics.setStatisticsEnabled(false);
+        }
     }
 
     // ================================================================== Fronteira (FM-RN-07, FM-RN-13, CA-09, CT-09)
