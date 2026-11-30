@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -80,11 +81,16 @@ public class SiegClient {
     }
 
     /**
-     * A transient answer (429, 502-504) with retries left: waits the backoff - holding the instance's other SIEG calls
+     * A transient answer (429, 502-504) with retries left, outside any transaction: waits the backoff - holding the instance's other SIEG calls
      * too - and says to call again. Only the endpoint, the status and the wait reach the log.
      */
     private boolean retried(String endpoint, int status, int retriesDone, Map<String, Collection<String>> headers) {
         if (!transientRetry.shouldRetry(status, retriesDone)) {
+            return false;
+        }
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            // never a wait while holding row locks and a pooled connection: the caller's next turn tries again
+            log.info("SIEG {} returned HTTP {} inside a transaction - not retried here", endpoint, status);
             return false;
         }
         Duration delay = transientRetry.delay(retriesDone, headers);

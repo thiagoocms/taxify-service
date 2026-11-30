@@ -22,8 +22,11 @@ import br.com.cshub.taxify.repository.NfseRepository;
 import br.com.cshub.taxify.validation.CompanyValidation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -33,6 +36,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Brings in and stores the companies' service invoices (NFS-e): from SIEG (TipoXml 3), provided
@@ -59,6 +63,7 @@ public class ServiceInvoiceService {
     private final CompanyValidation companyValidation;
     private final Clock clock;
     private final FiscalXmlEventService eventService;
+    private PlatformTransactionManager transactions;
     private static final String NFSE_TYPE = "NFSE";
 
     public ServiceInvoiceService(NfseRepository repository, FiscalXmlFileStorage fileStorage, SiegClient siegClient,
@@ -91,14 +96,11 @@ public class ServiceInvoiceService {
      * decided by the note itself, so a swapped mapping still lands right. SIEG refuses a range over
      * 2 months, so the period goes in windows of at most one month.
      */
-    @Transactional
     public SyncResult syncFromSieg(UUID companyId, LocalDate from, LocalDate to) {
-        Company company = companyValidation.checkExist(companyId);
-        String cnpj = DocumentNumbers.onlyDigits(company.getDocument().getNumber());
-        String apiKey = firmIntegrationService.getApiKey(company.getAccountingFirm().getId(), IntegrationType.SIEG);
+        SiegTarget target = target(companyId);
         SyncResult result = new SyncResult(0, 0, 0);
         for (LocalDate[] window : windows(from, to)) {
-            result = result.plus(downloadWindow(company, cnpj, apiKey, window[0], window[1]));
+            result = result.plus(downloadWindow(companyId, target, window[0], window[1]));
         }
         log.info("NFS-e from SIEG for company {} ({} to {}): {} new, {} known, {} unreadable", companyId, from, to,
                 result.persistedNew(), result.duplicated(), result.invalid());
@@ -114,20 +116,18 @@ public class ServiceInvoiceService {
      * filter is the provider and which the taker for NFS-e, so only the total is compared, never a direction. A count that
      * fails means "unknown": the window is downloaded, as before.
      */
-    @Transactional
     public SyncResult syncMonthIfMissing(UUID companyId, LocalDate from, LocalDate to, Integer issuerCount, Integer recipientCount) {
-        Company company = companyValidation.checkExist(companyId);
-        String cnpj = DocumentNumbers.onlyDigits(company.getDocument().getNumber());
-        String apiKey = firmIntegrationService.getApiKey(company.getAccountingFirm().getId(), IntegrationType.SIEG);
-        Integer asIssuer = issuerCount != null ? issuerCount : countNfse(company, apiKey, cnpj, null, from, to);
-        Integer asRecipient = recipientCount != null ? recipientCount : countNfse(company, apiKey, null, cnpj, from, to);
+        SiegTarget target = target(companyId);
+        Integer asIssuer = issuerCount != null ? issuerCount : countNfse(companyId, target.apiKey(), target.cnpj(), null, from, to);
+        Integer asRecipient = recipientCount != null ? recipientCount
+                : countNfse(companyId, target.apiKey(), null, target.cnpj(), from, to);
         long delivered = siegDelivered(companyId, from, to);
         if (asIssuer != null && asRecipient != null && delivered >= (long) asIssuer + asRecipient) {
             log.info("NFS-e of company {} ({} to {}): SIEG counts {}, {} already delivered - no download", companyId, from, to,
                     asIssuer + asRecipient, delivered);
             return new SyncResult(0, 0, 0);
         }
-        SyncResult result = downloadWindow(company, cnpj, apiKey, from, to);
+        SyncResult result = downloadWindow(companyId, target, from, to);
         log.info("NFS-e of company {} ({} to {}): SIEG counts {}, {} delivered before - {} new, {} known, {} unreadable", companyId,
                 from, to, asIssuer == null || asRecipient == null ? "?" : String.valueOf(asIssuer + asRecipient), delivered,
                 result.persistedNew(), result.duplicated(), result.invalid());
@@ -142,7 +142,6 @@ public class ServiceInvoiceService {
      * month is evaluated: the earlier months of the lookback that the ON mode checks (with counts of their own) never show
      * up in this log - counting them here would cost 2 requests a month on top of the old download.
      */
-    @Transactional
     public SyncResult syncWithShadowGate(UUID companyId, LocalDate from, LocalDate to, Integer issuerCount, Integer recipientCount) {
         LocalDate monthStart = to.withDayOfMonth(1);
         boolean counted = issuerCount != null && recipientCount != null;
@@ -173,35 +172,80 @@ public class ServiceInvoiceService {
     }
 
     /** SIEG's NFS-e count for one filter of the window; null = the count failed. */
-    private Integer countNfse(Company company, String apiKey, String cnpjEmit, String cnpjDest, LocalDate from, LocalDate to) {
+    private Integer countNfse(UUID companyId, String apiKey, String cnpjEmit, String cnpjDest, LocalDate from, LocalDate to) {
         try {
             SiegDownloadXmlsRequest request = new SiegDownloadXmlsRequest(TIPO_XML_NFSE, PAGE_SIZE, 0, startOfDay(from), endOfDay(to),
                     cnpjEmit, cnpjDest, null);
             return siegClient.countXmls(request, apiKey).nfse();
         } catch (RuntimeException e) {
-            log.warn("Could not count SIEG NFS-e for company {} - downloading the window: {}", company.getId(),
+            log.warn("Could not count SIEG NFS-e for company {} - downloading the window: {}", companyId,
                     e.getClass().getSimpleName());
             return null;
         }
     }
 
-    /** Both filters (as provider - CnpjEmit - and as taker - CnpjDest) of one window, paged until a short page. */
-    private SyncResult downloadWindow(Company company, String cnpj, String apiKey, LocalDate from, LocalDate to) {
+    /** What a sync needs of the company and the firm, read once in a short read-only transaction. */
+    private record SiegTarget(String cnpj, String apiKey) {
+    }
+
+    private SiegTarget target(UUID companyId) {
+        return inTransaction(true, () -> {
+            Company company = companyValidation.checkExist(companyId);
+            return new SiegTarget(DocumentNumbers.onlyDigits(company.getDocument().getNumber()),
+                    firmIntegrationService.getApiKey(company.getAccountingFirm().getId(), IntegrationType.SIEG));
+        });
+    }
+
+    /**
+     * Both filters (as provider - CnpjEmit - and as taker - CnpjDest) of one window, paged until a short page. The SIEG
+     * request (paced by its rate limit, and by the wait of a retry after a 429/5xx) runs outside any transaction: only
+     * the storing of a page holds row locks and a connection, and it commits before the next request - the same notes, in
+     * the same order, as when the whole window was one transaction; a failure keeps the pages already stored (a known
+     * note is only "seen again" on the next run, never duplicated).
+     */
+    private SyncResult downloadWindow(UUID companyId, SiegTarget target, LocalDate from, LocalDate to) {
         SyncResult result = new SyncResult(0, 0, 0);
+        String cnpj = target.cnpj();
         for (boolean asProvider : new boolean[]{true, false}) {
             for (int page = 0; page < MAX_PAGES; page++) {
                 SiegDownloadXmlsRequest request = new SiegDownloadXmlsRequest(TIPO_XML_NFSE, PAGE_SIZE, page * PAGE_SIZE,
                         startOfDay(from), endOfDay(to), asProvider ? cnpj : null, asProvider ? null : cnpj, null);
-                List<byte[]> xmls = siegClient.downloadXmls(request, apiKey);
-                for (byte[] xml : xmls) {
-                    result = result.plus(store(company, xml, "SIEG"));
-                }
+                List<byte[]> xmls = siegClient.downloadXmls(request, target.apiKey());
+                result = result.plus(inTransaction(false, () -> storePage(companyId, xmls)));
                 if (xmls.size() < PAGE_SIZE) {
                     break;
                 }
             }
         }
         return result;
+    }
+
+    /** One page of SIEG's answer, in its own transaction (the company read again in it). */
+    private SyncResult storePage(UUID companyId, List<byte[]> xmls) {
+        SyncResult result = new SyncResult(0, 0, 0);
+        if (xmls.isEmpty()) {
+            return result;
+        }
+        Company company = companyValidation.checkExist(companyId);
+        for (byte[] xml : xmls) {
+            result = result.plus(store(company, xml, "SIEG"));
+        }
+        return result;
+    }
+
+    private <T> T inTransaction(boolean readOnly, Supplier<T> work) {
+        if (transactions == null) {
+            return work.get();
+        }
+        TransactionTemplate template = new TransactionTemplate(transactions);
+        template.setReadOnly(readOnly);
+        return template.execute(status -> work.get());
+    }
+
+    /** The page transactions of the SIEG sync; null = none (tests built without Spring). */
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactions) {
+        this.transactions = transactions;
     }
 
     /** [from, to] split into consecutive windows of at most one month (SIEG accepts up to 2). */

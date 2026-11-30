@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -130,6 +131,20 @@ class SiegTransientRetryTest {
 
         assertThatThrownBy(() -> client.downloadXmls(sampleRequest(), API_KEY)).isInstanceOf(SiegIntegrationException.class);
         verify(feignClient, times(1)).downloadXmls(any(), any());
+    }
+
+    /** Never a wait while the caller holds a transaction (row locks, a pooled connection): fails as before. */
+    @Test
+    void insideATransactionTheStatusIsKeptWithoutWaiting() {
+        when(feignClient.downloadXmls(any(), any())).thenReturn(response(429, Map.of()));
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        try {
+            assertThatThrownBy(() -> client.downloadXmls(sampleRequest(), API_KEY)).isInstanceOf(SiegIntegrationException.class);
+        } finally {
+            TransactionSynchronizationManager.setActualTransactionActive(false);
+        }
+        verify(feignClient, times(1)).downloadXmls(any(), any());
+        assertThat(waits).isEmpty();
     }
 
     private static Response response(int status, Map<String, Collection<String>> headers) {
