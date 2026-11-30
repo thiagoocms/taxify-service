@@ -75,7 +75,9 @@ public class CapturePanelValidation {
         }
         return new Filter(parsed, parsedChannel, blank(type) ? null : parse(ItemType.class, type), term, includeInactive,
                 blank(sort) ? Sort.STATUS : parseSort(sort), page, size, missingCertificate,
-                parseAll(CaptureCompletenessRules.Status.class, completeness));
+                // spec 2026-11-30: with the key off the parameter is ignored, whatever it holds
+                properties.isCompletenessEnabled() ? parseAll(CaptureCompletenessRules.Status.class, completeness)
+                        : EnumSet.noneOf(CaptureCompletenessRules.Status.class));
     }
 
     /** ?x=A,B or ?x=A&x=B: every value must be of the enum, else 400. */

@@ -421,8 +421,15 @@ public class CapturePanelQueryService {
         if (context.completenessLoaded == null) {
             return null;
         }
-        return completeness.evaluate(context.completenessLoaded, row, new CapturePanelCompleteness.Channels(
-                CaptureEntitlement.sieg(services), CaptureEntitlement.sefaz(services), certificate != null, cteEnabled()), context.now);
+        try {
+            return completeness.evaluate(context.completenessLoaded, row, new CapturePanelCompleteness.Channels(
+                    CaptureEntitlement.sieg(services), CaptureEntitlement.sefaz(services), certificate != null, cteEnabled()),
+                    context.now);
+        } catch (RuntimeException e) {
+            // one company's unexpected failure never reaches the panel: its situation keeps the old rule
+            log.warn("capture.panel.completeness.failed company={} error={}", row.companyId(), e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private static int presentOr(CapturePanelCompleteness.Evaluation complete, CaptureCompletenessRules.Side side, YearMonth month,
@@ -679,7 +686,19 @@ public class CapturePanelQueryService {
                 item.overall.situation().name(), statusReason, channels, lastFailureDto(item, statusReason, context),
                 withDetail ? stagesDto(item) : null, withDetail ? lastDocuments(item, extras) : null,
                 withDetail ? recoveringMonths(item, extras) : null, withDetail ? memoryDto(item, extras, scope) : null,
-                item.completeness() == null ? null : completeness.dto(item.completeness(), withDetail));
+                completenessDto(item, withDetail));
+    }
+
+    private CaptureCompanyDTO.Completeness completenessDto(Evaluated item, boolean withDetail) {
+        if (item.completeness() == null) {
+            return null;
+        }
+        try {
+            return completeness.dto(item.completeness(), withDetail);
+        } catch (RuntimeException e) {
+            log.warn("capture.panel.completeness.failed company={} error={}", item.row.companyId(), e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private CaptureCompanyDTO.Sieg siegDto(Evaluated item, Context context, Scope scope, PageExtras extras) {

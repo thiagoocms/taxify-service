@@ -9,6 +9,7 @@ import br.com.cshub.taxify.repository.CompanyRepository;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.repository.FirmCaptureProviderRepository;
 import br.com.cshub.taxify.service.capture.CaptureCountsService;
+import br.com.cshub.taxify.service.capture.CapturePanelCompleteness;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
 import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.AfterEach;
@@ -104,6 +105,8 @@ class CapturePanelCompletenessIntegrationTest {
     private CaptureStreamRepository streamRepository;
     @MockitoSpyBean
     private CapturePanelRepository panelRepository;
+    @MockitoSpyBean
+    private CapturePanelCompleteness completenessService;
 
     private final List<String> firms = new CopyOnWriteArrayList<>();
     private final String prefix = "itcmp" + Integer.toHexString(RANDOM.nextInt(0xfffff)) + ".";
@@ -134,7 +137,7 @@ class CapturePanelCompletenessIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        Mockito.reset(panelRepository);
+        Mockito.reset(panelRepository, completenessService);
         panelProperties.setCompletenessEnabled(false);
         for (String firm : firms) {
             removeFirm(firm);
@@ -159,8 +162,9 @@ class CapturePanelCompletenessIntegrationTest {
         assertThat(row.at("/channels/SIEG/issued/present").isNull()).isTrue();
         assertThat(row.at("/channels/SIEG/issued/missing").asInt()).isEqualTo(12);
         assertThat(view.at("/summary/completeness").isNull()).isTrue();
-        // the parameter is accepted and ignored
+        // the parameter is accepted and ignored - even a value that is not a status (spec: ignored with the key off)
         assertThat(ids(ok(get(BASE + "/capture-panel?completude=MISSING"), token("carla.admin")))).containsExactly(xc);
+        assertThat(ids(ok(get(BASE + "/capture-panel?completude=WHATEVER"), token("carla.admin")))).containsExactly(xc);
     }
 
     /** CA-CMP-01, 02, 03, 04, 16, 17, 18, 20; CT-04, 12, 19: any origin, the window, the sides, the types and the old numbers. */
@@ -416,6 +420,32 @@ class CapturePanelCompletenessIntegrationTest {
         assertThat(row.at("/channels/SIEG/issued/present").isNull()).isTrue();
         assertThat(row.get("statusReason").asText()).as("the old rule: imported by SIEG").isEqualTo("Faltam 20 NF-e recebidas e 12 NF-e emitidas");
         assertThat(view.at("/summary/completeness").isNull()).isTrue();
+    }
+
+    /** CT-16 (review): an unexpected failure evaluating or writing one company's completeness is that company's null, never a 500. */
+    @Test
+    void anUnexpectedFailureOfOneCompanyNeverBecomesA500() throws Exception {
+        control(xc, 20, 0, 12, 0);
+        notes(xc, "NFE", "ISSUER", 12, "SIEG", "NSU", LocalDateTime.of(2026, 11, 15, 10, 0));
+        String carlaToken = token("carla.admin");
+        Mockito.doThrow(new IllegalStateException("boom")).when(completenessService).evaluate(any(), any(), any(), any());
+        JsonNode evaluating = row(ok(get(BASE + "/capture-panel"), carlaToken), xc);
+        assertThat(evaluating.get("completeness").isNull()).isTrue();
+        assertThat(evaluating.get("statusReason").asText()).as("the old rule").isEqualTo("Faltam 20 NF-e recebidas e 12 NF-e emitidas");
+
+        Mockito.reset(completenessService);
+        Mockito.doThrow(new IllegalStateException("boom")).when(completenessService).dto(any(), org.mockito.ArgumentMatchers.anyBoolean());
+        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).get("completeness").isNull()).isTrue();
+        assertThat(ok(get(BASE + "/capture-panel/companies/" + xc), carlaToken).get("completeness").isNull()).isTrue();
+    }
+
+    /** Review: a SIEG note delivered in a mode that is neither period nor NSU is an "other" origin, never lost. */
+    @Test
+    void aSiegNoteOfAnotherModeCountsAsOtherOrigin() throws Exception {
+        control(xc, 1, 0, 0, 0);
+        note(xc, "NFE", "RECIPIENT", LocalDateTime.of(2026, 11, 10, 10, 0), "SIEG", "CURSOR");
+        JsonNode received = matrix(ok(get(BASE + "/capture-panel/companies/" + xc), token("carla.admin")).get("completeness"), "NFE", "RECEIVED", "2026-11");
+        assertThat(origins(received)).containsEntry("OTHER", 1).doesNotContainKey("SIEG_NSU");
     }
 
     /** CA-CMP-10 / CT-18: the same number of SELECTs with 3 and with 30 companies, and the count reads the covering index. */

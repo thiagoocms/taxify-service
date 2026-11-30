@@ -289,7 +289,7 @@ public class CapturePanelRepository {
                     .append(distinct("s.source = 'SEFAZ_DFE'", "sefaz")).append(distinct("s.source = 'NFSE_ADN'", "adn"))
                     .append(distinct("s.source = 'UPLOAD'", "upload"))
                     .append(distinct("s.source NOT IN ('SIEG', 'SEFAZ_DFE', 'NFSE_ADN', 'UPLOAD')"
-                            + " OR (s.source = 'SIEG' AND s.retrieval_mode NOT IN ('PERIOD', 'NSU'))", "other"))
+                            + " OR (s.source = 'SIEG' AND (s.retrieval_mode IS NULL OR s.retrieval_mode NOT IN ('PERIOD', 'NSU')))", "other"))
                     .append(" COUNT(DISTINCT CASE WHEN s.source = 'SIEG' THEN d.id END) AS sieg_any FROM fiscal_documents d"
                             + " LEFT JOIN fiscal_document_sources s ON s.document_id = d.id WHERE d.company_id = :companyId"
                             + " AND d.document_type IN ").append(TYPES).append(" AND d.deleted = 0 AND d.issue_date >= :from").append(i)
