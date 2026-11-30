@@ -9,6 +9,7 @@ import br.com.cshub.taxify.repository.CompanyRepository;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.repository.FirmCaptureProviderRepository;
 import br.com.cshub.taxify.service.capture.CaptureCountsService;
+import br.com.cshub.taxify.service.capture.CaptureDocumentCountMaintenance;
 import br.com.cshub.taxify.service.capture.CapturePanelCompleteness;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
 import br.com.cshub.taxify.support.TaxifySpringBootTest;
@@ -103,6 +104,8 @@ class CapturePanelCompletenessIntegrationTest {
     private FirmCaptureProviderRepository providerRepository;
     @Autowired
     private CaptureStreamRepository streamRepository;
+    @Autowired
+    private CaptureDocumentCountMaintenance countMaintenance;
     @MockitoSpyBean
     private CapturePanelRepository panelRepository;
     @MockitoSpyBean
@@ -126,6 +129,7 @@ class CapturePanelCompletenessIntegrationTest {
                 "only against a local MySQL - connected to " + connection);
         clock.set(NOW);
         panelProperties.setCompletenessEnabled(true);
+        jdbc.update("DELETE FROM capture_count_state");
         firmA = firm("Escritório Exemplo");
         firmB = firm("Escritório Beta");
         planSieg = plan(firmA, PlanServiceEnum.FISCAL_XML_IMPORT, PlanServiceEnum.SIEG_INTEGRATION);
@@ -139,6 +143,7 @@ class CapturePanelCompletenessIntegrationTest {
     void tearDown() {
         Mockito.reset(panelRepository, completenessService);
         panelProperties.setCompletenessEnabled(false);
+        panelProperties.setCompletenessCountersEnabled(false);
         for (String firm : firms) {
             removeFirm(firm);
         }
@@ -448,6 +453,81 @@ class CapturePanelCompletenessIntegrationTest {
         assertThat(origins(received)).containsEntry("OTHER", 1).doesNotContainKey("SIEG_NSU");
     }
 
+    // ================================================================== the day counters (CMP-RN-12)
+
+    /**
+     * The panel reads the counters the maintenance built (proved by a tampered number), but a company written after the build -
+     * or any company when the table is old or was never built - is counted live: the numbers are exact at the request.
+     */
+    @Test
+    void theDayCountersAreReadButAWriteAfterTheBuildIsCountedLive() throws Exception {
+        control(xc, 20, 0, 12, 0);
+        notes(xc, "NFE", "RECIPIENT", 17, "SIEG", "NSU", LocalDateTime.of(2026, 11, 16, 10, 0));
+        notes(xc, "NFE", "ISSUER", 12, "SIEG", "NSU", LocalDateTime.of(2026, 11, 15, 10, 0));
+        notes(xc, "NFE", "RECIPIENT", 1, "SIEG", "NSU", LocalDateTime.of(2026, 11, 29, 21, 0)); // outside the window
+        panelProperties.setCompletenessCountersEnabled(true);
+        String carlaToken = token("carla.admin");
+
+        // never built: live
+        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(17);
+        assertThat(countMaintenance.runOnce()).as("the first run is the backfill of every company").isGreaterThanOrEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(total), 0) FROM fiscal_document_day_counts WHERE company_id = ?", Integer.class, xc))
+                .isEqualTo(17 + 12 + 1);
+        JsonNode built = row(ok(get(BASE + "/capture-panel"), carlaToken), xc);
+        assertThat(built.at("/channels/SIEG/received/present").asInt()).isEqualTo(17);
+        assertThat(built.at("/channels/SIEG/issued/present").asInt()).isEqualTo(12);
+
+        // the number comes from the table: a tampered one shows
+        jdbc.update("UPDATE fiscal_document_day_counts SET total = total + 100 WHERE company_id = ? AND company_role = 'RECIPIENT'", xc);
+        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(117 + 1 - 1);
+
+        // a note written now (audit date after the build): the company is counted live, the tampered table is not read for it
+        notes(xc, "NFE", "RECIPIENT", 1, "SIEG", "NSU", LocalDateTime.of(2026, 11, 17, 10, 0));
+        jdbc.update("UPDATE fiscal_documents SET last_modified_date = ? WHERE company_id = ? AND issue_date = ?",
+                Timestamp.valueOf(LocalDateTime.now()), xc, Timestamp.valueOf(LocalDateTime.of(2026, 11, 17, 10, 0)));
+        JsonNode written = row(ok(get(BASE + "/capture-panel"), carlaToken), xc);
+        assertThat(written.at("/channels/SIEG/received/present").asInt()).isEqualTo(18);
+        assertThat(written.at("/channels/SIEG/issued/present").asInt()).isEqualTo(12);
+
+        // the next run catches up and the table is right again
+        countMaintenance.runOnce();
+        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(18);
+
+        // a table built long ago is not read
+        jdbc.update("UPDATE fiscal_document_day_counts SET total = total + 100 WHERE company_id = ?", xc);
+        jdbc.update("UPDATE capture_count_state SET built_at = ?", Timestamp.valueOf(LocalDateTime.now().minusHours(2)));
+        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(18);
+        // and with the key off the counters are not read either
+        jdbc.update("UPDATE capture_count_state SET built_at = ?", Timestamp.valueOf(LocalDateTime.now()));
+        panelProperties.setCompletenessCountersEnabled(false);
+        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(18);
+    }
+
+    /** Two instances running the maintenance together: one at a time (named lock), no error, the table right. */
+    @Test
+    void twoRunsAtTheSameTimeLeaveTheRightCounts() throws Exception {
+        control(xc, 5, 0, 5, 0);
+        notes(xc, "NFE", "ISSUER", 5, "SIEG", "NSU", LocalDateTime.of(2026, 11, 15, 10, 0));
+        CountDownLatch go = new CountDownLatch(1);
+        List<CompletableFuture<Integer>> runs = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            runs.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    go.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return countMaintenance.runOnce();
+            }));
+        }
+        go.countDown();
+        List<Integer> results = runs.stream().map(CompletableFuture::join).toList();
+        assertThat(results).as("at least one run did the work").anyMatch(done -> done >= 1);
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(total), 0) FROM fiscal_document_day_counts WHERE company_id = ?", Integer.class, xc))
+                .isEqualTo(5);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM capture_count_state", Integer.class)).isEqualTo(1);
+    }
+
     /** CA-CMP-10 / CT-18: the same number of SELECTs with 3 and with 30 companies, and the count reads the covering index. */
     @Test
     void aFixedNumberOfQueriesAndTheCoveringIndex() throws Exception {
@@ -697,7 +777,7 @@ class CapturePanelCompletenessIntegrationTest {
         List<String> companies = jdbc.queryForList("SELECT id FROM companies WHERE accounting_firm_id = ?", String.class, firm);
         for (String company : companies) {
             for (String table : List.of("fiscal_xml_sync_control", "sefaz_dist_control", "company_certificates",
-                    "fiscal_document_sources", "fiscal_documents", "capture_period_counts", "subscriptions", "users_companies",
+                    "fiscal_document_sources", "fiscal_documents", "fiscal_document_day_counts", "capture_period_counts", "subscriptions", "users_companies",
                     "capture_stage_status")) {
                 jdbc.update("DELETE FROM " + table + " WHERE company_id = ?", company);
             }

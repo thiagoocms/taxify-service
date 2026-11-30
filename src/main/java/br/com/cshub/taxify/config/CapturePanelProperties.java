@@ -60,6 +60,40 @@ public class CapturePanelProperties {
         this.completenessCountMatchMinutes = completenessCountMatchMinutes;
     }
 
+    /**
+     * TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_ENABLED - keeps {@code fiscal_document_day_counts} and lets the panel read it
+     * (CMP-RN-12); off, the panel counts the notes live (exact, slower). Ligar com a completude, depois de medir.
+     */
+    private boolean completenessCountersEnabled = false;
+    /** TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_MARGIN_MINUTES - transactions still committing around a build. */
+    private int completenessCountersMarginMinutes = 5;
+    /** TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_MAX_AGE_MINUTES - a table built longer ago than this is not read. */
+    private int completenessCountersMaxAgeMinutes = 15;
+
+    public boolean isCompletenessCountersEnabled() {
+        return completenessCountersEnabled;
+    }
+
+    public void setCompletenessCountersEnabled(boolean completenessCountersEnabled) {
+        this.completenessCountersEnabled = completenessCountersEnabled;
+    }
+
+    public int getCompletenessCountersMarginMinutes() {
+        return completenessCountersMarginMinutes;
+    }
+
+    public void setCompletenessCountersMarginMinutes(int minutes) {
+        this.completenessCountersMarginMinutes = minutes;
+    }
+
+    public int getCompletenessCountersMaxAgeMinutes() {
+        return completenessCountersMaxAgeMinutes;
+    }
+
+    public void setCompletenessCountersMaxAgeMinutes(int minutes) {
+        this.completenessCountersMaxAgeMinutes = minutes;
+    }
+
     public int getSiegFreshHours() {
         return siegFreshHours;
     }

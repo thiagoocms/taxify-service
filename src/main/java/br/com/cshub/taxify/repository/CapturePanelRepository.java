@@ -21,8 +21,10 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -208,13 +210,14 @@ public class CapturePanelRepository {
      * The SIEG counts of the types NF-e, NFC-e, CT-e and NFS-e of the given months of the scope's companies (one query):
      * the totals to compare with and the windows they were counted in.
      */
-    public Map<UUID, List<CaptureCompletenessRules.ProviderCount>> providerCounts(UUID firmId, UUID portfolioUserId,
-                                                                                 UUID companyId, Collection<YearMonth> months) {
+    public ProviderCounts providerCounts(UUID firmId, UUID portfolioUserId, UUID companyId, Collection<YearMonth> months) {
         ScopeSql scope = scope(firmId, portfolioUserId, companyId);
         scope.params().addValue("months", months.stream().map(YearMonth::toString).toList());
         Map<UUID, List<CaptureCompletenessRules.ProviderCount>> result = new HashMap<>();
+        LocalDateTime[] countersAt = new LocalDateTime[1];
         jdbc.query("SELECT p.company_id, p.document_type, p.side, p.period_month, " + WINDOW_START + " AS win_from, " + WINDOW_END
-                        + " AS win_to, p.provider_total, p.provider_counted_at, p.closed_at"
+                        + " AS win_to, p.provider_total, p.provider_counted_at, p.closed_at,"
+                        + " (SELECT MAX(built_at) FROM capture_count_state) AS counters_at"
                         + " FROM capture_period_counts p JOIN companies c ON c.id = p.company_id"
                         + " JOIN fiscal_xml_sync_control x ON x.company_id = c.id AND x.deleted = 0"
                         + " WHERE c.deleted = 0 AND p.deleted = 0 AND p.channel = 'SIEG' AND p.period_month IN (:months)"
@@ -225,8 +228,49 @@ public class CapturePanelRepository {
                             YearMonth.parse(rs.getString("period_month").strip()), date(rs, "win_from"), date(rs, "win_to"),
                             integer(rs, "provider_total"), time(rs, "provider_counted_at"), time(rs, "closed_at") != null);
                     result.computeIfAbsent(uuid(rs, "company_id"), id -> new ArrayList<>()).add(count);
+                    countersAt[0] = time(rs, "counters_at");
                 });
-        return result;
+        return new ProviderCounts(result, countersAt[0]);
+    }
+
+    /** The counts per company and when the day counters were last built (null = never; they are not read then). */
+    public record ProviderCounts(Map<UUID, List<CaptureCompletenessRules.ProviderCount>> byCompany, LocalDateTime countersAt) {
+    }
+
+    /** What the day counters hold for the windows, and the companies written since {@code since} (their counters are not to be trusted). */
+    public record CounterRead(List<WindowCount> counts, Set<UUID> modified) {
+    }
+
+    /**
+     * The same counts as {@link #presents} from {@code fiscal_document_day_counts} (CMP-RN-12): a sum of a few day rows per company,
+     * and in the same statement the companies with a note written at or after {@code since} (audit index only), which the caller
+     * counts live. One statement, whatever the number of companies.
+     */
+    public CounterRead presentsFromCounters(List<WindowCompanies> windows, LocalDateTime since) {
+        StringBuilder sql = new StringBuilder("(SELECT -1 AS w, company_id, 'NFE' AS document_type, 'X' AS company_role, 0 AS n"
+                + " FROM fiscal_documents WHERE last_modified_date >= :since GROUP BY company_id)");
+        MapSqlParameterSource params = new MapSqlParameterSource("since", since);
+        for (int i = 0; i < windows.size(); i++) {
+            CaptureCompletenessRules.Span span = windows.get(i).span();
+            sql.append(" UNION ALL (SELECT ").append(i).append(" AS w, company_id, document_type, company_role, SUM(total) AS n"
+                    + " FROM fiscal_document_day_counts WHERE company_id IN (:ids").append(i).append(") AND sieg_day >= :from").append(i)
+                    .append(" AND sieg_day <= :to").append(i).append(" GROUP BY company_id, document_type, company_role)");
+            params.addValue("ids" + i, ids(windows.get(i).companyIds()));
+            params.addValue("from" + i, span.from());
+            params.addValue("to" + i, span.to());
+        }
+        List<WindowCount> counts = new ArrayList<>();
+        Set<UUID> modified = new HashSet<>();
+        jdbc.query(sql.toString(), params, (ResultSet rs) -> {
+            if (rs.getInt("w") < 0) {
+                modified.add(uuid(rs, "company_id"));
+                return;
+            }
+            counts.add(new WindowCount(rs.getInt("w"), uuid(rs, "company_id"),
+                    CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), roleOf(rs.getString("company_role")),
+                    rs.getLong("n")));
+        });
+        return new CounterRead(counts, modified);
     }
 
     /** One window of SIEG days and the companies whose count was made in it (CMP-RN-02). */
