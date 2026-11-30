@@ -146,6 +146,18 @@ public final class CaptureCompletenessRules {
     }
 
     /** CMP-RN-02: the SIEG total covers up to the UTC day it was counted; the window's end moves on when the count fails. */
+    /** The days of SIEG a count covers: from the window's start to the effective end, both included (CMP-RN-02). */
+    public record Span(LocalDate from, LocalDate to) {
+    }
+
+    /** The span the NF-e row's total covers; null when the row has no window. */
+    public static Span spanOf(ProviderCount nfe) {
+        if (nfe == null || nfe.windowFrom() == null || nfe.windowTo() == null) {
+            return null;
+        }
+        return new Span(nfe.windowFrom(), effectiveEnd(nfe.windowTo(), nfe.countedAt()));
+    }
+
     public static LocalDate effectiveEnd(LocalDate windowEnd, LocalDateTime countedAt) {
         if (windowEnd == null || countedAt == null) {
             return windowEnd;

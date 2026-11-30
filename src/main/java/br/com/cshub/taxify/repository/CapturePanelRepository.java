@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.repository;
 
+import br.com.cshub.taxify.common.IssuePeriod;
 import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.mapper.fiscaldocument.LegacySourceNames;
@@ -201,9 +202,6 @@ public class CapturePanelRepository {
             + " THEN STR_TO_DATE(CONCAT(p.period_month, '-01'), '%Y-%m-%d') END)";
     private static final String WINDOW_END = "COALESCE(p.window_end, CASE WHEN p.closed_at IS NOT NULL"
             + " THEN LAST_DAY(STR_TO_DATE(CONCAT(p.period_month, '-01'), '%Y-%m-%d')) END)";
-    /** The window's end as far as the total covers: the earlier of it and the UTC day the count was made. */
-    private static final String EFFECTIVE_END = "LEAST(" + WINDOW_END + ", COALESCE(DATE(DATE_SUB(p.provider_counted_at,"
-            + " INTERVAL :shift SECOND)), " + WINDOW_END + "))";
     private static final String TYPES = "('NFE', 'NFCE', 'CTE', 'NFSE')";
 
     /**
@@ -231,59 +229,85 @@ public class CapturePanelRepository {
         return result;
     }
 
-    /**
-     * What Taxify holds (CMP-RN-01, 02, 12), one grouped query for the whole scope: the documents of any origin and status,
-     * not deleted, issued inside the window of the month's NF-e row of each side - from SIEG's day start to the end of the
-     * covered day, in the notes' own local time ({@code shiftSeconds}, from {@code IssuePeriod}) - counted by company, month,
-     * side of the window, type and role. Read from {@code idx_fd_company_type_issue_role}, without the rows.
-     */
-    public Map<UUID, List<CaptureCompletenessRules.Present>> presents(UUID firmId, UUID portfolioUserId, UUID companyId,
-                                                                    Collection<YearMonth> months, int shiftSeconds) {
-        ScopeSql scope = scope(firmId, portfolioUserId, companyId);
-        scope.params().addValue("months", months.stream().map(YearMonth::toString).toList()).addValue("shift", shiftSeconds);
-        Map<UUID, List<CaptureCompletenessRules.Present>> result = new HashMap<>();
-        jdbc.query("SELECT p.company_id, p.period_month, p.side, d.document_type, d.company_role, COUNT(*) AS n"
-                        + windowedFrom() + windowedWhere(scope)
-                        + " GROUP BY p.company_id, p.period_month, p.side, d.document_type, d.company_role",
-                scope.params(), (ResultSet rs) -> {
-                    result.computeIfAbsent(uuid(rs, "company_id"), id -> new ArrayList<>()).add(new CaptureCompletenessRules.Present(
-                            CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), sideOf(rs.getString("side")),
-                            YearMonth.parse(rs.getString("period_month").strip()), roleOf(rs.getString("company_role")),
-                            rs.getLong("n")));
-                });
-        return result;
+    /** One window of SIEG days and the companies whose count was made in it (CMP-RN-02). */
+    public record WindowCompanies(CaptureCompletenessRules.Span span, Collection<UUID> companyIds) {
+    }
+
+    /** What one company holds in a window: the documents of a type and role (any origin and status, not deleted). */
+    public record WindowCount(int window, UUID companyId, CaptureCompletenessRules.Type type, CaptureCompletenessRules.Role role,
+                              long count) {
     }
 
     /**
-     * The detail's quebra por origem (CMP-RN-13): the same windows, one company; per type and role, the distinct documents
-     * of each origin (a note with two origins counts in both) and those SIEG delivered in any mode (CMP-RN-09).
+     * What Taxify holds (CMP-RN-01, 02, 12): per window of SIEG days - from SIEG's day start to the end of the covered day, in
+     * the notes' own local time ({@link IssuePeriod}) - and company, the documents counted by type and role. One statement for
+     * all the windows (a {@code UNION ALL} of one grouped count per window, which in practice are the one of the month and
+     * the closed month's), each over {@code idx_fd_company_type_issue_role} with the whole window as a range: the cost follows
+     * the notes of the months, never the history of each company, and the number of statements does not grow with the
+     * companies.
      */
-    public List<CaptureCompletenessRules.OriginCounts> origins(UUID companyId, Collection<YearMonth> months, int shiftSeconds) {
-        ScopeSql scope = scope(null, null, companyId);
-        scope.params().addValue("months", months.stream().map(YearMonth::toString).toList()).addValue("shift", shiftSeconds);
-        return jdbc.query("SELECT p.period_month, p.side, d.document_type, d.company_role,"
-                        + distinct("s.source = 'SIEG' AND s.retrieval_mode = 'PERIOD'", "sieg_period")
-                        + distinct("s.source = 'SIEG' AND s.retrieval_mode = 'NSU'", "sieg_nsu")
-                        + distinct("s.source = 'SEFAZ_DFE'", "sefaz") + distinct("s.source = 'NFSE_ADN'", "adn")
-                        + distinct("s.source = 'UPLOAD'", "upload")
-                        + distinct("s.source NOT IN ('SIEG', 'SEFAZ_DFE', 'NFSE_ADN', 'UPLOAD')"
-                        + " OR (s.source = 'SIEG' AND s.retrieval_mode NOT IN ('PERIOD', 'NSU'))", "other")
-                        + " COUNT(DISTINCT CASE WHEN s.source = 'SIEG' THEN d.id END) AS sieg_any"
-                        + windowedFrom() + " LEFT JOIN fiscal_document_sources s ON s.document_id = d.id" + windowedWhere(scope)
-                        + " GROUP BY p.period_month, p.side, d.document_type, d.company_role",
-                scope.params(), (rs, i) -> {
-                    Map<CaptureCompletenessRules.Origin, Integer> by = new EnumMap<>(CaptureCompletenessRules.Origin.class);
-                    by.put(CaptureCompletenessRules.Origin.SIEG_PERIOD, rs.getInt("sieg_period"));
-                    by.put(CaptureCompletenessRules.Origin.SIEG_NSU, rs.getInt("sieg_nsu"));
-                    by.put(CaptureCompletenessRules.Origin.SEFAZ, rs.getInt("sefaz"));
-                    by.put(CaptureCompletenessRules.Origin.ADN, rs.getInt("adn"));
-                    by.put(CaptureCompletenessRules.Origin.UPLOAD, rs.getInt("upload"));
-                    by.put(CaptureCompletenessRules.Origin.OTHER, rs.getInt("other"));
-                    return new CaptureCompletenessRules.OriginCounts(
-                            CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), sideOf(rs.getString("side")),
-                            YearMonth.parse(rs.getString("period_month").strip()), roleOf(rs.getString("company_role")), by,
-                            rs.getInt("sieg_any"));
-                });
+    public List<WindowCount> presents(List<WindowCompanies> windows) {
+        if (windows.isEmpty()) {
+            return List.of();
+        }
+        StringBuilder sql = new StringBuilder();
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        for (int i = 0; i < windows.size(); i++) {
+            CaptureCompletenessRules.Span span = windows.get(i).span();
+            sql.append(i == 0 ? "" : " UNION ALL ").append("(SELECT ").append(i).append(" AS w, company_id, document_type,"
+                    + " company_role, COUNT(*) AS n FROM fiscal_documents WHERE company_id IN (:ids").append(i)
+                    .append(") AND document_type IN ").append(TYPES).append(" AND deleted = 0 AND issue_date >= :from").append(i)
+                    .append(" AND issue_date < :to").append(i).append(" GROUP BY company_id, document_type, company_role)");
+            params.addValue("ids" + i, ids(windows.get(i).companyIds()));
+            params.addValue("from" + i, IssuePeriod.siegStart(span.from()));
+            params.addValue("to" + i, IssuePeriod.siegEndExclusive(span.to()));
+        }
+        return jdbc.query(sql.toString(), params, (rs, i) -> new WindowCount(rs.getInt("w"), uuid(rs, "company_id"),
+                CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), roleOf(rs.getString("company_role")),
+                rs.getLong("n")));
+    }
+
+    /** What the detail knows of one window: the distinct documents of each origin and those SIEG delivered in any mode. */
+    public record WindowOrigins(int window, CaptureCompletenessRules.Type type, CaptureCompletenessRules.Role role,
+                                Map<CaptureCompletenessRules.Origin, Integer> byOrigin, int siegAny) {
+    }
+
+    /**
+     * The detail's quebra por origem (CMP-RN-13) of one company, one statement for its windows: per type and role, the distinct
+     * documents of each origin (a note with two origins counts in both) and those SIEG delivered in any mode (CMP-RN-09).
+     */
+    public List<WindowOrigins> origins(UUID companyId, List<CaptureCompletenessRules.Span> windows) {
+        if (windows.isEmpty()) {
+            return List.of();
+        }
+        StringBuilder sql = new StringBuilder();
+        MapSqlParameterSource params = new MapSqlParameterSource().addValue("companyId", companyId.toString());
+        for (int i = 0; i < windows.size(); i++) {
+            sql.append(i == 0 ? "" : " UNION ALL ").append("(SELECT ").append(i).append(" AS w, d.document_type, d.company_role,")
+                    .append(distinct("s.source = 'SIEG' AND s.retrieval_mode = 'PERIOD'", "sieg_period"))
+                    .append(distinct("s.source = 'SIEG' AND s.retrieval_mode = 'NSU'", "sieg_nsu"))
+                    .append(distinct("s.source = 'SEFAZ_DFE'", "sefaz")).append(distinct("s.source = 'NFSE_ADN'", "adn"))
+                    .append(distinct("s.source = 'UPLOAD'", "upload"))
+                    .append(distinct("s.source NOT IN ('SIEG', 'SEFAZ_DFE', 'NFSE_ADN', 'UPLOAD')"
+                            + " OR (s.source = 'SIEG' AND s.retrieval_mode NOT IN ('PERIOD', 'NSU'))", "other"))
+                    .append(" COUNT(DISTINCT CASE WHEN s.source = 'SIEG' THEN d.id END) AS sieg_any FROM fiscal_documents d"
+                            + " LEFT JOIN fiscal_document_sources s ON s.document_id = d.id WHERE d.company_id = :companyId"
+                            + " AND d.document_type IN ").append(TYPES).append(" AND d.deleted = 0 AND d.issue_date >= :from").append(i)
+                    .append(" AND d.issue_date < :to").append(i).append(" GROUP BY d.document_type, d.company_role)");
+            params.addValue("from" + i, IssuePeriod.siegStart(windows.get(i).from()));
+            params.addValue("to" + i, IssuePeriod.siegEndExclusive(windows.get(i).to()));
+        }
+        return jdbc.query(sql.toString(), params, (rs, i) -> {
+            Map<CaptureCompletenessRules.Origin, Integer> by = new EnumMap<>(CaptureCompletenessRules.Origin.class);
+            by.put(CaptureCompletenessRules.Origin.SIEG_PERIOD, rs.getInt("sieg_period"));
+            by.put(CaptureCompletenessRules.Origin.SIEG_NSU, rs.getInt("sieg_nsu"));
+            by.put(CaptureCompletenessRules.Origin.SEFAZ, rs.getInt("sefaz"));
+            by.put(CaptureCompletenessRules.Origin.ADN, rs.getInt("adn"));
+            by.put(CaptureCompletenessRules.Origin.UPLOAD, rs.getInt("upload"));
+            by.put(CaptureCompletenessRules.Origin.OTHER, rs.getInt("other"));
+            return new WindowOrigins(rs.getInt("w"), CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")),
+                    roleOf(rs.getString("company_role")), by, rs.getInt("sieg_any"));
+        });
     }
 
     /** CMP-RN-14: the civil months' counts of one company (a month without a SIEG window) - the detail only. */
@@ -299,22 +323,6 @@ public class CapturePanelRepository {
                 (rs, i) -> new CaptureCompletenessRules.Present(
                         CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), null,
                         YearMonth.parse(rs.getString("month")), roleOf(rs.getString("company_role")), rs.getLong("n")));
-    }
-
-    /** The NF-e windows that exist (an open month without one has none, CMP-RN-14), of the given months and scope. */
-    private static String windowedWhere(ScopeSql scope) {
-        return " WHERE c.deleted = 0 AND p.deleted = 0 AND p.channel = 'SIEG' AND p.document_type = 'NFE'"
-                + " AND p.period_month IN (:months) AND " + WINDOW_START + " IS NOT NULL AND " + WINDOW_END + " IS NOT NULL"
-                + scope.sql();
-    }
-
-    /** {@code FROM} of the notes inside the NF-e windows. */
-    private static String windowedFrom() {
-        return " FROM capture_period_counts p JOIN companies c ON c.id = p.company_id"
-                + " JOIN fiscal_xml_sync_control x ON x.company_id = c.id AND x.deleted = 0"
-                + " JOIN fiscal_documents d ON d.company_id = p.company_id AND d.document_type IN " + TYPES + " AND d.deleted = 0"
-                + " AND d.issue_date >= DATE_ADD(" + WINDOW_START + ", INTERVAL :shift SECOND)"
-                + " AND d.issue_date < DATE_ADD(DATE_ADD(" + EFFECTIVE_END + ", INTERVAL 1 DAY), INTERVAL :shift SECOND)";
     }
 
     private static String distinct(String condition, String alias) {

@@ -1,6 +1,5 @@
 package br.com.cshub.taxify.service.capture;
 
-import br.com.cshub.taxify.common.IssuePeriod;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.config.CapturePanelProperties;
 import br.com.cshub.taxify.config.ClockConfig;
@@ -28,8 +27,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
-import java.time.Duration;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
@@ -38,6 +35,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -103,20 +101,13 @@ public class CapturePanelCompleteness {
         return List.of(current, current.minusMonths(1));
     }
 
-    /** The offset between SIEG's UTC day and the notes' own local time, in seconds (-10800 for Recife). */
-    static int shiftSeconds(YearMonth current) {
-        LocalDate day = current.atDay(1);
-        return (int) Duration.between(day.atStartOfDay(), IssuePeriod.siegStart(day)).getSeconds();
-    }
-
     /** Null when any of the new queries fails: the panel keeps the old rule (CMP-RN-11, CT-16). */
     public Loaded load(UUID firmId, UUID portfolioUserId, UUID companyId, Set<UUID> firmIds, LocalDateTime now) {
         long started = System.nanoTime();
         try {
             YearMonth current = YearMonth.from(now);
             Map<UUID, List<ProviderCount>> counts = repository.providerCounts(firmId, portfolioUserId, companyId, months(current));
-            Map<UUID, List<Present>> presents = repository.presents(firmId, portfolioUserId, companyId, months(current),
-                    shiftSeconds(current));
+            Map<UUID, List<Present>> presents = presents(counts);
             Map<UUID, List<Signal>> signals = nsuSignals(firmIds);
             log.info("capture.panel.completeness firm={} companies={} presentRows={} ms={}", firmId == null ? "all" : firmId,
                     counts.size(), presents.values().stream().mapToInt(List::size).sum(), (System.nanoTime() - started) / 1_000_000);
@@ -126,6 +117,41 @@ public class CapturePanelCompleteness {
                     e.getClass().getSimpleName());
             return null;
         }
+    }
+
+    /**
+     * What Taxify holds inside each window the NF-e totals were counted in (CMP-RN-01, 02): the companies are grouped by window - in
+     * practice the month's and the closed month's - and counted in one statement.
+     */
+    private Map<UUID, List<Present>> presents(Map<UUID, List<ProviderCount>> counts) {
+        Map<CaptureCompletenessRules.Span, Set<UUID>> companiesBySpan = new LinkedHashMap<>();
+        counts.forEach((company, list) -> list.forEach(count -> {
+            CaptureCompletenessRules.Span span = count.type() == Type.NFE ? CaptureCompletenessRules.spanOf(count) : null;
+            if (span != null) {
+                companiesBySpan.computeIfAbsent(span, key -> new LinkedHashSet<>()).add(company);
+            }
+        }));
+        List<CaptureCompletenessRules.Span> spans = List.copyOf(companiesBySpan.keySet());
+        List<CapturePanelRepository.WindowCompanies> windows = spans.stream()
+                .map(span -> new CapturePanelRepository.WindowCompanies(span, companiesBySpan.get(span))).toList();
+        Map<Integer, Map<UUID, List<CapturePanelRepository.WindowCount>>> held = new HashMap<>();
+        for (CapturePanelRepository.WindowCount count : repository.presents(windows)) {
+            held.computeIfAbsent(count.window(), key -> new HashMap<>()).computeIfAbsent(count.companyId(), key -> new ArrayList<>())
+                    .add(count);
+        }
+        Map<UUID, List<Present>> presents = new HashMap<>();
+        counts.forEach((company, list) -> list.forEach(count -> {
+            CaptureCompletenessRules.Span span = count.type() == Type.NFE ? CaptureCompletenessRules.spanOf(count) : null;
+            if (span == null) {
+                return;
+            }
+            for (CapturePanelRepository.WindowCount inWindow : held.getOrDefault(spans.indexOf(span), Map.of())
+                    .getOrDefault(company, List.of())) {
+                presents.computeIfAbsent(company, key -> new ArrayList<>()).add(new Present(inWindow.type(), count.side(), count.month(),
+                        inWindow.role(), inWindow.count()));
+            }
+        }));
+        return presents;
     }
 
     /** CMP-RN-08 (a): the firm's NSU stream (only in PARALLEL or NSU mode) - a gap or reading failures it cannot place on a company. */
@@ -190,9 +216,17 @@ public class CapturePanelCompleteness {
     /** The detail's extras (CMP-RN-13, 14): origins and civil months, one company. A failure leaves the list's evaluation. */
     public Evaluation withDetail(Evaluation evaluation, UUID companyId) {
         try {
-            YearMonth current = evaluation.facts().current();
-            Facts detailed = evaluation.facts().withDetail(repository.civilMonthPresents(companyId, months(current)),
-                    repository.origins(companyId, months(current), shiftSeconds(current)));
+            Facts facts = evaluation.facts();
+            List<ProviderCount> windowed = facts.counts().stream()
+                    .filter(count -> count.type() == Type.NFE && CaptureCompletenessRules.spanOf(count) != null).toList();
+            List<CaptureCompletenessRules.Span> spans = windowed.stream().map(CaptureCompletenessRules::spanOf).distinct().toList();
+            List<CaptureCompletenessRules.OriginCounts> origins = new ArrayList<>();
+            for (CapturePanelRepository.WindowOrigins found : repository.origins(companyId, spans)) {
+                windowed.stream().filter(count -> CaptureCompletenessRules.spanOf(count).equals(spans.get(found.window())))
+                        .forEach(count -> origins.add(new CaptureCompletenessRules.OriginCounts(found.type(), count.side(), count.month(),
+                                found.role(), found.byOrigin(), found.siegAny())));
+            }
+            Facts detailed = facts.withDetail(repository.civilMonthPresents(companyId, months(facts.current())), origins);
             return new Evaluation(detailed, CaptureCompletenessRules.evaluate(detailed));
         } catch (RuntimeException e) {
             log.warn("capture.panel.completeness.failed firm={} error={}", "detail", e.getClass().getSimpleName());
