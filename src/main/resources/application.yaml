@@ -323,6 +323,13 @@ taxify:
     # Visão da plataforma (/platform/capture-panel, 404 quando false). Nasce desligada: ligar na EC2 só depois de a
     # política de privacidade e o acordo de operador citarem a exceção à F1-RN-15, e com aprovação do Tony.
     platform-enabled: ${TAXIFY_CAPTURE_PANEL_PLATFORM_ENABLED:false}
+    # Completude (spec 2026-11-30): "no Taxify" de qualquer origem, matriz tipo x origem e a situação pelo presente. Nasce
+    # desligada: ligar na EC2 só depois do paralelo de 1 semana e com aprovação do Tony.
+    completeness-enabled: ${TAXIFY_CAPTURE_PANEL_COMPLETENESS_ENABLED:false}
+    completeness-count-match-minutes: ${TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNT_MATCH_MINUTES:10}
+    # Contadores por dia (CMP-RN-12): o painel le fiscal_document_day_counts em vez de contar o indice; nasce desligado.
+    completeness-counters-enabled: ${TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_ENABLED:false}
+    completeness-counters-delay-ms: ${TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_DELAY_MS:300000}
   # "Sincronizar agora" (CP-RN-15 a CP-RN-20; limites da P-CP-04 e P-CP-05). Só muda a ordem da fila SIEG.
   capture-priority:
     enabled: ${TAXIFY_CAPTURE_PRIORITY_ENABLED:true}

@@ -33,6 +33,61 @@ public class CapturePanelProperties {
      */
     private boolean platformEnabled = false;
 
+    /**
+     * TAXIFY_CAPTURE_PANEL_COMPLETENESS_ENABLED - completude do painel (spec 2026-11-30): o "no Taxify" passa a contar as
+     * notas de qualquer origem, a situação usa esse número e a matriz de completude aparece. Nasce desligada (Tony aprova).
+     */
+    private boolean completenessEnabled = false;
+    /**
+     * TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNT_MATCH_MINUTES - CMP-RN-06: the NFC-e, CT-e and NFS-e totals only compare when
+     * counted at most this many minutes apart from the NF-e total of the same side.
+     */
+    private int completenessCountMatchMinutes = 10;
+
+    public boolean isCompletenessEnabled() {
+        return completenessEnabled;
+    }
+
+    public void setCompletenessEnabled(boolean completenessEnabled) {
+        this.completenessEnabled = completenessEnabled;
+    }
+
+    public int getCompletenessCountMatchMinutes() {
+        return completenessCountMatchMinutes;
+    }
+
+    public void setCompletenessCountMatchMinutes(int completenessCountMatchMinutes) {
+        this.completenessCountMatchMinutes = completenessCountMatchMinutes;
+    }
+
+    /**
+     * TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_ENABLED - keeps {@code fiscal_document_day_counts} and lets the panel read it
+     * (CMP-RN-12, decision of 2026-11-30: the completeness may be up to about 5 minutes old); off, the panel counts the notes live
+     * (exact, slower).
+     */
+    private boolean completenessCountersEnabled = false;
+    /**
+     * TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_DELAY_MS - the interval between two full recounts of the counters (default 5 min);
+     * counters built more than three intervals ago are not read (the panel counts live).
+     */
+    private long completenessCountersDelayMs = 300_000;
+
+    public boolean isCompletenessCountersEnabled() {
+        return completenessCountersEnabled;
+    }
+
+    public void setCompletenessCountersEnabled(boolean completenessCountersEnabled) {
+        this.completenessCountersEnabled = completenessCountersEnabled;
+    }
+
+    public long getCompletenessCountersDelayMs() {
+        return completenessCountersDelayMs;
+    }
+
+    public void setCompletenessCountersDelayMs(long delayMs) {
+        this.completenessCountersDelayMs = delayMs;
+    }
+
     public int getSiegFreshHours() {
         return siegFreshHours;
     }

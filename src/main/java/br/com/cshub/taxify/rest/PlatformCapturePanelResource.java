@@ -52,13 +52,14 @@ public class PlatformCapturePanelResource {
                                                          @RequestParam(required = false) String busca,
                                                          @RequestParam(defaultValue = "false") boolean incluirInativas,
                                                          @RequestParam(defaultValue = "false") boolean missingCertificate,
+                                                         @RequestParam(required = false) List<String> completude,
                                                          @RequestParam(required = false) UUID firmId,
                                                          @RequestParam(required = false) String sort,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "50") int size) {
         queryService.assertPlatformEnabled();
         return ResponseEntity.ok(queryService.platformPanel(
-                validation.check(situacao, canal, tipo, busca, incluirInativas, sort, page, size, missingCertificate), firmId));
+                validation.check(situacao, canal, tipo, busca, incluirInativas, sort, page, size, missingCertificate, completude), firmId));
     }
 
     @GetMapping("/companies/{companyId}")

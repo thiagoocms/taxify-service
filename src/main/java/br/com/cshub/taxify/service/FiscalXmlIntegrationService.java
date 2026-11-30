@@ -465,7 +465,7 @@ public class FiscalXmlIntegrationService {
     /** N2-RN-06: the NFC-e and CT-e of the same count answer, kept for the parallel's exit criterion (no extra call). */
     private void recordOtherTypeCounts(Company company, FiscalXmlSide side, YearMonth month, SiegDocumentCounts counts) {
         if (counts != null && month != null) {
-            countsService.recordOtherTypeCounts(company, side.captureSide(), month, counts.nfce(), counts.cte());
+            countsService.recordOtherTypeCounts(company, side.captureSide(), month, counts.nfce(), counts.cte(), counts.nfseReported());
         }
     }
 

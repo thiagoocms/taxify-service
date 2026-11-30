@@ -12,9 +12,11 @@ public record CapturePanelResponseDTO(Summary summary, Queue queue, Page page) {
 
     /**
      * Contagem por situação geral (sem os filtros de situação), as empresas sem certificado A1 (CNC-RN-07) e a última
-     * empresa atendida do escopo (CP-RN-12).
+     * empresa atendida do escopo (CP-RN-12). {@code completeness} (spec 2026-11-30): COMPLETE, MISSING, NOT_GUARANTEED and
+     * NO_REFERENCE on the same base as {@code byStatus}; null with the completeness off.
      */
-    public record Summary(Map<String, Long> byStatus, MissingCertificate missingCertificate, OffsetDateTime lastAttemptAt) {
+    public record Summary(Map<String, Long> byStatus, MissingCertificate missingCertificate, OffsetDateTime lastAttemptAt,
+                          Map<String, Long> completeness) {
     }
 
     /**

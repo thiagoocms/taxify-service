@@ -829,6 +829,11 @@
         "required" : false,
         "default" : "false"
       },
+      "query:completude" : {
+        "multi" : true,
+        "type" : "String",
+        "required" : false
+      },
       "query:sort" : {
         "type" : "String",
         "required" : false
@@ -913,13 +918,16 @@
                   "memory" : "String",
                   "missing" : "Integer",
                   "month" : "String",
+                  "present" : "Integer",
                   "previousMonth" : {
                     "imported" : "Integer",
                     "memory" : "String",
                     "missing" : "Integer",
                     "month" : "String",
+                    "present" : "Integer",
                     "totalSieg" : "Integer"
                   },
+                  "siegDelivered" : "Integer",
                   "storedAnySource" : "Integer",
                   "to" : "LocalDate",
                   "totalSieg" : "Integer"
@@ -970,13 +978,16 @@
                   "memory" : "String",
                   "missing" : "Integer",
                   "month" : "String",
+                  "present" : "Integer",
                   "previousMonth" : {
                     "imported" : "Integer",
                     "memory" : "String",
                     "missing" : "Integer",
                     "month" : "String",
+                    "present" : "Integer",
                     "totalSieg" : "Integer"
                   },
+                  "siegDelivered" : "Integer",
                   "storedAnySource" : "Integer",
                   "to" : "LocalDate",
                   "totalSieg" : "Integer"
@@ -988,6 +999,47 @@
             },
             "companyId" : "java.util.UUID",
             "companyName" : "String",
+            "completeness" : {
+              "countedAt" : "OffsetDateTime",
+              "missingTotal" : "int",
+              "rows" : {
+                "array" : {
+                  "bySource" : {
+                    "array" : {
+                      "count" : "int",
+                      "source" : "String"
+                    }
+                  },
+                  "memory" : "String",
+                  "missing" : "Integer",
+                  "month" : "String",
+                  "notice" : "String",
+                  "present" : "Integer",
+                  "reason" : "String",
+                  "reference" : {
+                    "countedAt" : "OffsetDateTime",
+                    "source" : "String",
+                    "total" : "int"
+                  },
+                  "referenceStale" : "boolean",
+                  "side" : "String",
+                  "siegDelivered" : "Integer",
+                  "status" : "String",
+                  "type" : "String",
+                  "windowFrom" : "LocalDate",
+                  "windowTo" : "LocalDate"
+                }
+              },
+              "signals" : {
+                "array" : {
+                  "channel" : "String",
+                  "signal" : "String",
+                  "text" : "String"
+                }
+              },
+              "status" : "String",
+              "text" : "String"
+            },
             "establishment" : "String",
             "firmId" : "java.util.UUID",
             "firmName" : "String",
@@ -1069,6 +1121,10 @@
       },
       "summary" : {
         "byStatus" : {
+          "mapKey" : "String",
+          "mapValue" : "Long"
+        },
+        "completeness" : {
           "mapKey" : "String",
           "mapValue" : "Long"
         },
@@ -1155,13 +1211,16 @@
             "memory" : "String",
             "missing" : "Integer",
             "month" : "String",
+            "present" : "Integer",
             "previousMonth" : {
               "imported" : "Integer",
               "memory" : "String",
               "missing" : "Integer",
               "month" : "String",
+              "present" : "Integer",
               "totalSieg" : "Integer"
             },
+            "siegDelivered" : "Integer",
             "storedAnySource" : "Integer",
             "to" : "LocalDate",
             "totalSieg" : "Integer"
@@ -1212,13 +1271,16 @@
             "memory" : "String",
             "missing" : "Integer",
             "month" : "String",
+            "present" : "Integer",
             "previousMonth" : {
               "imported" : "Integer",
               "memory" : "String",
               "missing" : "Integer",
               "month" : "String",
+              "present" : "Integer",
               "totalSieg" : "Integer"
             },
+            "siegDelivered" : "Integer",
             "storedAnySource" : "Integer",
             "to" : "LocalDate",
             "totalSieg" : "Integer"
@@ -1230,6 +1292,47 @@
       },
       "companyId" : "java.util.UUID",
       "companyName" : "String",
+      "completeness" : {
+        "countedAt" : "OffsetDateTime",
+        "missingTotal" : "int",
+        "rows" : {
+          "array" : {
+            "bySource" : {
+              "array" : {
+                "count" : "int",
+                "source" : "String"
+              }
+            },
+            "memory" : "String",
+            "missing" : "Integer",
+            "month" : "String",
+            "notice" : "String",
+            "present" : "Integer",
+            "reason" : "String",
+            "reference" : {
+              "countedAt" : "OffsetDateTime",
+              "source" : "String",
+              "total" : "int"
+            },
+            "referenceStale" : "boolean",
+            "side" : "String",
+            "siegDelivered" : "Integer",
+            "status" : "String",
+            "type" : "String",
+            "windowFrom" : "LocalDate",
+            "windowTo" : "LocalDate"
+          }
+        },
+        "signals" : {
+          "array" : {
+            "channel" : "String",
+            "signal" : "String",
+            "text" : "String"
+          }
+        },
+        "status" : "String",
+        "text" : "String"
+      },
       "establishment" : "String",
       "firmId" : "java.util.UUID",
       "firmName" : "String",
@@ -3344,6 +3447,11 @@
         "required" : false,
         "default" : "false"
       },
+      "query:completude" : {
+        "multi" : true,
+        "type" : "String",
+        "required" : false
+      },
       "query:firmId" : {
         "type" : "UUID",
         "required" : false
@@ -3432,13 +3540,16 @@
                   "memory" : "String",
                   "missing" : "Integer",
                   "month" : "String",
+                  "present" : "Integer",
                   "previousMonth" : {
                     "imported" : "Integer",
                     "memory" : "String",
                     "missing" : "Integer",
                     "month" : "String",
+                    "present" : "Integer",
                     "totalSieg" : "Integer"
                   },
+                  "siegDelivered" : "Integer",
                   "storedAnySource" : "Integer",
                   "to" : "LocalDate",
                   "totalSieg" : "Integer"
@@ -3489,13 +3600,16 @@
                   "memory" : "String",
                   "missing" : "Integer",
                   "month" : "String",
+                  "present" : "Integer",
                   "previousMonth" : {
                     "imported" : "Integer",
                     "memory" : "String",
                     "missing" : "Integer",
                     "month" : "String",
+                    "present" : "Integer",
                     "totalSieg" : "Integer"
                   },
+                  "siegDelivered" : "Integer",
                   "storedAnySource" : "Integer",
                   "to" : "LocalDate",
                   "totalSieg" : "Integer"
@@ -3507,6 +3621,47 @@
             },
             "companyId" : "java.util.UUID",
             "companyName" : "String",
+            "completeness" : {
+              "countedAt" : "OffsetDateTime",
+              "missingTotal" : "int",
+              "rows" : {
+                "array" : {
+                  "bySource" : {
+                    "array" : {
+                      "count" : "int",
+                      "source" : "String"
+                    }
+                  },
+                  "memory" : "String",
+                  "missing" : "Integer",
+                  "month" : "String",
+                  "notice" : "String",
+                  "present" : "Integer",
+                  "reason" : "String",
+                  "reference" : {
+                    "countedAt" : "OffsetDateTime",
+                    "source" : "String",
+                    "total" : "int"
+                  },
+                  "referenceStale" : "boolean",
+                  "side" : "String",
+                  "siegDelivered" : "Integer",
+                  "status" : "String",
+                  "type" : "String",
+                  "windowFrom" : "LocalDate",
+                  "windowTo" : "LocalDate"
+                }
+              },
+              "signals" : {
+                "array" : {
+                  "channel" : "String",
+                  "signal" : "String",
+                  "text" : "String"
+                }
+              },
+              "status" : "String",
+              "text" : "String"
+            },
             "establishment" : "String",
             "firmId" : "java.util.UUID",
             "firmName" : "String",
@@ -3588,6 +3743,10 @@
       },
       "summary" : {
         "byStatus" : {
+          "mapKey" : "String",
+          "mapValue" : "Long"
+        },
+        "completeness" : {
           "mapKey" : "String",
           "mapValue" : "Long"
         },
@@ -3674,13 +3833,16 @@
             "memory" : "String",
             "missing" : "Integer",
             "month" : "String",
+            "present" : "Integer",
             "previousMonth" : {
               "imported" : "Integer",
               "memory" : "String",
               "missing" : "Integer",
               "month" : "String",
+              "present" : "Integer",
               "totalSieg" : "Integer"
             },
+            "siegDelivered" : "Integer",
             "storedAnySource" : "Integer",
             "to" : "LocalDate",
             "totalSieg" : "Integer"
@@ -3731,13 +3893,16 @@
             "memory" : "String",
             "missing" : "Integer",
             "month" : "String",
+            "present" : "Integer",
             "previousMonth" : {
               "imported" : "Integer",
               "memory" : "String",
               "missing" : "Integer",
               "month" : "String",
+              "present" : "Integer",
               "totalSieg" : "Integer"
             },
+            "siegDelivered" : "Integer",
             "storedAnySource" : "Integer",
             "to" : "LocalDate",
             "totalSieg" : "Integer"
@@ -3749,6 +3914,47 @@
       },
       "companyId" : "java.util.UUID",
       "companyName" : "String",
+      "completeness" : {
+        "countedAt" : "OffsetDateTime",
+        "missingTotal" : "int",
+        "rows" : {
+          "array" : {
+            "bySource" : {
+              "array" : {
+                "count" : "int",
+                "source" : "String"
+              }
+            },
+            "memory" : "String",
+            "missing" : "Integer",
+            "month" : "String",
+            "notice" : "String",
+            "present" : "Integer",
+            "reason" : "String",
+            "reference" : {
+              "countedAt" : "OffsetDateTime",
+              "source" : "String",
+              "total" : "int"
+            },
+            "referenceStale" : "boolean",
+            "side" : "String",
+            "siegDelivered" : "Integer",
+            "status" : "String",
+            "type" : "String",
+            "windowFrom" : "LocalDate",
+            "windowTo" : "LocalDate"
+          }
+        },
+        "signals" : {
+          "array" : {
+            "channel" : "String",
+            "signal" : "String",
+            "text" : "String"
+          }
+        },
+        "status" : "String",
+        "text" : "String"
+      },
       "establishment" : "String",
       "firmId" : "java.util.UUID",
       "firmName" : "String",

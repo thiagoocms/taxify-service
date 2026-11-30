@@ -113,7 +113,8 @@ class SiegClientTest {
         when(feignClient.countXmls(any(), any())).thenReturn(new SiegCountXmlsResponse(
                 true, "", 200, new SiegCountXmlsDataDTO(null, 999, 0, 0, null), false));
 
-        assertThat(client.countXmls(sampleRequest(), API_KEY)).isEqualTo(new SiegDocumentCounts(0, 0, 999, 0));
+        assertThat(client.countXmls(sampleRequest(), API_KEY)).isEqualTo(new SiegDocumentCounts(0, 0, 999, 0, null));
+        assertThat(client.countXmls(sampleRequest(), API_KEY).nfseReported()).isNull();
     }
 
     @Test

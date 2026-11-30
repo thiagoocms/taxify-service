@@ -206,7 +206,8 @@ class SiegPeriodDocumentIntegrationTest {
         // the bookkeeping of each type and side
         assertThat(jdbc.queryForList("SELECT CONCAT(document_type, ':', side, ':', provider_total, ':', imported_total)"
                         + " FROM capture_period_counts WHERE company_id = ? AND channel = 'SIEG' ORDER BY document_type, side",
-                String.class, companyId)).containsExactly("CTE:ISSUED:1:1", "CTE:RECEIVED:0:0", "NFCE:ISSUED:2:2");
+                String.class, companyId)).containsExactly("CTE:ISSUED:1:1", "CTE:RECEIVED:0:0", "NFCE:ISSUED:2:2",
+                "NFSE:ISSUED:0:0"); // CMP-RN-15: the NFS-e total of the same answer
         // the monthly summary of the assessment: the month of the NFC-e issued is marked to rebuild
         assertThat(count("SELECT COUNT(*) FROM assessment_summary_changes WHERE company_id = ? AND period = '" + from + "'"))
                 .isPositive();

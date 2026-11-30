@@ -15,6 +15,7 @@ import br.com.cshub.taxify.config.ClockConfig;
 import br.com.cshub.taxify.config.SefazCteProperties;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.domain.capture.nsu.NsuFirstLoadEstimate;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules;
 import br.com.cshub.taxify.domain.capture.CapturePriorityRequest;
 import br.com.cshub.taxify.domain.user.User;
 import br.com.cshub.taxify.dto.capture.CaptureCompanyDTO;
@@ -69,6 +70,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -109,12 +111,14 @@ public class CapturePanelQueryService {
     private final SefazProperties sefazProperties;
     private final MessageService messageService;
     private final Clock clock;
+    private final CapturePanelCompleteness completeness;
 
     public CapturePanelQueryService(CapturePanelRepository panelRepository, CapturePriorityRequestRepository priorityRepository,
                                     CaptureEntitlement entitlement, FirmAccessService firmAccessService,
                                     CurrentUserService currentUserService, CapturePanelProperties panelProperties,
                                     CapturePriorityProperties priorityProperties, FiscalXmlSyncProperties syncProperties,
-                                    SefazProperties sefazProperties, MessageService messageService, Clock clock) {
+                                    SefazProperties sefazProperties, MessageService messageService, Clock clock,
+                                    CapturePanelCompleteness completeness) {
         this.panelRepository = panelRepository;
         this.priorityRepository = priorityRepository;
         this.entitlement = entitlement;
@@ -126,6 +130,7 @@ public class CapturePanelQueryService {
         this.sefazProperties = sefazProperties;
         this.messageService = messageService;
         this.clock = clock;
+        this.completeness = completeness;
     }
 
     /** Quem consulta: o escritório (null = plataforma, todos), a carteira (null = sem) e se é a visão da plataforma. */
@@ -223,6 +228,10 @@ public class CapturePanelQueryService {
             }
         }
 
+        // spec 2026-11-30: the completeness cards, on the same base as the situation ones (null with the key off)
+        Map<String, Long> completenessSummary = context.completenessLoaded == null ? null
+                : CapturePanelCompleteness.summary(inScope.stream().map(Evaluated::completenessStatus).filter(Objects::nonNull).toList());
+
         List<Evaluated> filtered = inScope.stream().filter(item -> matches(item, filter, context)).sorted(order(filter)).toList();
         // long: a huge page number never overflows into a negative index
         int from = (int) Math.min(filtered.size(), (long) filter.page() * filter.size());
@@ -234,7 +243,8 @@ public class CapturePanelQueryService {
 
         return new CapturePanelResponseDTO(
                 new CapturePanelResponseDTO.Summary(byStatus,
-                        new CapturePanelResponseDTO.MissingCertificate(missingCompanies, missingSefaz, missingAdn, missingCte), offset(lastAttempt)),
+                        new CapturePanelResponseDTO.MissingCertificate(missingCompanies, missingSefaz, missingAdn, missingCte), offset(lastAttempt),
+                        completenessSummary),
                 queueDto(context, scope, neverAttempted),
                 new CapturePanelResponseDTO.Page(content, filtered.size(), totalPages, filter.page(), filter.size()));
     }
@@ -244,7 +254,9 @@ public class CapturePanelQueryService {
         Evaluated item = context.evaluated.stream().filter(found -> found.row.companyId().equals(companyId)).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("error.Company.not.found",
                         messageService.getMessage("error.Company.not.found")));
-        return toDto(item, context, scope, pageExtras(List.of(item), scope, true), true);
+        Evaluated detailed = item.completeness() == null ? item
+                : item.withCompleteness(completeness.withDetail(item.completeness(), companyId));
+        return toDto(detailed, context, scope, pageExtras(List.of(detailed), scope, true), true);
     }
 
     /** Everything evaluated for the scope (fixed number of queries, see the class doc). */
@@ -299,6 +311,12 @@ public class CapturePanelQueryService {
 
         Context context = new Context(now, rulesClock, scope, eligible, openByCompany, priorityPosition, normalPosition, batch,
                 configuredSlots, slotsInUse, queueClock, services);
+        // spec 2026-11-30: with the key on, the notes in Taxify of any origin (null = off, or the new queries failed: old rule)
+        if (completeness.enabled()) {
+            Set<UUID> rowFirms = new HashSet<>();
+            rows.forEach(row -> rowFirms.add(row.firmId()));
+            context.completenessLoaded = completeness.load(scope.firmId(), scope.portfolioUserId(), onlyCompany, rowFirms, now);
+        }
 
         // certificates of the root (own or head office) and the stages
         Map<UUID, Map<String, List<CertificateRow>>> certificatesByFirmRoot = new HashMap<>();
@@ -357,11 +375,19 @@ public class CapturePanelQueryService {
         // a side is verified only once a sync wrote its window (the received side of a row only seeded has no check)
         LocalDateTime receivedCheckedAt = row.windowFrom() == null ? null : row.receivedCheckedAt();
 
+        // CMP-RN-11: with the completeness on, the notes of the side in Taxify (any origin) replace "imported by SIEG"
+        CapturePanelCompleteness.Evaluation complete = completenessOf(row, context, services, certificate);
+        YearMonth month = YearMonth.from(context.rulesClock.today());
+        int receivedDone = presentOr(complete, CaptureCompletenessRules.Side.RECEIVED, month, row.receivedImported());
+        Integer issuedDone = presentOr(complete, CaptureCompletenessRules.Side.ISSUED, month, row.issuedImported());
         SiegFacts sieg = new SiegFacts(firmAllowed, CaptureEntitlement.sieg(services), hasSubscription, row.lastAttemptAt(),
-                row.receivedTotalSieg(), row.receivedImported(), receivedCheckedAt, row.issuedTotalSieg(), row.issuedImported(),
+                row.receivedTotalSieg(), receivedDone, receivedCheckedAt, row.issuedTotalSieg(), issuedDone,
                 row.issuedCheckedAt(), row.receivedEventsOn(), row.issuedEventsOn(), row.serviceInvoicesOn(),
-                row.receivedPrevMonth(), row.receivedPrevTotalSieg(), row.receivedPrevImported(), row.issuedPrevMonth(),
-                row.issuedPrevTotalSieg(), row.issuedPrevImported(), stages, position);
+                row.receivedPrevMonth(), row.receivedPrevTotalSieg(),
+                previousDone(complete, CaptureCompletenessRules.Side.RECEIVED, row.receivedPrevMonth(), row.receivedPrevImported()),
+                row.issuedPrevMonth(), row.issuedPrevTotalSieg(),
+                previousDone(complete, CaptureCompletenessRules.Side.ISSUED, row.issuedPrevMonth(), row.issuedPrevImported()),
+                stages, position);
 
         String cnpj = cnpj(row.document());
         boolean ufMissing = SefazDistClient.ufCode(row.uf()) == null;
@@ -386,7 +412,46 @@ public class CapturePanelQueryService {
         Verdict cteVerdict = CaptureSituationRules.cte(cte, cteEnabled(), context.rulesClock);
         Verdict overall = CaptureSituationRules.company(firmAllowed, siegVerdict, sefazVerdict, adnVerdict, cteVerdict);
         return new Evaluated(row, sieg, sefaz, adn, cte, siegVerdict, sefazVerdict, adnVerdict, cteVerdict, overall, stages,
-                certificate, position, estimate, normalize(row.name()), context.openByCompany.get(row.companyId()));
+                certificate, position, estimate, normalize(row.name()), context.openByCompany.get(row.companyId()), complete);
+    }
+
+    /** The completeness of the company (null with the key off or after a failure of the new queries). */
+    private CapturePanelCompleteness.Evaluation completenessOf(CompanyRow row, Context context, Set<PlanServiceEnum> services,
+                                                               CertificateRow certificate) {
+        if (context.completenessLoaded == null) {
+            return null;
+        }
+        try {
+            return completeness.evaluate(context.completenessLoaded, row, new CapturePanelCompleteness.Channels(
+                    CaptureEntitlement.sieg(services), CaptureEntitlement.sefaz(services), certificate != null, cteEnabled()),
+                    context.now);
+        } catch (RuntimeException e) {
+            // one company's unexpected failure never reaches the panel: its situation keeps the old rule
+            log.warn("capture.panel.completeness.failed company={} error={}", row.companyId(), e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private static int presentOr(CapturePanelCompleteness.Evaluation complete, CaptureCompletenessRules.Side side, YearMonth month,
+                                 int imported) {
+        Integer present = CapturePanelCompleteness.present(complete, side, month);
+        return present == null ? imported : present;
+    }
+
+    private static Integer presentOr(CapturePanelCompleteness.Evaluation complete, CaptureCompletenessRules.Side side, YearMonth month,
+                                     Integer imported) {
+        Integer present = CapturePanelCompleteness.present(complete, side, month);
+        return present == null ? imported : present;
+    }
+
+    /** The closed month's notes in Taxify, only for the month the situation looks at (CP-RN-22). */
+    private static Integer previousDone(CapturePanelCompleteness.Evaluation complete, CaptureCompletenessRules.Side side,
+                                        String previousMonth, Integer imported) {
+        if (previousMonth == null || previousMonth.isBlank()) {
+            return imported;
+        }
+        Integer present = CapturePanelCompleteness.present(complete, side, YearMonth.parse(previousMonth.strip()));
+        return present == null ? imported : present;
     }
 
     /** When a transient SIEG failure stops being a warning (TAXIFY_CAPTURE_PANEL_TRANSIENT_*). */
@@ -441,6 +506,11 @@ public class CapturePanelQueryService {
             }
         }
         if (filter.type() != null && !matchesType(item, filter.type(), context)) {
+            return false;
+        }
+        // spec 2026-11-30: ignored with the key off
+        if (context.completenessLoaded != null && !filter.completeness().isEmpty()
+                && !filter.completeness().contains(item.completenessStatus())) {
             return false;
         }
         if (filter.search() != null && !item.normalizedName.contains(normalize(filter.search()))) {
@@ -615,20 +685,36 @@ public class CapturePanelQueryService {
                 scope.platform() ? row.firmId() : null, scope.platform() ? row.firmName() : null,
                 item.overall.situation().name(), statusReason, channels, lastFailureDto(item, statusReason, context),
                 withDetail ? stagesDto(item) : null, withDetail ? lastDocuments(item, extras) : null,
-                withDetail ? recoveringMonths(item, extras) : null, withDetail ? memoryDto(item, extras, scope) : null);
+                withDetail ? recoveringMonths(item, extras) : null, withDetail ? memoryDto(item, extras, scope) : null,
+                completenessDto(item, withDetail));
+    }
+
+    private CaptureCompanyDTO.Completeness completenessDto(Evaluated item, boolean withDetail) {
+        if (item.completeness() == null) {
+            return null;
+        }
+        try {
+            return completeness.dto(item.completeness(), withDetail);
+        } catch (RuntimeException e) {
+            log.warn("capture.panel.completeness.failed company={} error={}", item.row.companyId(), e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private CaptureCompanyDTO.Sieg siegDto(Evaluated item, Context context, Scope scope, PageExtras extras) {
         CompanyRow row = item.row;
         SiegFacts facts = item.siegFacts;
         YearMonth current = YearMonth.from(context.rulesClock.today());
+        CapturePanelCompleteness.Evaluation complete = item.completeness();
         CaptureCompanyDTO.Side received = side(row.receivedImported(), row.receivedTotalSieg(), row.windowFrom(), row.windowTo(),
                 facts.receivedCheckedAt(), row.receivedPrevMonth(), row.receivedPrevImported(), row.receivedPrevTotalSieg(),
-                "received", current, row.receivedStoredAnySource());
+                "received", current, row.receivedStoredAnySource(),
+                presentOf(complete, CaptureCompletenessRules.Side.RECEIVED, facts.receivedCheckedAt(), row.receivedPrevMonth(), extras));
         CaptureCompanyDTO.Side issued = row.issuedCheckedAt() == null && row.issuedTotalSieg() == null ? null
                 : side(row.issuedImported() == null ? 0 : row.issuedImported(), row.issuedTotalSieg(), row.windowFrom(),
                 row.windowTo(), row.issuedCheckedAt(), row.issuedPrevMonth(), row.issuedPrevImported(), row.issuedPrevTotalSieg(),
-                "issued", current, row.issuedStoredAnySource());
+                "issued", current, row.issuedStoredAnySource(),
+                presentOf(complete, CaptureCompletenessRules.Side.ISSUED, row.issuedCheckedAt(), row.issuedPrevMonth(), extras));
         CapturePriorityRequest request = item.request();
         CaptureCompanyDTO.Priority priority = null;
         if (request != null) {
@@ -682,11 +768,33 @@ public class CapturePanelQueryService {
                 stream.lastCycleMs())));
     }
 
+    /** What the completeness knows of one side (CMP-RN-11): the notes of the month and of the closed month; all null with it off. */
+    private record SidePresent(Integer present, Integer previousPresent, Integer siegDelivered) {
+    }
+
+    private SidePresent presentOf(CapturePanelCompleteness.Evaluation complete, CaptureCompletenessRules.Side side,
+                                  LocalDateTime checkedAt, String prevMonth, PageExtras extras) {
+        if (complete == null) {
+            return null;
+        }
+        YearMonth month = checkedAt == null ? complete.facts().current() : YearMonth.from(checkedAt);
+        YearMonth previous = prevMonth == null || prevMonth.isBlank() ? null : YearMonth.parse(prevMonth.strip());
+        return new SidePresent(CapturePanelCompleteness.present(complete, side, month),
+                previous == null ? null : CapturePanelCompleteness.present(complete, side, previous),
+                extras.detail() ? CapturePanelCompleteness.siegDelivered(complete, side, month) : null);
+    }
+
     private CaptureCompanyDTO.Side side(int imported, Integer totalSieg, LocalDate from, LocalDate to, LocalDateTime checkedAt,
                                         String prevMonth, Integer prevImported, Integer prevTotal, String sideKey, YearMonth current,
-                                        Integer storedAnySource) {
+                                        Integer storedAnySource, SidePresent complete) {
+        // CMP-RN-11: the notes in Taxify of any origin make "missing"; the old column is the same number (obsolete)
+        Integer present = complete == null ? null : complete.present();
+        if (present != null) {
+            storedAnySource = present;
+        }
         String month = checkedAt == null ? (from == null ? null : YearMonth.from(from).toString()) : YearMonth.from(checkedAt).toString();
-        Integer missing = totalSieg == null || checkedAt == null ? null : Math.max(0, totalSieg - imported);
+        Integer missing = totalSieg == null || checkedAt == null ? null
+                : Math.max(0, totalSieg - (present == null ? imported : present));
         // "vindas do SIEG / total do SIEG" make the situation; the notes from any source go next to them (2026-11-27)
         String memory = checkedAt == null || from == null || to == null ? null
                 : message(storedAnySource == null ? "capture.memory.side" : "capture.memory.side.stored", String.valueOf(imported),
@@ -697,14 +805,16 @@ public class CapturePanelQueryService {
             YearMonth closed = YearMonth.parse(prevMonth.strip());
             // shown until the next turn of the month (CP-RN-22)
             if (closed.isBefore(current)) {
-                int prevMissing = prevTotal == null ? 0 : Math.max(0, prevTotal - (prevImported == null ? 0 : prevImported));
+                Integer prevPresent = complete == null ? null : complete.previousPresent();
+                int prevDone = prevPresent != null ? prevPresent : prevImported == null ? 0 : prevImported;
+                int prevMissing = prevTotal == null ? 0 : Math.max(0, prevTotal - prevDone);
                 previous = new CaptureCompanyDTO.PreviousMonth(closed.toString(), prevImported, prevTotal, prevMissing,
                         message("capture.memory.previous." + sideKey, monthLabel(closed),
-                                String.valueOf(prevImported == null ? 0 : prevImported), String.valueOf(prevTotal == null ? 0 : prevTotal)));
+                                String.valueOf(prevDone), String.valueOf(prevTotal == null ? 0 : prevTotal)), prevPresent);
             }
         }
         return new CaptureCompanyDTO.Side(imported, totalSieg, from, to, offset(checkedAt), month, missing, previous, memory,
-                storedAnySource);
+                storedAnySource, present, complete == null ? null : complete.siegDelivered());
     }
 
     private CaptureCompanyDTO.Direct directDto(Verdict verdict, DirectFacts facts, CertificateRow certificate, CompanyRow row,
@@ -1010,6 +1120,8 @@ public class CapturePanelQueryService {
         final CaptureQueueClock queueClock;
         final Map<UUID, Set<PlanServiceEnum>> services;
         final List<Evaluated> evaluated = new ArrayList<>();
+        /** The completeness data of the scope; null when off or when its queries failed. */
+        CapturePanelCompleteness.Loaded completenessLoaded;
 
         Context(LocalDateTime now, CaptureSituationRules.Clock rulesClock, Scope scope, List<QueueRow> eligible,
                 Map<UUID, CapturePriorityRequest> openByCompany, Map<UUID, Integer> priorityPosition,
@@ -1034,7 +1146,17 @@ public class CapturePanelQueryService {
                              DirectFacts cteFacts, Verdict siegVerdict, Verdict sefazVerdict, Verdict adnVerdict,
                              Verdict cteVerdict, Verdict overall,
                              Map<CaptureStage, StageFacts> stages, CertificateRow certificate, Integer position,
-                             LocalDateTime estimate, String normalizedName, CapturePriorityRequest priorityRequest) {
+                             LocalDateTime estimate, String normalizedName, CapturePriorityRequest priorityRequest,
+                             CapturePanelCompleteness.Evaluation completeness) {
+
+        CaptureCompletenessRules.Status completenessStatus() {
+            return completeness == null ? null : completeness.result().status();
+        }
+
+        Evaluated withCompleteness(CapturePanelCompleteness.Evaluation other) {
+            return new Evaluated(row, siegFacts, sefazFacts, adnFacts, cteFacts, siegVerdict, sefazVerdict, adnVerdict, cteVerdict,
+                    overall, stages, certificate, position, estimate, normalizedName, priorityRequest, other);
+        }
 
         CaptureSituation siegSituation() {
             return siegVerdict.situation();

@@ -120,7 +120,8 @@ public class SiegPeriodDocumentService {
             if (counts == null) {
                 countFailed = true;
             } else {
-                countsService.recordOtherTypeCounts(target.company(), side.captureSide(), month, counts.nfce(), counts.cte());
+                countsService.recordOtherTypeCounts(target.company(), side.captureSide(), month, counts.nfce(), counts.cte(),
+                        counts.nfseReported());
                 count = type == PeriodDocumentType.CTE ? counts.cteOrZero() : counts.nfceOrZero();
                 freshCount = true;
             }

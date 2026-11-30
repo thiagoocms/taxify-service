@@ -2,6 +2,7 @@ package br.com.cshub.taxify.validation;
 
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.config.CapturePanelProperties;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules;
 import br.com.cshub.taxify.enumerated.CaptureChannel;
 import br.com.cshub.taxify.enumerated.CaptureSituation;
 import br.com.cshub.taxify.exception.BadRequestException;
@@ -34,9 +35,11 @@ public class CapturePanelValidation {
      * Os filtros já validados.
      *
      * @param missingCertificate SEFAZ ou ADN {@code NOT_CONFIGURED} (só o {@code channel}, quando informado) - CNC-RN-08
+     * @param completeness       os estados da completude pedidos ({@code ?completude=}, spec 2026-11-30); vazio = todos
      */
     public record Filter(Set<CaptureSituation> situations, CaptureChannel channel, ItemType type, String search,
-                         boolean includeInactive, Sort sort, int page, int size, boolean missingCertificate) {
+                         boolean includeInactive, Sort sort, int page, int size, boolean missingCertificate,
+                         Set<CaptureCompletenessRules.Status> completeness) {
     }
 
     /** Bigger than any real scope (thousands of companies): a nonsense page is a 400, never a 500. */
@@ -52,23 +55,15 @@ public class CapturePanelValidation {
 
     public Filter check(List<String> situations, String channel, String type, String search, boolean includeInactive,
                         String sort, int page, int size, boolean missingCertificate) {
+        return check(situations, channel, type, search, includeInactive, sort, page, size, missingCertificate, null);
+    }
+
+    public Filter check(List<String> situations, String channel, String type, String search, boolean includeInactive,
+                        String sort, int page, int size, boolean missingCertificate, List<String> completeness) {
         if (page < 0 || page > MAX_PAGE || size < 1 || size > properties.getMaxPageSize()) {
             throw badRequest();
         }
-        Set<CaptureSituation> parsed = EnumSet.noneOf(CaptureSituation.class);
-        if (situations != null) {
-            for (String value : situations) {
-                if (value == null) {
-                    continue;
-                }
-                // ?situacao=COM_ERRO,ATRASADA or ?situacao=COM_ERRO&situacao=ATRASADA
-                for (String part : value.split(",")) {
-                    if (!part.isBlank()) {
-                        parsed.add(parse(CaptureSituation.class, part));
-                    }
-                }
-            }
-        }
+        Set<CaptureSituation> parsed = parseAll(CaptureSituation.class, situations);
         String term = search == null || search.isBlank() ? null : search.strip();
         if (term != null && term.length() > 150) {
             throw badRequest();
@@ -79,7 +74,28 @@ public class CapturePanelValidation {
             throw badRequest();
         }
         return new Filter(parsed, parsedChannel, blank(type) ? null : parse(ItemType.class, type), term, includeInactive,
-                blank(sort) ? Sort.STATUS : parseSort(sort), page, size, missingCertificate);
+                blank(sort) ? Sort.STATUS : parseSort(sort), page, size, missingCertificate,
+                // spec 2026-11-30: with the key off the parameter is ignored, whatever it holds
+                properties.isCompletenessEnabled() ? parseAll(CaptureCompletenessRules.Status.class, completeness)
+                        : EnumSet.noneOf(CaptureCompletenessRules.Status.class));
+    }
+
+    /** ?x=A,B or ?x=A&x=B: every value must be of the enum, else 400. */
+    private <E extends Enum<E>> Set<E> parseAll(Class<E> type, List<String> values) {
+        Set<E> parsed = EnumSet.noneOf(type);
+        if (values != null) {
+            for (String value : values) {
+                if (value == null) {
+                    continue;
+                }
+                for (String part : value.split(",")) {
+                    if (!part.isBlank()) {
+                        parsed.add(parse(type, part));
+                    }
+                }
+            }
+        }
+        return parsed;
     }
 
     private Sort parseSort(String value) {
