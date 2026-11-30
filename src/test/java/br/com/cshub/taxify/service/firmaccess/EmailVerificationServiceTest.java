@@ -75,6 +75,7 @@ class EmailVerificationServiceTest {
         lenient().when(users.findByLoginAndDeletedIsFalse("dono.ficticio")).thenReturn(user);
         lenient().when(subscriptions.findByAccountingFirmIdAndDeletedIsFalse(firm.getId())).thenReturn(Optional.of(subscription));
         lenient().when(subscriptions.findForUpdate(firm.getId())).thenReturn(Optional.of(subscription));
+        lenient().when(subscriptions.findStatusForUpdate(firm.getId().toString())).thenAnswer(invocation -> List.of(subscription.getStatus().name()));
         lenient().when(verifications.save(any(EmailVerification.class))).thenAnswer(invocation -> {
             EmailVerification verification = invocation.getArgument(0);
             org.springframework.test.util.ReflectionTestUtils.setField(verification, "id", UUID.randomUUID());
@@ -93,6 +94,32 @@ class EmailVerificationServiceTest {
         });
         lenient().when(verifications.findByTokenHash(anyString())).thenAnswer(invocation -> saved.stream()
                 .filter(v -> v.getTokenHash().equals(invocation.getArgument(0))).findFirst());
+    }
+
+    /** Sem verificação de e-mail: o reenvio responde sem emitir link nem enviar. */
+    @Test
+    void resendDoesNothingWithoutEmailVerification() {
+        properties.setSignupEmailVerificationRequired(false);
+
+        service.resend("dono.ficticio", "198.51.100.7");
+
+        assertThat(saved).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(mail);
+    }
+
+    /** Conta antiga pendente: o 1º login começa o teste (mesmos eventos do clique) e a repetição não faz nada. */
+    @Test
+    void anOldPendingFirmIsReleasedOnceWithoutVerification() {
+        properties.setSignupEmailVerificationRequired(false);
+        UUID firmId = subscription.getAccountingFirmId();
+
+        service.releasePendingWithoutVerification(firmId);
+        service.releasePendingWithoutVerification(firmId);
+
+        assertThat(subscription.getStatus()).isEqualTo(FirmSubscriptionStatus.TRIAL);
+        assertThat(subscription.getTrialEndsOn()).isEqualTo(LocalDate.of(2026, 12, 9));
+        verify(events, org.mockito.Mockito.times(1)).record(eq(firmId), eq(FirmEventType.EMAIL_VERIFIED), any(), any(), any(), any());
+        verify(events, org.mockito.Mockito.times(1)).record(eq(firmId), eq(FirmEventType.TRIAL_STARTED), any(), any(), any(), any());
     }
 
     /** O token em claro nunca é gravado: só o SHA-256. Vale 24 h a partir da emissão. */

@@ -72,6 +72,19 @@ class UnverifiedSignupPurgeTest {
         verifyNoInteractions(verifications, notifications, eventRows, userCompanies, documents, events);
     }
 
+    /** Sem verificação de e-mail a conta pendente não é abandonada: o expurgo não olha nem apaga nada. */
+    @Test
+    void purgeKeepsEverythingWithoutEmailVerification() {
+        SaasProperties properties = new SaasProperties();
+        properties.setSignupEmailVerificationRequired(false);
+        UnverifiedSignupPurge purge = new UnverifiedSignupPurge(subscriptions, terms, verifications, notifications, eventRows, users,
+                userCompanies, documents, firms, events, properties, new MutableClock(LocalDateTime.of(2027, 1, 1, 10, 0)),
+                mock(PlatformTransactionManager.class), userOwnedRows);
+
+        assertThat(purge.purgeExpired()).isZero();
+        verifyNoInteractions(subscriptions, terms, verifications, firms, events);
+    }
+
     @Test
     void sevenTimes24HoursFromTheSignup() {
         assertThat(UnverifiedSignupPurge.isExpired(SIGNUP, LocalDateTime.of(2026, 12, 3, 9, 59), 7)).isFalse();

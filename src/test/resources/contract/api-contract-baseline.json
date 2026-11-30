@@ -5773,7 +5773,8 @@
       "termsUrl" : "String",
       "termsVersion" : "String",
       "trialDays" : "int",
-      "verificationHours" : "int"
+      "verificationHours" : "int",
+      "verificationRequired" : "boolean"
     }
   },
   "GET /api/v1/subscriptions" : {
@@ -9923,7 +9924,8 @@
     },
     "response" : {
       "status" : "String",
-      "verificationHours" : "int"
+      "verificationHours" : "int",
+      "verificationRequired" : "boolean"
     }
   },
   "POST /api/v1/signup/resend" : {

@@ -104,6 +104,10 @@ public class UnverifiedSignupPurge {
     }
 
     public int purgeExpired() {
+        if (!properties.isSignupEmailVerificationRequired()) {
+            // without e-mail verification a pending account is not abandoned: it is released at the first login
+            return 0;
+        }
         LocalDateTime now = LocalDateTime.now(clock);
         int purged = 0;
         for (FirmSubscription pending : subscriptionRepository.findByStatusInAndDeletedIsFalse(

@@ -89,7 +89,8 @@ public class SignupService {
         boolean available = isAvailable();
         return new SignupConfigDTO(available, available ? properties.getTermsVersion() : null,
                 blankToNull(properties.getTermsUrl()), blankToNull(properties.getPrivacyUrl()), blankToNull(properties.getDpaUrl()),
-                properties.getTrialDays(), properties.getEmailVerificationHours());
+                properties.getTrialDays(), properties.getEmailVerificationHours(),
+                properties.isSignupEmailVerificationRequired());
     }
 
     public SignupResponseDTO signup(SignupRequestDTO request, String ip) {
@@ -122,9 +123,13 @@ public class SignupService {
             }
             throw e;
         }
+        if (created.token() == null) {
+            // mode without e-mail verification: the trial already started, the front goes straight to the login
+            return new SignupResponseDTO(FirmSubscriptionStatus.TRIAL.name(), properties.getEmailVerificationHours(), false);
+        }
         verificationService.sendVerification(data.email(), data.firmName(), created.token());
         return new SignupResponseDTO(FirmSubscriptionStatus.PENDING_VERIFICATION.name(),
-                properties.getEmailVerificationHours());
+                properties.getEmailVerificationHours(), true);
     }
 
     private record Created(AccountingFirm firm, User user, String token) {
@@ -167,6 +172,10 @@ public class SignupService {
         subscriptionRepository.save(subscription);
         eventService.record(firm.getId(), FirmEventType.SIGNUP, null, subscription.snapshot(), null, SIGNUP_ACTOR);
 
+        if (!properties.isSignupEmailVerificationRequired()) {
+            verificationService.startTrial(subscription, now);
+            return new Created(firm, user, null);
+        }
         String token = verificationService.issue(user.getId(), false);
         return new Created(firm, user, token);
     }

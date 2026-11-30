@@ -131,6 +131,8 @@ class FirmAccessQaIntegrationTest {
     private FirmAccessScheduler accessScheduler;
     @Autowired
     private PlanLimitService planLimitService;
+    @Autowired
+    private br.com.cshub.taxify.config.SaasProperties saasProperties;
 
     /** CNPJs dos escritórios que este teste cadastrou pelo POST /signup. */
     private final List<String> signupCnpjs = new CopyOnWriteArrayList<>();
@@ -186,6 +188,13 @@ class FirmAccessQaIntegrationTest {
         assertThat(config.get("dpaUrl").asText()).isEqualTo("https://exemplo.test/operador");
         assertThat(config.get("trialDays").asInt()).isEqualTo(14);
         assertThat(config.get("verificationHours").asInt()).isEqualTo(24);
+        assertThat(config.get("verificationRequired").asBoolean()).isTrue();
+        saasProperties.setSignupEmailVerificationRequired(false);
+        try {
+            assertThat(body(mvc.perform(get(BASE + "/signup/config")).andReturn(), 200).get("verificationRequired").asBoolean()).isFalse();
+        } finally {
+            saasProperties.setSignupEmailVerificationRequired(true);
+        }
 
         String ip = ip(1);
         // CT1-24 / CA1-14: without a version → 400; an old one → 409
@@ -908,6 +917,93 @@ class FirmAccessQaIntegrationTest {
     private List<String> capLogs() {
         return logs.list.stream().map(ILoggingEvent::getFormattedMessage)
                 .filter(message -> message.startsWith("signup.resend.limited") || message.startsWith("mail.resend.capped")).toList();
+    }
+
+    // ================================================================== sem verificacao de e-mail (SES em sandbox)
+
+    /**
+     * TAXIFY_SIGNUP_EMAIL_VERIFICATION_REQUIRED=false: o cadastro ja nasce em TRIAL e entra direto; uma conta antiga
+     * pendente e liberada no 1o login; o expurgo nao apaga; o reenvio responde 202 sem enviar nada.
+     */
+    @Test
+    void withoutEmailVerificationSignupGoesStraightToLoginAndPendingAccountsAreKept() throws Exception {
+        String oldLogin = login();
+        String oldCnpj = cnpj();
+        // an old signup, still pending (the mode was on)
+        body(signup(oldCnpj, oldLogin, cpf(), ip(1), "QA-2026-11", "81999990000", "fin@example.com", oldLogin + "@example.com"), 201);
+        assertThat(subscriptionStatus(oldCnpj)).isEqualTo("PENDING_VERIFICATION");
+        mail.sent.clear();
+
+        saasProperties.setSignupEmailVerificationRequired(false);
+        try {
+            String newLogin = login();
+            String newCnpj = cnpj();
+            JsonNode created = body(signup(newCnpj, newLogin, cpf(), ip(2), "QA-2026-11", "81999990000", "fin@example.com",
+                    newLogin + "@example.com"), 201);
+            assertThat(created.get("status").asText()).isEqualTo("TRIAL");
+            assertThat(created.get("verificationRequired").asBoolean()).isFalse();
+            assertThat(subscriptionStatus(newCnpj)).isEqualTo("TRIAL");
+            assertThat(mail.sent).isEmpty();
+            assertThat(jdbc.queryForList("SELECT type FROM firm_subscription_events WHERE accounting_firm_id = (SELECT id FROM"
+                    + " accounting_firms WHERE document_number = ?)", String.class, newCnpj))
+                    .contains("SIGNUP", "EMAIL_VERIFIED", "TRIAL_STARTED");
+            assertThat(bearer(authenticate(newLogin, PASSWORD))).isNotBlank();
+
+            // 30 days later: the purge keeps the pending account, and the resend answers 202 without sending
+            clock.set(LocalDateTime.of(2026, 12, 26, 10, 0));
+            assertThat(purge.purgeExpired()).isZero();
+            assertThat(subscriptionStatus(oldCnpj)).isEqualTo("PENDING_VERIFICATION");
+            assertThat(resend(oldLogin, ip(3)).getResponse().getStatus()).isEqualTo(202);
+            assertThat(mail.sent).isEmpty();
+
+            // the old pending account is released at the first login, once
+            assertThat(bearer(authenticate(oldLogin, PASSWORD))).isNotBlank();
+            assertThat(subscriptionStatus(oldCnpj)).isEqualTo("TRIAL");
+            assertThat(bearer(authenticate(oldLogin, PASSWORD))).isNotBlank();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM firm_subscription_events WHERE type = 'TRIAL_STARTED' AND accounting_firm_id"
+                    + " = (SELECT id FROM accounting_firms WHERE document_number = ?)", Integer.class, oldCnpj)).isEqualTo(1);
+        } finally {
+            saasProperties.setSignupEmailVerificationRequired(true);
+        }
+    }
+
+    /** Two simultaneous first logins of an old pending firm: the trial starts once (one EMAIL_VERIFIED, one TRIAL_STARTED). */
+    @Test
+    void concurrentFirstLoginsStartTheTrialOnce() throws Exception {
+        saasProperties.setSignupEmailVerificationRequired(true);
+        List<String[]> pendings = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            String login = login();
+            String cnpj = cnpj();
+            body(signup(cnpj, login, cpf(), ip(10 + i), "QA-2026-11", "81999990000", "fin@example.com", login + "@example.com"), 201);
+            pendings.add(new String[]{login, cnpj});
+        }
+        saasProperties.setSignupEmailVerificationRequired(false);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (String[] pending : pendings) {
+                java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+                List<java.util.concurrent.Future<Integer>> calls = new ArrayList<>();
+                for (int t = 0; t < 2; t++) {
+                    calls.add(pool.submit(() -> {
+                        go.await();
+                        return authenticate(pending[0], PASSWORD).getResponse().getStatus();
+                    }));
+                }
+                go.countDown();
+                for (java.util.concurrent.Future<Integer> call : calls) {
+                    assertThat(call.get()).isEqualTo(200);
+                }
+                for (String type : List.of("EMAIL_VERIFIED", "TRIAL_STARTED")) {
+                    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM firm_subscription_events WHERE type = ? AND accounting_firm_id"
+                            + " = (SELECT id FROM accounting_firms WHERE document_number = ?)", Integer.class, type, pending[1]))
+                            .as(type).isEqualTo(1);
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+            saasProperties.setSignupEmailVerificationRequired(true);
+        }
     }
 
     // ================================================================== helpers: HTTP

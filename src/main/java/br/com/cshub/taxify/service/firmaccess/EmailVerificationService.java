@@ -133,14 +133,38 @@ public class EmailVerificationService {
             // LGPD: the resend IPs were only for the daily cap of an unverified signup
             verificationRepository.clearRequestedIp(user.getId());
 
-            FirmSubscriptionSnapshot before = subscription.snapshot();
-            LocalDate today = now.toLocalDate();
-            subscription.setStatus(FirmSubscriptionStatus.TRIAL);
-            subscription.setTrialEndsOn(FirmAccessRules.trialEndsOn(today, properties.getTrialDays()));
-            subscriptionRepository.save(subscription);
-            eventService.record(firmId, FirmEventType.EMAIL_VERIFIED, before, before, null, FirmEventService.SYSTEM);
-            eventService.record(firmId, FirmEventType.TRIAL_STARTED, before, subscription.snapshot(), null, FirmEventService.SYSTEM);
+            startTrial(subscription, now);
             return new SignupVerifyResponseDTO(FirmSubscriptionStatus.TRIAL.name(), subscription.getTrialEndsOn());
+        });
+    }
+
+    /**
+     * The trial starts: PENDING_VERIFICATION to TRIAL, with the EMAIL_VERIFIED and TRIAL_STARTED events. Shared by the
+     * link click and by the mode without e-mail verification. Inside the caller's transaction.
+     */
+    void startTrial(FirmSubscription subscription, LocalDateTime now) {
+        UUID firmId = subscription.getAccountingFirmId();
+        FirmSubscriptionSnapshot before = subscription.snapshot();
+        subscription.setStatus(FirmSubscriptionStatus.TRIAL);
+        subscription.setTrialEndsOn(FirmAccessRules.trialEndsOn(now.toLocalDate(), properties.getTrialDays()));
+        subscriptionRepository.save(subscription);
+        eventService.record(firmId, FirmEventType.EMAIL_VERIFIED, before, before, null, FirmEventService.SYSTEM);
+        eventService.record(firmId, FirmEventType.TRIAL_STARTED, before, subscription.snapshot(), null, FirmEventService.SYSTEM);
+    }
+
+    /**
+     * Mode without e-mail verification (TAXIFY_SIGNUP_EMAIL_VERIFICATION_REQUIRED=false): an old signup still pending
+     * starts its trial at the first login. Idempotent - locks the row, and only a firm still pending is touched.
+     */
+    public void releasePendingWithoutVerification(UUID firmId) {
+        transaction.executeWithoutResult(status -> {
+            // the lock and the decision come from a scalar read from the database: the entity may be a stale copy of the
+            // persistence context (loaded before the lock), and two concurrent logins would both see PENDING_VERIFICATION
+            List<String> current = subscriptionRepository.findStatusForUpdate(firmId.toString());
+            if (current.isEmpty() || !FirmSubscriptionStatus.PENDING_VERIFICATION.name().equals(current.getFirst())) {
+                return;
+            }
+            subscriptionRepository.findForUpdate(firmId).ifPresent(found -> startTrial(found, LocalDateTime.now(clock)));
         });
     }
 
@@ -154,7 +178,7 @@ public class EmailVerificationService {
 
     /** @param ip de quem pediu (ClientIpResolver) - conta no teto diário por IP */
     public void resend(String login, String ip) {
-        if (login == null || login.isBlank()) {
+        if (login == null || login.isBlank() || !properties.isSignupEmailVerificationRequired()) {
             return;
         }
         record Pending(String email, String firmName, String token) {
