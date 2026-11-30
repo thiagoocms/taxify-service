@@ -125,6 +125,18 @@ class NfseAdnServiceTest {
     }
 
     @Test
+    void e2220IsCaughtUpNotAnError() throws Exception {
+        when(client.fetch(any(), anyString(), anyLong())).thenReturn(new AdnResponse(404, AdnResponse.REJECTED, List.of(),
+                List.of("E2220 Nenhum documento localizado")));
+
+        NfseAdnControl control = service.capture(company);
+
+        assertThat(control.getLastStatus()).isEqualTo(NfseAdnControl.Status.SEM_MOVIMENTO);
+        assertThat(control.getNextQueryAt()).isAfter(LocalDateTime.now().plusMinutes(50));
+        verify(serviceInvoiceService, never()).store(any(), any(), anyString());
+    }
+
+    @Test
     void aRejectionIsAnErrorAndKeepsTheNsu() throws Exception {
         when(client.fetch(any(), anyString(), anyLong())).thenReturn(new AdnResponse(400, AdnResponse.REJECTED, List.of(),
                 List.of("E1235 Certificado não pertence ao CNPJ consultado")));
