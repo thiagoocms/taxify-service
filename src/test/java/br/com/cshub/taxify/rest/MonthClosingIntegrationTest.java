@@ -240,7 +240,7 @@ class MonthClosingIntegrationTest {
         // marking again takes a new snapshot: version 2, deadline 25/12
         assertThat(boardDueDate(simples, "2026-11")).isEqualTo("2026-12-25");
         // undoing the marking brings back the deadline of the version in force
-        mark(simples, "IT_PGDAS_D", "2026-11", "{\"status\":\"PENDING\"}", fiscal);
+        mark(simples, "IT_PGDAS_D", "2026-11", "{\"status\":\"PENDING\",\"version\":1}", fiscal);
         assertThat(boardDueDate(simples, "2026-11")).isEqualTo("2026-12-25");
         mark(simples, "IT_PGDAS_D", "2026-11", "{\"status\":\"DONE\",\"amount\":\"150.00\"}", fiscal);
         assertThat(jdbc.queryForObject("SELECT obligation_version FROM company_obligations WHERE company_id = ?", Integer.class, simples))
