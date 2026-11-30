@@ -244,6 +244,15 @@
     },
     "response" : "java.lang.Void"
   },
+  "DELETE /api/v1/platform/holidays/{id}" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : "java.lang.Void"
+  },
   "DELETE /api/v1/platform/plans/{id}" : {
     "params" : {
       "path:id" : {
@@ -1817,6 +1826,23 @@
       "totalPages" : "int"
     }
   },
+  "GET /api/v1/companies/{companyId}/obligation-settings" : {
+    "params" : {
+      "path:companyId" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : {
+      "array" : {
+        "fromCompetence" : "String",
+        "mode" : {
+          "enum" : [ "\"ALWAYS\"", "\"NEVER\"" ]
+        },
+        "obligationCode" : "String"
+      }
+    }
+  },
   "GET /api/v1/companies/{id}" : {
     "params" : {
       "path:id" : {
@@ -2226,6 +2252,211 @@
       },
       "totalTaxes" : "BigDecimal",
       "yearToDate" : "BigDecimal"
+    }
+  },
+  "GET /api/v1/fiscal/month-closing" : {
+    "params" : {
+      "query:competence" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:status" : {
+        "multi" : true,
+        "enum" : [ "OVERDUE", "DUE_SOON", "PENDING", "DONE", "NOT_APPLICABLE", "NO_DEADLINE", "PAID_AT_SOURCE" ],
+        "required" : false
+      },
+      "query:obligationCode" : {
+        "multi" : true,
+        "type" : "String",
+        "required" : false
+      },
+      "query:regime" : {
+        "multi" : true,
+        "enum" : [ "MEI", "SIMPLES_NACIONAL", "LUCRO_PRESUMIDO", "LUCRO_REAL", "OTHER" ],
+        "required" : false
+      },
+      "query:search" : {
+        "type" : "String",
+        "required" : false
+      },
+      "query:page" : {
+        "type" : "Integer",
+        "required" : false
+      },
+      "query:size" : {
+        "type" : "Integer",
+        "required" : false
+      }
+    },
+    "response" : {
+      "competence" : "String",
+      "content" : {
+        "array" : {
+          "alerts" : {
+            "array" : "String"
+          },
+          "closingStatus" : "String",
+          "companyId" : "java.util.UUID",
+          "document" : "String",
+          "estimatedTotalTaxes" : "String",
+          "name" : "String",
+          "obligations" : {
+            "array" : {
+              "amount" : "String",
+              "code" : "String",
+              "dueDate" : "LocalDate",
+              "kind" : {
+                "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+              },
+              "markedAt" : "OffsetDateTime",
+              "markedBy" : "String",
+              "name" : "String",
+              "status" : {
+                "enum" : [ "\"OVERDUE\"", "\"DUE_SOON\"", "\"PENDING\"", "\"DONE\"", "\"NOT_APPLICABLE\"", "\"NO_DEADLINE\"", "\"PAID_AT_SOURCE\"" ]
+              },
+              "version" : "Long"
+            }
+          },
+          "taxRegime" : {
+            "enum" : [ "\"MEI\"", "\"SIMPLES_NACIONAL\"", "\"LUCRO_PRESUMIDO\"", "\"LUCRO_REAL\"", "\"OTHER\"" ]
+          }
+        }
+      },
+      "holidaysLoaded" : "boolean",
+      "page" : "int",
+      "size" : "int",
+      "summary" : {
+        "companies" : "int",
+        "done" : "int",
+        "dueSoon" : "int",
+        "noDeadline" : "int",
+        "notApplicable" : "int",
+        "overdue" : "int",
+        "paidAtSource" : "int",
+        "pending" : "int"
+      },
+      "totalElements" : "long"
+    }
+  },
+  "GET /api/v1/fiscal/month-closing/{companyId}" : {
+    "params" : {
+      "path:companyId" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "query:competence" : {
+        "type" : "String",
+        "required" : false
+      }
+    },
+    "response" : {
+      "alerts" : {
+        "array" : "String"
+      },
+      "blocks" : {
+        "fronteira" : {
+          "label" : "String",
+          "lines" : {
+            "array" : {
+              "amount" : "String",
+              "base" : "String",
+              "description" : "String",
+              "dueDate" : "LocalDate",
+              "memo" : "String",
+              "rate" : "String"
+            }
+          },
+          "origin" : "String",
+          "warnings" : {
+            "array" : "String"
+          }
+        },
+        "presumido" : {
+          "label" : "String",
+          "lines" : {
+            "array" : {
+              "amount" : "String",
+              "base" : "String",
+              "description" : "String",
+              "dueDate" : "LocalDate",
+              "memo" : "String",
+              "rate" : "String"
+            }
+          },
+          "origin" : "String",
+          "warnings" : {
+            "array" : "String"
+          }
+        },
+        "retentions" : {
+          "label" : "String",
+          "lines" : {
+            "array" : {
+              "amount" : "String",
+              "base" : "String",
+              "description" : "String",
+              "dueDate" : "LocalDate",
+              "memo" : "String",
+              "rate" : "String"
+            }
+          },
+          "origin" : "String",
+          "warnings" : {
+            "array" : "String"
+          }
+        },
+        "simples" : {
+          "label" : "String",
+          "lines" : {
+            "array" : {
+              "amount" : "String",
+              "base" : "String",
+              "description" : "String",
+              "dueDate" : "LocalDate",
+              "memo" : "String",
+              "rate" : "String"
+            }
+          },
+          "origin" : "String",
+          "warnings" : {
+            "array" : "String"
+          }
+        }
+      },
+      "closingStatus" : "String",
+      "companyId" : "java.util.UUID",
+      "competence" : "String",
+      "document" : "String",
+      "estimatedTotalTaxes" : "String",
+      "holidaysLoaded" : "boolean",
+      "holidaysWarning" : "String",
+      "name" : "String",
+      "obligations" : {
+        "array" : {
+          "amount" : "String",
+          "code" : "String",
+          "doneAt" : "LocalDate",
+          "dueDate" : "LocalDate",
+          "dueRuleText" : "String",
+          "kind" : {
+            "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+          },
+          "markedAt" : "OffsetDateTime",
+          "markedBy" : "String",
+          "name" : "String",
+          "notes" : "String",
+          "revenueCode" : "String",
+          "sourceReference" : "String",
+          "sourceUrl" : "String",
+          "status" : {
+            "enum" : [ "\"OVERDUE\"", "\"DUE_SOON\"", "\"PENDING\"", "\"DONE\"", "\"NOT_APPLICABLE\"", "\"NO_DEADLINE\"", "\"PAID_AT_SOURCE\"" ]
+          },
+          "version" : "Long"
+        }
+      },
+      "taxRegime" : {
+        "enum" : [ "\"MEI\"", "\"SIMPLES_NACIONAL\"", "\"LUCRO_PRESUMIDO\"", "\"LUCRO_REAL\"", "\"OTHER\"" ]
+      }
     }
   },
   "GET /api/v1/fronteira" : {
@@ -3144,6 +3375,53 @@
     },
     "response" : "byte[]"
   },
+  "GET /api/v1/obligation-types" : {
+    "params" : { },
+    "response" : {
+      "array" : {
+        "annualMonth" : "Integer",
+        "cityCode" : "String",
+        "code" : "String",
+        "confirmedAt" : "OffsetDateTime",
+        "confirmedBy" : "String",
+        "defaultMode" : {
+          "enum" : [ "\"AUTO\"", "\"OPT_IN\"" ]
+        },
+        "dueDay" : "Integer",
+        "dueMonthOffset" : "Integer",
+        "dueRule" : {
+          "enum" : [ "\"FIXED_DAY\"", "\"LAST_BUSINESS_DAY\"", "\"FROM_SOURCE\"" ]
+        },
+        "id" : "java.util.UUID",
+        "kind" : {
+          "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+        },
+        "name" : "String",
+        "nonBusinessDayRule" : {
+          "enum" : [ "\"NEXT\"", "\"PREVIOUS\"", "\"NONE\"" ]
+        },
+        "periodicity" : {
+          "enum" : [ "\"MONTHLY\"", "\"QUARTERLY\"", "\"ANNUAL\"" ]
+        },
+        "regimes" : {
+          "array" : {
+            "enum" : [ "\"MEI\"", "\"SIMPLES_NACIONAL\"", "\"LUCRO_PRESUMIDO\"", "\"LUCRO_REAL\"", "\"OTHER\"" ]
+          }
+        },
+        "requiresStateRegistrationUf" : "String",
+        "revenueCode" : "String",
+        "sourceReference" : "String",
+        "sourceUrl" : "String",
+        "status" : {
+          "enum" : [ "\"DRAFT\"", "\"CONFIRMED\"", "\"RETIRED\"" ]
+        },
+        "uf" : "String",
+        "validFrom" : "LocalDate",
+        "validTo" : "LocalDate",
+        "version" : "Integer"
+      }
+    }
+  },
   "GET /api/v1/pendencias" : {
     "params" : {
       "query:companyId" : {
@@ -3159,7 +3437,7 @@
         "required" : false
       },
       "query:type" : {
-        "enum" : [ "CERTIFICATE_EXPIRED", "CERTIFICATE_EXPIRING", "SEFAZ_CAPTURE_ERROR", "NFSE_CAPTURE_ERROR", "CIENCIA_REFUSED", "MANIFESTATION_DEADLINE", "SOURCE_ONLY_SIEG", "SOURCE_ONLY_SEFAZ", "NOTE_DIVERGENT", "REGIME_MISSING", "RETENTION_UNDUE", "ISS_RETAINED_WITHOUT_VALUE", "CERTIDAO_PE_POSITIVA", "CERTIDAO_PE_VENCENDO", "CERTIDAO_PE_VENCIDA", "AUDIT_FINDING" ],
+        "enum" : [ "CERTIFICATE_EXPIRED", "CERTIFICATE_EXPIRING", "SEFAZ_CAPTURE_ERROR", "NFSE_CAPTURE_ERROR", "CIENCIA_REFUSED", "MANIFESTATION_DEADLINE", "SOURCE_ONLY_SIEG", "SOURCE_ONLY_SEFAZ", "NOTE_DIVERGENT", "REGIME_MISSING", "RETENTION_UNDUE", "ISS_RETAINED_WITHOUT_VALUE", "CERTIDAO_PE_POSITIVA", "CERTIDAO_PE_VENCENDO", "CERTIDAO_PE_VENCIDA", "AUDIT_FINDING", "OBLIGATION_DUE_SOON", "OBLIGATION_OVERDUE" ],
         "required" : false
       },
       "query:competence" : {
@@ -4900,6 +5178,27 @@
       "totalPages" : "int"
     }
   },
+  "GET /api/v1/platform/holidays" : {
+    "params" : {
+      "query:year" : {
+        "type" : "Integer",
+        "required" : true
+      }
+    },
+    "response" : {
+      "array" : {
+        "cityCode" : "String",
+        "date" : "LocalDate",
+        "id" : "java.util.UUID",
+        "name" : "String",
+        "scope" : {
+          "enum" : [ "\"NATIONAL\"", "\"UF\"", "\"CITY\"" ]
+        },
+        "sourceReference" : "String",
+        "uf" : "String"
+      }
+    }
+  },
   "GET /api/v1/platform/ibs-cbs-rates" : {
     "params" : { },
     "response" : {
@@ -4950,6 +5249,103 @@
         "statusAfter" : "String",
         "statusBefore" : "String"
       }
+    }
+  },
+  "GET /api/v1/platform/obligation-types" : {
+    "params" : { },
+    "response" : {
+      "array" : {
+        "annualMonth" : "Integer",
+        "cityCode" : "String",
+        "code" : "String",
+        "confirmedAt" : "OffsetDateTime",
+        "confirmedBy" : "String",
+        "defaultMode" : {
+          "enum" : [ "\"AUTO\"", "\"OPT_IN\"" ]
+        },
+        "dueDay" : "Integer",
+        "dueMonthOffset" : "Integer",
+        "dueRule" : {
+          "enum" : [ "\"FIXED_DAY\"", "\"LAST_BUSINESS_DAY\"", "\"FROM_SOURCE\"" ]
+        },
+        "id" : "java.util.UUID",
+        "kind" : {
+          "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+        },
+        "name" : "String",
+        "nonBusinessDayRule" : {
+          "enum" : [ "\"NEXT\"", "\"PREVIOUS\"", "\"NONE\"" ]
+        },
+        "periodicity" : {
+          "enum" : [ "\"MONTHLY\"", "\"QUARTERLY\"", "\"ANNUAL\"" ]
+        },
+        "regimes" : {
+          "array" : {
+            "enum" : [ "\"MEI\"", "\"SIMPLES_NACIONAL\"", "\"LUCRO_PRESUMIDO\"", "\"LUCRO_REAL\"", "\"OTHER\"" ]
+          }
+        },
+        "requiresStateRegistrationUf" : "String",
+        "revenueCode" : "String",
+        "sourceReference" : "String",
+        "sourceUrl" : "String",
+        "status" : {
+          "enum" : [ "\"DRAFT\"", "\"CONFIRMED\"", "\"RETIRED\"" ]
+        },
+        "uf" : "String",
+        "validFrom" : "LocalDate",
+        "validTo" : "LocalDate",
+        "version" : "Integer"
+      }
+    }
+  },
+  "GET /api/v1/platform/obligation-types/{id}" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : {
+      "annualMonth" : "Integer",
+      "cityCode" : "String",
+      "code" : "String",
+      "confirmedAt" : "OffsetDateTime",
+      "confirmedBy" : "String",
+      "defaultMode" : {
+        "enum" : [ "\"AUTO\"", "\"OPT_IN\"" ]
+      },
+      "dueDay" : "Integer",
+      "dueMonthOffset" : "Integer",
+      "dueRule" : {
+        "enum" : [ "\"FIXED_DAY\"", "\"LAST_BUSINESS_DAY\"", "\"FROM_SOURCE\"" ]
+      },
+      "id" : "java.util.UUID",
+      "kind" : {
+        "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+      },
+      "name" : "String",
+      "nonBusinessDayRule" : {
+        "enum" : [ "\"NEXT\"", "\"PREVIOUS\"", "\"NONE\"" ]
+      },
+      "periodicity" : {
+        "enum" : [ "\"MONTHLY\"", "\"QUARTERLY\"", "\"ANNUAL\"" ]
+      },
+      "regimes" : {
+        "array" : {
+          "enum" : [ "\"MEI\"", "\"SIMPLES_NACIONAL\"", "\"LUCRO_PRESUMIDO\"", "\"LUCRO_REAL\"", "\"OTHER\"" ]
+        }
+      },
+      "requiresStateRegistrationUf" : "String",
+      "revenueCode" : "String",
+      "sourceReference" : "String",
+      "sourceUrl" : "String",
+      "status" : {
+        "enum" : [ "\"DRAFT\"", "\"CONFIRMED\"", "\"RETIRED\"" ]
+      },
+      "uf" : "String",
+      "validFrom" : "LocalDate",
+      "validTo" : "LocalDate",
+      "version" : "Integer"
     }
   },
   "GET /api/v1/platform/plans" : {
@@ -9721,6 +10117,170 @@
       }
     }
   },
+  "POST /api/v1/platform/holidays" : {
+    "params" : {
+      "body" : {
+        "cityCode" : "String",
+        "date" : "LocalDate",
+        "id" : "java.util.UUID",
+        "name" : "String",
+        "scope" : {
+          "enum" : [ "\"NATIONAL\"", "\"UF\"", "\"CITY\"" ]
+        },
+        "sourceReference" : "String",
+        "uf" : "String"
+      }
+    },
+    "response" : {
+      "cityCode" : "String",
+      "date" : "LocalDate",
+      "id" : "java.util.UUID",
+      "name" : "String",
+      "scope" : {
+        "enum" : [ "\"NATIONAL\"", "\"UF\"", "\"CITY\"" ]
+      },
+      "sourceReference" : "String",
+      "uf" : "String"
+    }
+  },
+  "POST /api/v1/platform/obligation-types" : {
+    "params" : {
+      "body" : {
+        "annualMonth" : "Integer",
+        "cityCode" : "String",
+        "code" : "String",
+        "confirmedAt" : "OffsetDateTime",
+        "confirmedBy" : "String",
+        "defaultMode" : {
+          "enum" : [ "\"AUTO\"", "\"OPT_IN\"" ]
+        },
+        "dueDay" : "Integer",
+        "dueMonthOffset" : "Integer",
+        "dueRule" : {
+          "enum" : [ "\"FIXED_DAY\"", "\"LAST_BUSINESS_DAY\"", "\"FROM_SOURCE\"" ]
+        },
+        "id" : "java.util.UUID",
+        "kind" : {
+          "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+        },
+        "name" : "String",
+        "nonBusinessDayRule" : {
+          "enum" : [ "\"NEXT\"", "\"PREVIOUS\"", "\"NONE\"" ]
+        },
+        "periodicity" : {
+          "enum" : [ "\"MONTHLY\"", "\"QUARTERLY\"", "\"ANNUAL\"" ]
+        },
+        "regimes" : {
+          "array" : {
+            "enum" : [ "\"MEI\"", "\"SIMPLES_NACIONAL\"", "\"LUCRO_PRESUMIDO\"", "\"LUCRO_REAL\"", "\"OTHER\"" ]
+          }
+        },
+        "requiresStateRegistrationUf" : "String",
+        "revenueCode" : "String",
+        "sourceReference" : "String",
+        "sourceUrl" : "String",
+        "status" : {
+          "enum" : [ "\"DRAFT\"", "\"CONFIRMED\"", "\"RETIRED\"" ]
+        },
+        "uf" : "String",
+        "validFrom" : "LocalDate",
+        "validTo" : "LocalDate",
+        "version" : "Integer"
+      }
+    },
+    "response" : {
+      "annualMonth" : "Integer",
+      "cityCode" : "String",
+      "code" : "String",
+      "confirmedAt" : "OffsetDateTime",
+      "confirmedBy" : "String",
+      "defaultMode" : {
+        "enum" : [ "\"AUTO\"", "\"OPT_IN\"" ]
+      },
+      "dueDay" : "Integer",
+      "dueMonthOffset" : "Integer",
+      "dueRule" : {
+        "enum" : [ "\"FIXED_DAY\"", "\"LAST_BUSINESS_DAY\"", "\"FROM_SOURCE\"" ]
+      },
+      "id" : "java.util.UUID",
+      "kind" : {
+        "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+      },
+      "name" : "String",
+      "nonBusinessDayRule" : {
+        "enum" : [ "\"NEXT\"", "\"PREVIOUS\"", "\"NONE\"" ]
+      },
+      "periodicity" : {
+        "enum" : [ "\"MONTHLY\"", "\"QUARTERLY\"", "\"ANNUAL\"" ]
+      },
+      "regimes" : {
+        "array" : {
+          "enum" : [ "\"MEI\"", "\"SIMPLES_NACIONAL\"", "\"LUCRO_PRESUMIDO\"", "\"LUCRO_REAL\"", "\"OTHER\"" ]
+        }
+      },
+      "requiresStateRegistrationUf" : "String",
+      "revenueCode" : "String",
+      "sourceReference" : "String",
+      "sourceUrl" : "String",
+      "status" : {
+        "enum" : [ "\"DRAFT\"", "\"CONFIRMED\"", "\"RETIRED\"" ]
+      },
+      "uf" : "String",
+      "validFrom" : "LocalDate",
+      "validTo" : "LocalDate",
+      "version" : "Integer"
+    }
+  },
+  "POST /api/v1/platform/obligation-types/{id}/confirm" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      }
+    },
+    "response" : {
+      "annualMonth" : "Integer",
+      "cityCode" : "String",
+      "code" : "String",
+      "confirmedAt" : "OffsetDateTime",
+      "confirmedBy" : "String",
+      "defaultMode" : {
+        "enum" : [ "\"AUTO\"", "\"OPT_IN\"" ]
+      },
+      "dueDay" : "Integer",
+      "dueMonthOffset" : "Integer",
+      "dueRule" : {
+        "enum" : [ "\"FIXED_DAY\"", "\"LAST_BUSINESS_DAY\"", "\"FROM_SOURCE\"" ]
+      },
+      "id" : "java.util.UUID",
+      "kind" : {
+        "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+      },
+      "name" : "String",
+      "nonBusinessDayRule" : {
+        "enum" : [ "\"NEXT\"", "\"PREVIOUS\"", "\"NONE\"" ]
+      },
+      "periodicity" : {
+        "enum" : [ "\"MONTHLY\"", "\"QUARTERLY\"", "\"ANNUAL\"" ]
+      },
+      "regimes" : {
+        "array" : {
+          "enum" : [ "\"MEI\"", "\"SIMPLES_NACIONAL\"", "\"LUCRO_PRESUMIDO\"", "\"LUCRO_REAL\"", "\"OTHER\"" ]
+        }
+      },
+      "requiresStateRegistrationUf" : "String",
+      "revenueCode" : "String",
+      "sourceReference" : "String",
+      "sourceUrl" : "String",
+      "status" : {
+        "enum" : [ "\"DRAFT\"", "\"CONFIRMED\"", "\"RETIRED\"" ]
+      },
+      "uf" : "String",
+      "validFrom" : "LocalDate",
+      "validTo" : "LocalDate",
+      "version" : "Integer"
+    }
+  },
   "POST /api/v1/platform/plans" : {
     "params" : {
       "body" : {
@@ -10383,6 +10943,30 @@
       }
     }
   },
+  "PUT /api/v1/companies/{companyId}/obligation-settings" : {
+    "params" : {
+      "path:companyId" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "fromCompetence" : "String",
+        "mode" : {
+          "enum" : [ "\"ALWAYS\"", "\"NEVER\"" ]
+        },
+        "obligationCode" : "String"
+      }
+    },
+    "response" : {
+      "array" : {
+        "fromCompetence" : "String",
+        "mode" : {
+          "enum" : [ "\"ALWAYS\"", "\"NEVER\"" ]
+        },
+        "obligationCode" : "String"
+      }
+    }
+  },
   "PUT /api/v1/companies/{id}" : {
     "params" : {
       "path:id" : {
@@ -10564,6 +11148,52 @@
       },
       "totalTaxes" : "BigDecimal",
       "yearToDate" : "BigDecimal"
+    }
+  },
+  "PUT /api/v1/fiscal/month-closing/{companyId}/obligations/{obligationCode}" : {
+    "params" : {
+      "path:companyId" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "path:obligationCode" : {
+        "type" : "String",
+        "required" : true
+      },
+      "query:competence" : {
+        "type" : "String",
+        "required" : false
+      },
+      "body" : {
+        "amount" : "String",
+        "doneAt" : "LocalDate",
+        "notes" : "String",
+        "status" : {
+          "enum" : [ "\"OVERDUE\"", "\"DUE_SOON\"", "\"PENDING\"", "\"DONE\"", "\"NOT_APPLICABLE\"", "\"NO_DEADLINE\"", "\"PAID_AT_SOURCE\"" ]
+        },
+        "version" : "Long"
+      }
+    },
+    "response" : {
+      "amount" : "String",
+      "code" : "String",
+      "doneAt" : "LocalDate",
+      "dueDate" : "LocalDate",
+      "dueRuleText" : "String",
+      "kind" : {
+        "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+      },
+      "markedAt" : "OffsetDateTime",
+      "markedBy" : "String",
+      "name" : "String",
+      "notes" : "String",
+      "revenueCode" : "String",
+      "sourceReference" : "String",
+      "sourceUrl" : "String",
+      "status" : {
+        "enum" : [ "\"OVERDUE\"", "\"DUE_SOON\"", "\"PENDING\"", "\"DONE\"", "\"NOT_APPLICABLE\"", "\"NO_DEADLINE\"", "\"PAID_AT_SOURCE\"" ]
+      },
+      "version" : "Long"
     }
   },
   "PUT /api/v1/fronteira/regras/geral/{id}" : {
@@ -11413,6 +12043,98 @@
       "status" : "String",
       "version" : "Integer",
       "year" : "Integer"
+    }
+  },
+  "PUT /api/v1/platform/obligation-types/{id}" : {
+    "params" : {
+      "path:id" : {
+        "type" : "UUID",
+        "required" : true
+      },
+      "body" : {
+        "annualMonth" : "Integer",
+        "cityCode" : "String",
+        "code" : "String",
+        "confirmedAt" : "OffsetDateTime",
+        "confirmedBy" : "String",
+        "defaultMode" : {
+          "enum" : [ "\"AUTO\"", "\"OPT_IN\"" ]
+        },
+        "dueDay" : "Integer",
+        "dueMonthOffset" : "Integer",
+        "dueRule" : {
+          "enum" : [ "\"FIXED_DAY\"", "\"LAST_BUSINESS_DAY\"", "\"FROM_SOURCE\"" ]
+        },
+        "id" : "java.util.UUID",
+        "kind" : {
+          "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+        },
+        "name" : "String",
+        "nonBusinessDayRule" : {
+          "enum" : [ "\"NEXT\"", "\"PREVIOUS\"", "\"NONE\"" ]
+        },
+        "periodicity" : {
+          "enum" : [ "\"MONTHLY\"", "\"QUARTERLY\"", "\"ANNUAL\"" ]
+        },
+        "regimes" : {
+          "array" : {
+            "enum" : [ "\"MEI\"", "\"SIMPLES_NACIONAL\"", "\"LUCRO_PRESUMIDO\"", "\"LUCRO_REAL\"", "\"OTHER\"" ]
+          }
+        },
+        "requiresStateRegistrationUf" : "String",
+        "revenueCode" : "String",
+        "sourceReference" : "String",
+        "sourceUrl" : "String",
+        "status" : {
+          "enum" : [ "\"DRAFT\"", "\"CONFIRMED\"", "\"RETIRED\"" ]
+        },
+        "uf" : "String",
+        "validFrom" : "LocalDate",
+        "validTo" : "LocalDate",
+        "version" : "Integer"
+      }
+    },
+    "response" : {
+      "annualMonth" : "Integer",
+      "cityCode" : "String",
+      "code" : "String",
+      "confirmedAt" : "OffsetDateTime",
+      "confirmedBy" : "String",
+      "defaultMode" : {
+        "enum" : [ "\"AUTO\"", "\"OPT_IN\"" ]
+      },
+      "dueDay" : "Integer",
+      "dueMonthOffset" : "Integer",
+      "dueRule" : {
+        "enum" : [ "\"FIXED_DAY\"", "\"LAST_BUSINESS_DAY\"", "\"FROM_SOURCE\"" ]
+      },
+      "id" : "java.util.UUID",
+      "kind" : {
+        "enum" : [ "\"DECLARATION\"", "\"PAYMENT\"" ]
+      },
+      "name" : "String",
+      "nonBusinessDayRule" : {
+        "enum" : [ "\"NEXT\"", "\"PREVIOUS\"", "\"NONE\"" ]
+      },
+      "periodicity" : {
+        "enum" : [ "\"MONTHLY\"", "\"QUARTERLY\"", "\"ANNUAL\"" ]
+      },
+      "regimes" : {
+        "array" : {
+          "enum" : [ "\"MEI\"", "\"SIMPLES_NACIONAL\"", "\"LUCRO_PRESUMIDO\"", "\"LUCRO_REAL\"", "\"OTHER\"" ]
+        }
+      },
+      "requiresStateRegistrationUf" : "String",
+      "revenueCode" : "String",
+      "sourceReference" : "String",
+      "sourceUrl" : "String",
+      "status" : {
+        "enum" : [ "\"DRAFT\"", "\"CONFIRMED\"", "\"RETIRED\"" ]
+      },
+      "uf" : "String",
+      "validFrom" : "LocalDate",
+      "validTo" : "LocalDate",
+      "version" : "Integer"
     }
   },
   "PUT /api/v1/platform/plans/{id}" : {
