@@ -1,6 +1,5 @@
 package br.com.cshub.taxify.service.assessment;
 
-import br.com.cshub.taxify.common.InListChunks;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.TenantAccessService;
 import br.com.cshub.taxify.domain.assessment.FiscalPeriodClosing;
@@ -8,38 +7,36 @@ import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.dto.assessment.IbsCbsSummaryDTO;
 import br.com.cshub.taxify.dto.assessment.PeriodClosingDTO;
 import br.com.cshub.taxify.dto.assessment.TaxAssessmentDTO;
-import br.com.cshub.taxify.enumerated.FiscalDirection;
 import br.com.cshub.taxify.exception.BadRequestException;
 import br.com.cshub.taxify.repository.CompanyRepository;
 import br.com.cshub.taxify.repository.FiscalPeriodClosingRepository;
-import br.com.cshub.taxify.repository.FiscalDocumentItemRepository;
-import br.com.cshub.taxify.repository.GoodsInvoiceRepository;
 import br.com.cshub.taxify.service.CompanyTaxRegimeService;
 import br.com.cshub.taxify.validation.CompanyValidation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.math.RoundingMode;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
-import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
 /**
  * Apuração do período: loads the notes' item values of the period and the 12 months before
- * (grouped queries, for one company or the whole firm at once), classifies them by CFOP
- * and hands them to {@link TaxAssessmentCalculator}. A closed month is answered from the
+ * ({@link AssessmentFigureSource}: the monthly summary, or the notes themselves, for one company or the whole firm at
+ * once), classifies them by CFOP and hands them to {@link TaxAssessmentCalculator}. A closed month is answered from the
  * snapshot taken when it was closed (FiscalPeriodClosingService).
  */
 @Service
@@ -49,25 +46,26 @@ public class TaxAssessmentService {
 
     private final CompanyValidation companyValidation;
     private final CompanyRepository companyRepository;
-    private final FiscalDocumentItemRepository itemRepository;
-    private final GoodsInvoiceRepository documentRepository;
+    private final AssessmentFigureSource figureSource;
     private final FiscalPeriodClosingRepository closingRepository;
     private final TenantAccessService tenantAccessService;
     private final MessageService messageService;
     private final CompanyTaxRegimeService taxRegimeService;
     private final ObjectMapper objectMapper;
     private final TaxAssessmentCache cache;
+    private final TransactionTemplate readOnlyTransaction;
 
     public TaxAssessmentService(CompanyValidation companyValidation, CompanyRepository companyRepository,
-                                FiscalDocumentItemRepository itemRepository, GoodsInvoiceRepository documentRepository,
-                                FiscalPeriodClosingRepository closingRepository, TenantAccessService tenantAccessService,
-                                MessageService messageService, CompanyTaxRegimeService taxRegimeService, ObjectMapper objectMapper,
-                                TaxAssessmentCache cache) {
+                                AssessmentFigureSource figureSource, FiscalPeriodClosingRepository closingRepository,
+                                TenantAccessService tenantAccessService, MessageService messageService,
+                                CompanyTaxRegimeService taxRegimeService, ObjectMapper objectMapper, TaxAssessmentCache cache,
+                                PlatformTransactionManager transactionManager) {
         this.cache = cache;
+        this.readOnlyTransaction = new TransactionTemplate(transactionManager);
+        this.readOnlyTransaction.setReadOnly(true);
         this.companyValidation = companyValidation;
         this.companyRepository = companyRepository;
-        this.itemRepository = itemRepository;
-        this.documentRepository = documentRepository;
+        this.figureSource = figureSource;
         this.closingRepository = closingRepository;
         this.tenantAccessService = tenantAccessService;
         this.messageService = messageService;
@@ -76,23 +74,21 @@ public class TaxAssessmentService {
     }
 
     /** One company, with its 13-month history. */
-    @Transactional(readOnly = true)
     public TaxAssessmentDTO assess(UUID companyId, String month) {
-        Company company = companyValidation.checkExist(companyId);
+        Company company = readOnly(() -> companyValidation.checkExist(companyId));
         return assessAll(List.of(company), parseMonth(month), true).getFirst();
     }
 
     /** Every active company of the current user's firm (only their portfolio for non-admins), without history. */
-    @Transactional(readOnly = true)
     public List<TaxAssessmentDTO> assessFirm(String month) {
         UUID firmId = tenantAccessService.getCurrentAccountingFirmId()
                 .orElseThrow(() -> new BadRequestException("error.assessment.firm.required", messageService.getMessage("error.assessment.firm.required")));
         YearMonth period = parseMonth(month);
-        List<Company> companies = tenantAccessService.filterAccessible(
+        List<Company> companies = readOnly(() -> tenantAccessService.filterAccessible(
                 companyRepository.findByAccountingFirm_IdAndDeletedIsFalseOrderByNameAsc(firmId).stream()
                         .filter(company -> !Boolean.FALSE.equals(company.getActive()))
                         .toList(),
-                Company::getId);
+                Company::getId));
         return companies.isEmpty() ? List.of() : assessAll(companies, period, false);
     }
 
@@ -102,16 +98,14 @@ public class TaxAssessmentService {
      *
      * @return regime -> the 12 monthly assessments, oldest first
      */
-    @Transactional(readOnly = true)
     public Map<br.com.cshub.taxify.enumerated.TaxRegime, List<TaxAssessmentDTO>> simulate(Company company, YearMonth month,
                                                                                           List<br.com.cshub.taxify.enumerated.TaxRegime> regimes) {
-        List<UUID> ids = List.of(company.getId());
-        Map<YearMonth, TaxAssessmentCalculator.MonthRevenue> revenue = revenueByCompany(ids,
-                month.minusMonths(23).atDay(1).atStartOfDay(), month.plusMonths(1).atDay(1).atStartOfDay())
-                .getOrDefault(company.getId(), Map.of());
+        AssessmentFigures figures = figureSource.load(new AssessmentFigures.Request(List.of(company.getId()),
+                month.minusMonths(23), month, withoutOpeningDate(List.of(company)), true));
+        Map<YearMonth, TaxAssessmentCalculator.MonthRevenue> revenue = figures.revenue().getOrDefault(company.getId(), Map.of());
         YearMonth activityStart = company.getOpeningDate() != null ? YearMonth.from(company.getOpeningDate())
-                : firstSales(List.of(company)).get(company.getId());
-        CompanyTaxRegimeService.RegimeAt current = taxRegimeService.regimesAt(List.of(company), month).get(company.getId());
+                : figures.firstSales().get(company.getId());
+        CompanyTaxRegimeService.RegimeAt current = readOnly(() -> taxRegimeService.regimesAt(List.of(company), month)).get(company.getId());
         Map<br.com.cshub.taxify.enumerated.TaxRegime, List<TaxAssessmentDTO>> result = new java.util.LinkedHashMap<>();
         for (br.com.cshub.taxify.enumerated.TaxRegime regime : regimes) {
             CompanyTaxRegimeService.RegimeAt simulated = new CompanyTaxRegimeService.RegimeAt(regime,
@@ -152,14 +146,10 @@ public class TaxAssessmentService {
     private List<TaxAssessmentDTO> assessAll(List<Company> companies, YearMonth month, boolean withHistory) {
         List<UUID> ids = companies.stream().map(Company::getId).toList();
         Map<UUID, FiscalPeriodClosing> closings = new HashMap<>();
-        for (FiscalPeriodClosing closing : closingRepository.findByCompany_IdInAndPeriodAndDeletedIsFalse(ids, month.atDay(1))) {
+        for (FiscalPeriodClosing closing : readOnly(() -> closingRepository.findByCompany_IdInAndPeriodAndDeletedIsFalse(ids, month.atDay(1)))) {
             closings.put(closing.getCompany().getId(), closing);
         }
-        Map<UUID, Long> pending = new HashMap<>();
-        for (Object[] row : InListChunks.query(ids, chunk -> documentRepository.countPendingReviewByCompany(chunk,
-                month.atDay(1).atStartOfDay(), month.plusMonths(1).atDay(1).atStartOfDay()))) {
-            pending.put((UUID) row[0], ((Number) row[1]).longValue());
-        }
+        Map<UUID, Long> pending = figureSource.pendingReviews(ids, month);
 
         // closed months come from their snapshot; only the others are recalculated
         Map<UUID, TaxAssessmentDTO> frozen = new HashMap<>();
@@ -205,110 +195,66 @@ public class TaxAssessmentService {
 
     private List<TaxAssessmentDTO> calculateAll(List<Company> companies, YearMonth month, boolean withHistory) {
         List<UUID> ids = companies.stream().map(Company::getId).toList();
-        LocalDateTime from = month.minusMonths(12).atDay(1).atStartOfDay();
-        LocalDateTime to = month.plusMonths(1).atDay(1).atStartOfDay();
-
-        Map<UUID, Map<YearMonth, TaxAssessmentCalculator.MonthRevenue>> revenue = revenueByCompany(ids, from, to);
-        Map<UUID, Long> invoices = new HashMap<>();
-        for (Object[] row : InListChunks.query(ids,
-                chunk -> documentRepository.countOutboundByCompany(chunk, month.atDay(1).atStartOfDay(), to))) {
-            invoices.put((UUID) row[0], ((Number) row[1]).longValue());
-        }
-        Map<UUID, YearMonth> firstSale = firstSales(companies);
-        Map<UUID, CompanyTaxRegimeService.RegimeAt> regimes = taxRegimeService.regimesAt(companies, month);
-        Map<UUID, IbsCbsSummaryDTO> ibsCbs = ibsCbsByCompany(ids, month);
-        Map<UUID, Set<YearMonth>> nfceMonths = new HashMap<>();
-        for (Object[] row : InListChunks.query(ids, chunk -> documentRepository.nfceMonthsByCompany(chunk, from, to))) {
-            nfceMonths.computeIfAbsent((UUID) row[0], key -> new HashSet<>())
-                    .add(YearMonth.of(((Number) row[1]).intValue(), ((Number) row[2]).intValue()));
-        }
-
-        return companies.stream()
-                .map(company -> TaxAssessmentCalculator.assess(new TaxAssessmentCalculator.Input(
-                        company, month,
-                        regimes.get(company.getId()),
-                        revenue.getOrDefault(company.getId(), Map.of()),
-                        invoices.getOrDefault(company.getId(), 0L),
-                        company.getOpeningDate() != null ? YearMonth.from(company.getOpeningDate()) : firstSale.get(company.getId()),
-                        withHistory, nfceMonths.getOrDefault(company.getId(), Set.of())))
-                        .withIbsCbs(ibsCbs.get(company.getId())))
-                .toList();
+        AssessmentFigures figures = figureSource.load(new AssessmentFigures.Request(ids, month.minusMonths(12), month,
+                withoutOpeningDate(companies), false));
+        return readOnly(() -> {
+            Map<UUID, CompanyTaxRegimeService.RegimeAt> regimes = taxRegimeService.regimesAt(companies, month);
+            return companies.stream()
+                    .map(company -> TaxAssessmentCalculator.assess(new TaxAssessmentCalculator.Input(
+                            company, month,
+                            regimes.get(company.getId()),
+                            figures.revenue().getOrDefault(company.getId(), Map.of()),
+                            figures.outboundInvoices().getOrDefault(company.getId(), 0L),
+                            company.getOpeningDate() != null ? YearMonth.from(company.getOpeningDate()) : figures.firstSales().get(company.getId()),
+                            withHistory, figures.nfceMonths().getOrDefault(company.getId(), Set.of())))
+                            .withIbsCbs(toIbsCbs(figures.ibsCbs().get(company.getId()))))
+                    .toList();
+        });
     }
 
     /**
-     * The month of the first sale note of each company without an opening date - the start of activity of the RBT12
-     * (the opening date wins when there is one, so the others never need the scan of their whole history).
+     * A read in a transaction of its own (or the caller's). The figures are loaded <b>between</b> these reads, never
+     * inside one: on a request (open-in-view, no transaction around the service) each step uses the request's session
+     * one after the other - one connection per request even when the summary is refreshed first.
      */
-    private Map<UUID, YearMonth> firstSales(Collection<Company> companies) {
-        List<UUID> withoutOpening = companies.stream().filter(company -> company.getOpeningDate() == null)
-                .map(Company::getId).toList();
-        Map<UUID, YearMonth> firstSale = new HashMap<>();
-        if (withoutOpening.isEmpty()) {
-            return firstSale;
-        }
-        for (Object[] row : InListChunks.query(withoutOpening, documentRepository::firstOutboundByCompany)) {
-            if (row[1] != null) {
-                firstSale.put((UUID) row[0], YearMonth.from((LocalDateTime) row[1]));
-            }
-        }
-        return firstSale;
+    private <T> T readOnly(Supplier<T> read) {
+        return readOnlyTransaction.execute(status -> read.get());
     }
 
-    /** The informative IBS/CBS block of each company that has notes with the group in the month. */
-    private Map<UUID, IbsCbsSummaryDTO> ibsCbsByCompany(Collection<UUID> ids, YearMonth month) {
-        Map<UUID, Object[]> outbound = new HashMap<>();
-        Map<UUID, Object[]> inbound = new HashMap<>();
-        for (Object[] row : InListChunks.query(ids, chunk -> itemRepository.sumIbsCbsByCompanyAndDirection(chunk,
-                month.atDay(1).atStartOfDay(), month.plusMonths(1).atDay(1).atStartOfDay()))) {
-            (row[1] == FiscalDirection.OUTBOUND ? outbound : inbound).put((UUID) row[0], row);
+    /**
+     * The companies without an opening date: only for them the month of the first sale note starts the activity of the
+     * RBT12 (the opening date wins when there is one, so the others never need the scan of their whole history).
+     */
+    private static List<UUID> withoutOpeningDate(Collection<Company> companies) {
+        return companies.stream().filter(company -> company.getOpeningDate() == null).map(Company::getId).toList();
+    }
+
+    /** The informative IBS/CBS block of a company that has notes with the group in the month ({@code null} = none). */
+    private static IbsCbsSummaryDTO toIbsCbs(AssessmentFigures.IbsCbsSums sums) {
+        if (sums == null || (sums.outbound() == null && sums.inbound() == null)) {
+            return null;
         }
-        Map<UUID, IbsCbsSummaryDTO> result = new HashMap<>();
-        for (UUID id : ids) {
-            Object[] out = outbound.get(id);
-            Object[] in = inbound.get(id);
-            if (out == null && in == null) {
-                continue;
-            }
-            BigDecimal debitIbs = amount(out, 2);
-            BigDecimal debitCbs = amount(out, 3);
-            BigDecimal creditIbs = amount(in, 2);
-            BigDecimal creditCbs = amount(in, 3);
-            result.put(id, new IbsCbsSummaryDTO(debitIbs, debitCbs, creditIbs, creditCbs,
-                    debitIbs.subtract(creditIbs), debitCbs.subtract(creditCbs),
-                    count(out), count(in), IBS_CBS_NOTE));
-        }
-        return result;
+        BigDecimal debitIbs = amount(sums.outbound(), AssessmentFigures.DirectionSums::ibs);
+        BigDecimal debitCbs = amount(sums.outbound(), AssessmentFigures.DirectionSums::cbs);
+        BigDecimal creditIbs = amount(sums.inbound(), AssessmentFigures.DirectionSums::ibs);
+        BigDecimal creditCbs = amount(sums.inbound(), AssessmentFigures.DirectionSums::cbs);
+        return new IbsCbsSummaryDTO(debitIbs, debitCbs, creditIbs, creditCbs,
+                debitIbs.subtract(creditIbs), debitCbs.subtract(creditCbs),
+                count(sums.outbound()), count(sums.inbound()), IBS_CBS_NOTE);
     }
 
     private static final String IBS_CBS_NOTE = "Informativo: valores destacados nas notas. Em 2026 (ano de teste) o IBS/CBS"
             + " é apenas informado, sem recolhimento; a CBS passa a ser devida em 2027.";
 
-    private static BigDecimal amount(Object[] row, int index) {
-        if (row == null || row[index] == null) {
+    private static BigDecimal amount(AssessmentFigures.DirectionSums sums, Function<AssessmentFigures.DirectionSums, BigDecimal> value) {
+        if (sums == null || value.apply(sums) == null) {
             return BigDecimal.ZERO.setScale(2);
         }
-        BigDecimal value = row[index] instanceof BigDecimal decimal ? decimal : new BigDecimal(row[index].toString());
-        return value.setScale(2, java.math.RoundingMode.HALF_UP);
+        return value.apply(sums).setScale(2, RoundingMode.HALF_UP);
     }
 
-    private static long count(Object[] row) {
-        return row == null ? 0 : ((Number) row[4]).longValue();
-    }
-
-    private Map<UUID, Map<YearMonth, TaxAssessmentCalculator.MonthRevenue>> revenueByCompany(Collection<UUID> ids,
-                                                                                              LocalDateTime from, LocalDateTime to) {
-        Map<UUID, Map<YearMonth, TaxAssessmentCalculator.MonthRevenue>> result = new HashMap<>();
-        for (Object[] row : InListChunks.query(ids, chunk -> itemRepository.sumByCompanyMonthAndCfop(chunk, from, to))) {
-            RevenueCfops.Kind kind = RevenueCfops.classify((FiscalDirection) row[3], (String) row[4]);
-            if (kind == RevenueCfops.Kind.NONE) {
-                continue;
-            }
-            YearMonth month = YearMonth.of(((Number) row[1]).intValue(), ((Number) row[2]).intValue());
-            BigDecimal value = row[5] instanceof BigDecimal decimal ? decimal : new BigDecimal(Objects.toString(row[5], "0"));
-            result.computeIfAbsent((UUID) row[0], key -> new HashMap<>())
-                    .merge(month, TaxAssessmentCalculator.MonthRevenue.EMPTY.plus(kind, value), TaxAssessmentCalculator.MonthRevenue::add);
-        }
-        return result;
+    private static long count(AssessmentFigures.DirectionSums sums) {
+        return sums == null ? 0 : sums.documents();
     }
 
     static PeriodClosingDTO toClosingDto(FiscalPeriodClosing closing, long pendingReviews) {

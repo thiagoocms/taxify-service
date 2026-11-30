@@ -211,7 +211,9 @@ class FiscalDocumentMappingTest {
                         "withheld_inss_amount")),
                 Map.entry("idx_fd_goods_retention_cover", List.of("company_id", "document_type", "issue_date", "deleted",
                         "status", "company_role", "withheld_pis_amount", "withheld_cofins_amount", "withheld_csll_amount",
-                        "withheld_irrf_amount", "withheld_inss_amount", "icms_st_amount")));
+                        "withheld_irrf_amount", "withheld_inss_amount", "icms_st_amount")),
+                // V91_21_5 (perf/apuracao-resumo-mensal)
+                Map.entry("idx_fd_last_modified_company", List.of("last_modified_date", "company_id")));
         assertThat(indexes("fiscal_document_items"))
                 .containsOnly(Map.entry("idx_fdi_document_cfop_amount", List.of("document_id", "cfop", "total_amount")),
                         Map.entry("idx_fdi_document_effective_cfop", List.of("document_id", "effective_cfop")));
