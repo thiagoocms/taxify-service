@@ -60,8 +60,8 @@ public class ObligationMarkService {
         Company company = companyValidation.checkExist(companyId);
         ObligationLineService.Line line = lineOf(company, obligationCode, competence);
 
-        Optional<CompanyObligation> stored = repository.findByCompanyIdAndObligationTypeIdAndCompetenceAndDeletedIsFalse(companyId,
-                line.type().getId(), competence.atDay(1));
+        Optional<CompanyObligation> stored = repository.findByCompanyIdAndObligationCodeAndCompetenceAndDeletedIsFalse(companyId,
+                obligationCode, competence.atDay(1));
         if (marking.status() == ObligationStatus.PENDING) {
             stored.ifPresent(existing -> remove(existing, marking));
         } else {
@@ -103,9 +103,10 @@ public class ObligationMarkService {
             if (marking.version() != null) {
                 throw validation.conflict(null);
             }
-            target = new CompanyObligation(company.getAccountingFirm().getId(), company.getId(), line.type().getId(), line.competence());
+            target = new CompanyObligation(company.getAccountingFirm().getId(), company.getId(), line.type().getCode(), line.competence());
         }
-        target.mark(marking.status(), marking.amount(), marking.doneAt(), marking.notes(), line.type().getVersion(), line.dueDate());
+        target.mark(marking.status(), marking.amount(), marking.doneAt(), marking.notes(), line.type().getId(),
+                line.type().getVersion(), line.dueDate());
         try {
             repository.saveAndFlush(target);
         } catch (DataIntegrityViolationException | ObjectOptimisticLockingFailureException e) {

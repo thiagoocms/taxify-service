@@ -29,7 +29,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "company_obligations",
         uniqueConstraints = @UniqueConstraint(name = "uk_company_obligations",
-                columnNames = {"company_id", "obligation_type_id", "competence"}))
+                columnNames = {"company_id", "obligation_code", "competence"}))
 public class CompanyObligation extends AbstractAuditingEntity {
 
     public static final int AMOUNT_SCALE = 2;
@@ -49,8 +49,13 @@ public class CompanyObligation extends AbstractAuditingEntity {
     @Column(name = "company_id", length = 36, nullable = false, updatable = false)
     private UUID companyId;
 
+    /** The identity of the obligation across catalog versions (FM-RN-06). */
+    @Column(name = "obligation_code", length = 40, nullable = false, updatable = false)
+    private String obligationCode;
+
+    /** The catalog row (version) seen at the last marking: a snapshot, not part of the key. */
     @JdbcTypeCode(SqlTypes.VARCHAR)
-    @Column(name = "obligation_type_id", length = 36, nullable = false, updatable = false)
+    @Column(name = "obligation_type_id", length = 36, nullable = false)
     private UUID obligationTypeId;
 
     @Column(name = "obligation_version", nullable = false)
@@ -84,16 +89,17 @@ public class CompanyObligation extends AbstractAuditingEntity {
     protected CompanyObligation() {
     }
 
-    public CompanyObligation(UUID accountingFirmId, UUID companyId, UUID obligationTypeId, YearMonth competence) {
+    public CompanyObligation(UUID accountingFirmId, UUID companyId, String obligationCode, YearMonth competence) {
         this.accountingFirmId = accountingFirmId;
         this.companyId = companyId;
-        this.obligationTypeId = obligationTypeId;
+        this.obligationCode = obligationCode;
         this.competence = competence.atDay(1);
     }
 
     /** Records the marking with the catalog version and the deadline seen now (FM-RN-06). */
-    public void mark(ObligationStatus status, BigDecimal amount, LocalDate doneAt, String notes, int obligationVersion,
-                     LocalDate dueDate) {
+    public void mark(ObligationStatus status, BigDecimal amount, LocalDate doneAt, String notes, UUID obligationTypeId,
+                     int obligationVersion, LocalDate dueDate) {
+        this.obligationTypeId = obligationTypeId;
         this.status = status;
         this.amount = amount == null ? null : amount.setScale(AMOUNT_SCALE, RoundingMode.HALF_UP);
         this.doneAt = doneAt;
@@ -112,6 +118,10 @@ public class CompanyObligation extends AbstractAuditingEntity {
 
     public UUID getCompanyId() {
         return companyId;
+    }
+
+    public String getObligationCode() {
+        return obligationCode;
     }
 
     public UUID getObligationTypeId() {

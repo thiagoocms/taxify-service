@@ -82,7 +82,11 @@ public class ObligationTypeValidation extends AbstractCrudValidation<ObligationT
         if (source.length() > SOURCE_MAX || tooLong(body.sourceUrl(), SOURCE_MAX) || tooLong(body.revenueCode(), REVENUE_CODE_MAX)) {
             throw invalid();
         }
-        int offset = body.dueMonthOffset() == null ? 1 : body.dueMonthOffset();
+        // the deadline rule is the Fiscal's choice, with its source: the code never fills it in
+        if (body.dueMonthOffset() == null) {
+            throw invalid();
+        }
+        int offset = body.dueMonthOffset();
         if (offset < 0 || offset > MAX_OFFSET) {
             throw invalid();
         }
@@ -102,7 +106,7 @@ public class ObligationTypeValidation extends AbstractCrudValidation<ObligationT
         return new ObligationTypeDTO(body.id(), code, body.version(), name, body.kind(), body.periodicity(),
                 body.periodicity() == Periodicity.ANNUAL ? body.annualMonth() : null, body.dueRule(),
                 body.dueRule() == DueRule.FIXED_DAY ? body.dueDay() : null, offset,
-                body.dueRule() == DueRule.FIXED_DAY && body.nonBusinessDayRule() != null ? body.nonBusinessDayRule() : NonBusinessDayRule.NONE,
+                body.dueRule() == DueRule.FIXED_DAY ? body.nonBusinessDayRule() : NonBusinessDayRule.NONE,
                 body.regimes() == null ? List.of() : body.regimes().stream().distinct().toList(), uf, city, registrationUf,
                 body.defaultMode() == null ? ObligationMode.AUTO : body.defaultMode(), text(body.revenueCode()), source,
                 text(body.sourceUrl()), validFrom, validTo, null, null, null);
@@ -173,6 +177,9 @@ public class ObligationTypeValidation extends AbstractCrudValidation<ObligationT
     }
 
     private void checkRuleFields(ObligationTypeDTO body) {
+        if (body.dueRule() == DueRule.FIXED_DAY && body.nonBusinessDayRule() == null) {
+            throw invalid();
+        }
         if (body.dueRule() == DueRule.FIXED_DAY && (body.dueDay() == null || body.dueDay() < 1 || body.dueDay() > 31)) {
             throw invalid();
         }

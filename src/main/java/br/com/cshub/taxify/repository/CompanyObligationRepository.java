@@ -19,7 +19,7 @@ public interface CompanyObligationRepository extends AbstractJpaRepository<Compa
     @Query("select o from CompanyObligation o where o.companyId in :companyIds and o.competence = :competence and o.deleted = false")
     List<CompanyObligation> findOfCompanies(@Param("companyIds") Collection<UUID> companyIds, @Param("competence") LocalDate competence);
 
-    Optional<CompanyObligation> findByCompanyIdAndObligationTypeIdAndCompetenceAndDeletedIsFalse(UUID companyId,
-                                                                                               UUID obligationTypeId,
+    Optional<CompanyObligation> findByCompanyIdAndObligationCodeAndCompetenceAndDeletedIsFalse(UUID companyId,
+                                                                                               String obligationCode,
                                                                                                LocalDate competence);
 }

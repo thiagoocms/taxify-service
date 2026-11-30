@@ -23,6 +23,7 @@ import br.com.cshub.taxify.repository.SubscriptionRepository;
 import br.com.cshub.taxify.service.CompanyCertificateService;
 import br.com.cshub.taxify.service.FiscalXmlQueryService;
 import br.com.cshub.taxify.service.SefazManifestationScreenService;
+import br.com.cshub.taxify.service.obligation.ObligationPendencies;
 import br.com.cshub.taxify.service.taxclearance.TaxClearancePendencies;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -72,7 +73,7 @@ public class PendencyFinder {
     private final br.com.cshub.taxify.service.retention.RetentionCalculator retentionCalculator;
     private final br.com.cshub.taxify.repository.NfseAdnControlRepository adnControlRepository;
     private final TaxClearancePendencies taxClearancePendencies;
-    private final br.com.cshub.taxify.service.obligation.ObligationPendencies obligationPendencies;
+    private final ObligationPendencies obligationPendencies;
 
     public PendencyFinder(CompanyCertificateService certificateService, SefazDistControlRepository controlRepository,
                           SefazNoteSummaryRepository summaryRepository, GoodsInvoiceRepository documentRepository,
@@ -81,7 +82,7 @@ public class PendencyFinder {
                           br.com.cshub.taxify.service.retention.RetentionCalculator retentionCalculator,
                           br.com.cshub.taxify.repository.NfseAdnControlRepository adnControlRepository,
                           TaxClearancePendencies taxClearancePendencies,
-                          br.com.cshub.taxify.service.obligation.ObligationPendencies obligationPendencies) {
+                          ObligationPendencies obligationPendencies) {
         this.obligationPendencies = obligationPendencies;
         this.adnControlRepository = adnControlRepository;
         this.taxClearancePendencies = taxClearancePendencies;

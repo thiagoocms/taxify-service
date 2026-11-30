@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.obligation;
 
+import br.com.cshub.taxify.common.CurrentUserService;
 import br.com.cshub.taxify.domain.obligation.ObligationType;
 import br.com.cshub.taxify.dto.obligation.ObligationTypeDTO;
 import br.com.cshub.taxify.enumerated.ObligationTypeStatus;
@@ -35,11 +36,14 @@ public class ObligationTypeService {
     private final ObligationTypeValidation validation;
     private final MonthClosingAccess access;
     private final AuditorAware<String> auditorAware;
+    private final CurrentUserService currentUserService;
     private final Clock clock;
 
     public ObligationTypeService(ObligationTypeRepository repository, ObligationTypeMapper mapper,
                                  ObligationTypeValidation validation,
-                                 MonthClosingAccess access, AuditorAware<String> auditorAware, Clock clock) {
+                                 MonthClosingAccess access, AuditorAware<String> auditorAware,
+                                 CurrentUserService currentUserService, Clock clock) {
+        this.currentUserService = currentUserService;
         this.repository = repository;
         this.mapper = mapper;
         this.validation = validation;
@@ -105,11 +109,13 @@ public class ObligationTypeService {
         ObligationType draft = validation.checkExist(id);
         validation.checkDraft(draft);
         String by = auditorAware.getCurrentAuditor().orElse("system");
+        String byUserId = currentUserService.getCurrentUser().map(user -> user.getId().toString()).orElse(null);
         YearMonth lastOfPredecessor = YearMonth.from(draft.getValidFrom()).minusMonths(1);
         validation.checkConfirmable(draft).forEach(previous -> previous.endAt(lastOfPredecessor));
         draft.confirm(by, LocalDateTime.now(clock));
         repository.save(draft);
-        log.info("obligation-type.confirm id={} code={} version={} by={}", draft.getId(), draft.getCode(), draft.getVersion(), by);
+        log.info("obligation-type.confirm id={} code={} version={} byUserId={}", draft.getId(), draft.getCode(),
+                draft.getVersion(), byUserId);
         return mapper.toModel(draft);
     }
 }

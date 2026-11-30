@@ -132,13 +132,14 @@ public class ObligationLineService {
             BusinessCalendar calendar = calendars.computeIfAbsent(calendarKey(company), key -> calendarOf(holidays, company));
             for (ObligationType type : types) {
                 ObligationSettingMode setting = settingIn(settings.get(company.getId()), type.getCode(), competence);
-                if (!ObligationApplicability.applies(type.filters(), facts, regime, setting)) {
+                CompanyObligation marking = markings.get(markingKey(company.getId(), type.getCode()));
+                // a line the user already marked never disappears (FM-RN-03/06): a setting or a new catalog version does not undo it
+                if (marking == null && !ObligationApplicability.applies(type.filters(), facts, regime, setting)) {
                     continue;
                 }
                 EfiscoExtract extract = type.getDueRule() == DueRule.FROM_SOURCE ? extracts.get(company.getId()) : null;
                 LocalDate dueDate = DueDateCalculator.dueDate(type.terms(), competence, calendar,
                         extract == null ? null : extract.getDueDate()).orElse(null);
-                CompanyObligation marking = markings.get(markingKey(company.getId(), type.getId()));
                 ObligationStatus status = ObligationStatusResolver.resolve(marking == null ? null : marking.getStatus(), dueDate,
                         today, calendar, dueSoonDays, extract != null && paidAtSource(extract));
                 lines.get(company.getId()).add(new Line(company.getId(), type, competence, dueDate, status, marking, extract));
@@ -160,7 +161,7 @@ public class ObligationLineService {
     private Map<String, CompanyObligation> markings(List<UUID> ids, YearMonth competence) {
         Map<String, CompanyObligation> byKey = new HashMap<>();
         for (CompanyObligation marking : InListChunks.query(ids, chunk -> obligationRepository.findOfCompanies(chunk, competence.atDay(1)))) {
-            byKey.put(markingKey(marking.getCompanyId(), marking.getObligationTypeId()), marking);
+            byKey.put(markingKey(marking.getCompanyId(), marking.getObligationCode()), marking);
         }
         return byKey;
     }
@@ -225,8 +226,8 @@ public class ObligationLineService {
         return due != null && paid != null && due.signum() > 0 && paid.compareTo(due) >= 0;
     }
 
-    private static String markingKey(UUID companyId, UUID typeId) {
-        return companyId + "|" + typeId;
+    private static String markingKey(UUID companyId, String code) {
+        return companyId + "|" + code;
     }
 
     private static final Comparator<Line> BY_DEADLINE = Comparator

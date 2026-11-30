@@ -35,6 +35,7 @@ public class MonthClosingValidation {
     static final String NOT_APPLICABLE = "error.obligation.not.applicable";
     static final String TYPE_NOT_FOUND = "error.obligation.type.not.found";
     static final String CONFLICT = "error.obligation.conflict";
+    static final String SETTING_CONFLICT = "error.obligation.setting.conflict";
 
     private static final Pattern AMOUNT = Pattern.compile("\\d{1,15}(\\.\\d{1,2})?");
 
@@ -104,6 +105,11 @@ public class MonthClosingValidation {
 
     public ResourceNotFoundException typeNotFound() {
         return new ResourceNotFoundException(TYPE_NOT_FOUND, messageService.getMessage(TYPE_NOT_FOUND));
+    }
+
+    /** 409: another writer made the same setting at the same time. */
+    public ConflictException settingConflict() {
+        return new ConflictException(SETTING_CONFLICT, messageService.getMessage(SETTING_CONFLICT));
     }
 
     /** 409 with the version now stored ({@code null} when there is no marking) at the top of the body. */

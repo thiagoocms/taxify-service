@@ -221,16 +221,28 @@ class MonthClosingIntegrationTest {
 
         assertThat(boardDueDate(simples, "2026-11")).isEqualTo("2026-12-25");
         assertThat(boardDueDate(simples, "2026-10")).isEqualTo("2026-11-20");
-        JsonNode versions = it.ok(get(CATALOG), csadmin);
-        JsonNode old = versions.valueStream().filter(node -> node.get("version").asInt() == 1 && "IT_PGDAS_D".equals(node.get("code").asText()))
-                .findFirst().orElseThrow();
-        assertThat(old.get("validTo").asText()).isEqualTo("2026-10-01");
-        assertThat(old.get("confirmedBy").asText()).isNotBlank();
+        // FM-RN-06: the marking belongs to the obligation, not to a version: it is still DONE under version 2, no pendency comes back
+        // and marking again updates the same row instead of making a second one
+        assertThat(line("2026-11", simples, "IT_PGDAS_D").get("status").asText()).isEqualTo("DONE");
+        assertThat(line("2026-11", simples, "IT_PGDAS_D").get("amount").asText()).isEqualTo("100.00");
         // the marking made under version 1 keeps its snapshot
         assertThat(jdbc.queryForObject("SELECT due_date FROM company_obligations WHERE company_id = ?", java.sql.Date.class, simples).toString())
                 .isEqualTo("2026-12-21");
         assertThat(jdbc.queryForObject("SELECT obligation_version FROM company_obligations WHERE company_id = ?", Integer.class, simples))
                 .isEqualTo(1);
+        clock.set(LocalDateTime.of(2026, 12, 30, 9, 0));
+        assertThat(types(pendencyFinder.find(companyRepository.findById(UUID.fromString(simples)).orElseThrow())))
+                .doesNotContain("OBLIGATION_OVERDUE");
+        clock.set(NOW);
+        mark(simples, "IT_PGDAS_D", "2026-11", "{\"status\":\"DONE\",\"amount\":\"150.00\",\"version\":0}", fiscal);
+        assertThat(count(simples)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT obligation_version FROM company_obligations WHERE company_id = ?", Integer.class, simples))
+                .as("the snapshot follows the last marking").isEqualTo(2);
+        JsonNode versions = it.ok(get(CATALOG), csadmin);
+        JsonNode old = versions.valueStream().filter(node -> node.get("version").asInt() == 1 && "IT_PGDAS_D".equals(node.get("code").asText()))
+                .findFirst().orElseThrow();
+        assertThat(old.get("validTo").asText()).isEqualTo("2026-10-01");
+        assertThat(old.get("confirmedBy").asText()).isNotBlank();
     }
 
     @Test
@@ -359,6 +371,59 @@ class MonthClosingIntegrationTest {
         assertThat(boardCodes(it.ok(get(BOARD).param("competence", "2026-11"), admin), simples)).contains("IT_PGDAS_D");
         assertThat(status(it.call(put(BASE + "/companies/" + simples + "/obligation-settings").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"obligationCode\":\"IT_NOPE\",\"mode\":\"NEVER\"}"), admin))).isEqualTo(404);
+    }
+
+    /** FM-RN-03: a NEVER setting with a past start never takes out a line the user already marked. */
+    @Test
+    void aRetroactiveNeverSettingKeepsTheMarkedLine() throws Exception {
+        confirm(create(def("IT_PGDAS_D", "PGDAS-D", "FIXED_DAY", 20, "NEXT", List.of("SIMPLES_NACIONAL"), null, "AUTO", "2026-01")));
+        mark(simples, "IT_PGDAS_D", "2026-10", "{\"status\":\"DONE\"}", fiscal);
+        String never = "{\"obligationCode\":\"IT_PGDAS_D\",\"mode\":\"NEVER\",\"fromCompetence\":\"2026-01\"}";
+        it.ok(put(BASE + "/companies/" + simples + "/obligation-settings").contentType(MediaType.APPLICATION_JSON).content(never), admin);
+
+        assertThat(line("2026-10", simples, "IT_PGDAS_D").get("status").asText()).as("marked: stays").isEqualTo("DONE");
+        assertThat(boardCodes(it.ok(get(BOARD).param("competence", "2026-09"), admin), simples)).as("unmarked: out").isEmpty();
+        assertThat(boardCodes(it.ok(get(BOARD).param("competence", "2026-11"), admin), simples)).isEmpty();
+    }
+
+    /** A double click on the same new setting never ends in a 500: one wins, the other is a 409 or an update. */
+    @Test
+    void twoWritersOfTheSameSettingNeverGetA500() throws Exception {
+        confirm(create(def("IT_DCTFWEB", "DCTFWeb", "LAST_BUSINESS_DAY", null, "NONE", List.of(), null, "OPT_IN", "2026-01")));
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            CyclicBarrier barrier = new CyclicBarrier(2);
+            Callable<Integer> writer = () -> {
+                barrier.await();
+                return status(it.call(put(BASE + "/companies/" + simples + "/obligation-settings").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"obligationCode\":\"IT_DCTFWEB\",\"mode\":\"ALWAYS\",\"fromCompetence\":\"2026-11\"}"), admin));
+            };
+            List<Future<Integer>> results = List.of(pool.submit(writer), pool.submit(writer));
+            for (Future<Integer> result : results) {
+                assertThat(result.get()).isIn(200, 409);
+            }
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM company_obligation_settings WHERE company_id = ?", Integer.class, simples))
+                    .isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /** The deadline rule is the Fiscal's choice: the offset and, for a fixed day, the non-business-day rule are mandatory. */
+    @Test
+    void theDeadlineRuleIsNeverFilledInByTheCode() throws Exception {
+        ObjectNode noOffset = def("IT_PGDAS_D", "PGDAS-D", "FIXED_DAY", 20, "NEXT", List.of(), null, "AUTO", "2026-01");
+        noOffset.remove("dueMonthOffset");
+        MvcResult a = it.call(post(CATALOG).contentType(MediaType.APPLICATION_JSON).content(noOffset.toString()), csadmin);
+        assertThat(status(a)).isEqualTo(400);
+        assertThat(it.code(a)).isEqualTo("error.obligation.type.invalid");
+        ObjectNode noRule = def("IT_PGDAS_D", "PGDAS-D", "FIXED_DAY", 20, "NEXT", List.of(), null, "AUTO", "2026-01");
+        noRule.remove("nonBusinessDayRule");
+        assertThat(status(it.call(post(CATALOG).contentType(MediaType.APPLICATION_JSON).content(noRule.toString()), csadmin))).isEqualTo(400);
+        // for the other kinds of rule it does not apply and is stored as NONE
+        ObjectNode lastDay = def("IT_DCTFWEB", "DCTFWeb", "LAST_BUSINESS_DAY", null, "NONE", List.of(), null, "AUTO", "2026-01");
+        lastDay.remove("nonBusinessDayRule");
+        assertThat(status(it.call(post(CATALOG).contentType(MediaType.APPLICATION_JSON).content(lastDay.toString()), csadmin))).isEqualTo(201);
     }
 
     @Test

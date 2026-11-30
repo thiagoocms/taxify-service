@@ -83,8 +83,9 @@ public class CompanyObligationSettingService {
         try {
             repository.saveAndFlush(setting);
         } catch (DataIntegrityViolationException e) {
-            // two writers of the same (company, obligation, competence): the other one wins, the reading below shows it
+            // two writers of the same (company, obligation, competence), e.g. a double click: the transaction is lost, the client rereads
             log.info("month-closing.setting.concurrent company={}", setting.getCompanyId());
+            throw validation.settingConflict();
         }
     }
 

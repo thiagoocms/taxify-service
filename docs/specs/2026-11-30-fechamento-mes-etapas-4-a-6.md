@@ -460,6 +460,10 @@ apuração pelo cache existente. Sem N+1. A ficha usa o detalhe da apuração (u
 | `EFD_ICMS_IPI_PE` | Regime normal de ICMS (cadastro a definir), IE em PE | a definir | Decreto PE 44.650/2017; Portaria SF 126/2018 | P-FM-03 |
 | `DSR_E_RECIFE`, `ISS_RECIFE` | Município 2611606 | a definir | Decreto Recife 28.048/2014; Portaria SEFIN 12/2026 | P-FM-05 |
 
+**Convenção do código de receita do Presumido (FM-RN-12):** a ficha só mostra o `revenue_code` de PIS e COFINS se o catálogo tiver uma obrigação `CONFIRMED` de código `DARF_PIS` / `DARF_COFINS` com `revenue_code` preenchido (o Fiscal cadastra com a norma). Sem ela, a linha sai sem código.
+
+**Pergunta ao Fiscal (obrigação anual, ex.: `INFO_ANUAL_SN`):** o filtro de regime vale o do mês `annual_month` (como está implementado: a obrigação aparece na competência `annual_month` e usa o regime dessa competência) ou o do ano de referência (dezembro do ano anterior)? Confirmar antes de confirmar a obrigação anual.
+
 ## 5. Fases seguintes (em especificação; detalhar antes do dev)
 
 ### F2. Acessórias: leitura das entregas (esforço M)
