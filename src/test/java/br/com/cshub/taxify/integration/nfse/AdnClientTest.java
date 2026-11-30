@@ -57,6 +57,38 @@ class AdnClientTest {
     }
 
     @Test
+    void e2220AloneIsNothingNew() throws Exception {
+        String body = """
+                {"StatusProcessamento":"REJEICAO","LoteDFe":null,"Erros":[{"Codigo":"E2220","Descricao":"Nenhum documento localizado"}]}""";
+        for (int http : new int[] {404, 200}) {
+            AdnResponse response = client.parse(http, body.getBytes(StandardCharsets.UTF_8));
+            assertThat(response.errors()).containsExactly("E2220 Nenhum documento localizado");
+            assertThat(response.nothingNew()).isTrue();
+            assertThat(response.failed()).isFalse();
+        }
+    }
+
+    @Test
+    void e2220WithAnotherErrorIsAFailure() throws Exception {
+        AdnResponse response = client.parse(400, """
+                {"Erros":[{"Codigo":"E2220","Descricao":"Nenhum documento localizado"},{"Codigo":"E1235","Descricao":"Outro"}]}
+                """.getBytes(StandardCharsets.UTF_8));
+        assertThat(response.nothingNew()).isFalse();
+        assertThat(response.failed()).isTrue();
+    }
+
+    @Test
+    void documentsAreNeverLostWithE2220() throws Exception {
+        String body = """
+                {"StatusProcessamento":"DOCUMENTOS_LOCALIZADOS","LoteDFe":[{"NSU":5,"ChaveAcesso":"x","TipoDocumento":"NFSE","ArquivoXml":"%s"}],
+                 "Erros":[{"Codigo":"E2220","Descricao":"Nenhum documento localizado"}]}""".formatted(gzipBase64("<NFSe/>"));
+        AdnResponse response = client.parse(200, body.getBytes(StandardCharsets.UTF_8));
+        assertThat(response.documents()).hasSize(1);
+        assertThat(response.nothingNew()).isFalse();
+        assertThat(response.failed()).isFalse();
+    }
+
+    @Test
     void nothingFoundRejectionAndThrottling() throws Exception {
         AdnResponse none = client.parse(404, """
                 {"StatusProcessamento":"NENHUM_DOCUMENTO_LOCALIZADO","LoteDFe":[]}""".getBytes(StandardCharsets.UTF_8));

@@ -26,8 +26,21 @@ public record AdnResponse(int httpStatus, String status, List<Document> document
         }
     }
 
+    /** Error code the ADN uses to say "no document found" (it comes in the error list, not always as a status). */
+    public static final String NO_DOCUMENT_ERROR = "E2220";
+
     public boolean nothingNew() {
-        return NONE.equalsIgnoreCase(status) || (documents.isEmpty() && errors.isEmpty() && httpStatus / 100 == 2);
+        return NONE.equalsIgnoreCase(status) || onlyNoDocumentError() || (documents.isEmpty() && errors.isEmpty() && httpStatus / 100 == 2);
+    }
+
+    /** True when there are no documents and every error is E2220 (compared by code, not by text). */
+    public boolean onlyNoDocumentError() {
+        return documents.isEmpty() && !errors.isEmpty() && errors.stream().allMatch(AdnResponse::isNoDocumentError);
+    }
+
+    private static boolean isNoDocumentError(String error) {
+        String trimmed = error == null ? "" : error.strip();
+        return trimmed.equals(NO_DOCUMENT_ERROR) || trimmed.startsWith(NO_DOCUMENT_ERROR + " ");
     }
 
     /** Asked too often (HTTP 429) - wait before the next run. */
@@ -36,6 +49,9 @@ public record AdnResponse(int httpStatus, String status, List<Document> document
     }
 
     public boolean failed() {
+        if (onlyNoDocumentError()) {
+            return false;
+        }
         return REJECTED.equalsIgnoreCase(status) || (!errors.isEmpty() && documents.isEmpty())
                 || (httpStatus >= 400 && !nothingNew() && !throttled());
     }
