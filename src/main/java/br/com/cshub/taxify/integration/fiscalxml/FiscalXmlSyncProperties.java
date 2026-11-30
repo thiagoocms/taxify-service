@@ -46,6 +46,37 @@ public class FiscalXmlSyncProperties {
     private int previousMonthDays = 10;
     /** TAXIFY_SIEG_NFSE_COUNT_GATE - off, shadow (default) or on: see {@link ServiceInvoiceCountGate}. */
     private ServiceInvoiceCountGate serviceInvoiceCountGate = ServiceInvoiceCountGate.SHADOW;
+    /**
+     * TAXIFY_SIEG_PERIOD_CTE_ENABLED - the period mode also brings the company's CT-e (stage SIEG_CTE, as issuer and as
+     * recipient), for the firms not replaced by the NSU. Off by default (rollout).
+     */
+    private boolean periodCteEnabled;
+    /**
+     * TAXIFY_SIEG_PERIOD_NFCE_ENABLED - the period mode also brings the company's NFC-e (stage SIEG_NFCE, as issuer and as
+     * recipient), for the firms not replaced by the NSU. Off by default (rollout).
+     */
+    private boolean periodNfceEnabled;
+
+    public boolean isPeriodCteEnabled() {
+        return periodCteEnabled;
+    }
+
+    public void setPeriodCteEnabled(boolean periodCteEnabled) {
+        this.periodCteEnabled = periodCteEnabled;
+    }
+
+    public boolean isPeriodNfceEnabled() {
+        return periodNfceEnabled;
+    }
+
+    public void setPeriodNfceEnabled(boolean periodNfceEnabled) {
+        this.periodNfceEnabled = periodNfceEnabled;
+    }
+
+    /** Whether the period mode brings {@code type} too. */
+    public boolean isPeriodEnabled(PeriodDocumentType type) {
+        return type == PeriodDocumentType.CTE ? periodCteEnabled : periodNfceEnabled;
+    }
 
     public int getPreviousMonthDays() {
         return previousMonthDays;

@@ -24,6 +24,8 @@ import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlSyncRequest;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlSyncResult;
 import br.com.cshub.taxify.integration.fiscalxml.ProviderCallContext;
 import br.com.cshub.taxify.integration.fiscalxml.ProviderCallPurpose;
+import br.com.cshub.taxify.integration.fiscalxml.PeriodDocumentType;
+import br.com.cshub.taxify.integration.fiscalxml.PeriodDocumentsResult;
 import br.com.cshub.taxify.repository.CompanyRepository;
 import br.com.cshub.taxify.repository.FiscalXmlSyncControlRepository;
 import br.com.cshub.taxify.repository.SubscriptionRepository;
@@ -119,7 +121,8 @@ public class FiscalXmlSyncScheduler {
     static final int SENTINEL_PREVIOUS_MONTH_DAYS = 10;
     /** NSU-RN-15: what the period mode stops doing for a firm in the NSU mode (the recovery stays). */
     static final List<CaptureStage> STAGES_REPLACED_BY_NSU = List.of(CaptureStage.SIEG_RECEIVED, CaptureStage.SIEG_ISSUED,
-            CaptureStage.SIEG_EVENTS_RECEIVED, CaptureStage.SIEG_EVENTS_ISSUED, CaptureStage.SIEG_NFSE);
+            CaptureStage.SIEG_EVENTS_RECEIVED, CaptureStage.SIEG_EVENTS_ISSUED, CaptureStage.SIEG_NFSE, CaptureStage.SIEG_CTE,
+            CaptureStage.SIEG_NFCE);
 
     private final CompanyRepository companyRepository;
     private final FiscalXmlSyncControlRepository syncControlRepository;
@@ -526,17 +529,26 @@ public class FiscalXmlSyncScheduler {
         CaptureCounts counts = countsOf(control);
         ProviderCallContext.priority(forced, () -> {
             Map<FiscalXmlSide, Integer> serviceInvoiceCounts = new EnumMap<>(FiscalXmlSide.class);
+            Map<FiscalXmlSide, FiscalXmlSyncResult> sideResults = new EnumMap<>(FiscalXmlSide.class);
             for (FiscalXmlSide side : FiscalXmlSide.values()) {
                 boolean firstToday = !today.equals(checkedDay(control, counts, side));
-                Integer count = ProviderCallContext.call(ProviderCallPurpose.PAGE,
+                FiscalXmlSyncResult result = ProviderCallContext.call(ProviderCallPurpose.PAGE,
                         () -> syncSide(provider, control, counts, side, today, forced));
-                if (count != null) {
-                    serviceInvoiceCounts.put(side, count);
+                if (result != null) {
+                    sideResults.put(side, result);
+                    if (result.serviceInvoiceCount() != null) {
+                        serviceInvoiceCounts.put(side, result.serviceInvoiceCount());
+                    }
                 }
                 if (firstToday) {
                     ProviderCallContext.run(ProviderCallPurpose.PREVIOUS, () -> checkPreviousMonth(provider, control, side, today));
                 }
                 ProviderCallContext.run(ProviderCallPurpose.EVENTS, () -> refreshEventsOncePerDay(provider, control, side, today));
+            }
+            for (PeriodDocumentType type : PeriodDocumentType.values()) {
+                if (properties.isPeriodEnabled(type)) {
+                    ProviderCallContext.run(type.purpose(), () -> syncPeriodDocuments(provider, control, type, today, sideResults));
+                }
             }
             // the issued side's NF-e count filters by CnpjEmit, the received side's by CnpjDest
             ProviderCallContext.run(ProviderCallPurpose.NFSE, () -> syncServiceInvoicesOncePerDay(provider, control, today,
@@ -742,8 +754,85 @@ public class FiscalXmlSyncScheduler {
         }
     }
 
-    /** @return the provider's NFS-e count for the side's window when this sync counted; null otherwise */
-    private Integer syncSide(FiscalXmlProvider provider, FiscalXmlSyncControl control, CaptureCounts counts, FiscalXmlSide side,
+    /**
+     * The CT-e or the NFC-e of the period mode (stage {@link PeriodDocumentType#stage()}): both sides of the current month,
+     * with the count each NF-e side of this attempt already got (none = the provider reuses a count of today or counts by
+     * itself), then, up to day {@link FiscalXmlSyncProperties#getPreviousMonthDays()}, the previous month (at most once a
+     * day), then the daily sweep of their events. One result for the stage; a failure stops the stage for this attempt
+     * (the next turn tries again) and never the company's other stages.
+     */
+    void syncPeriodDocuments(FiscalXmlProvider provider, FiscalXmlSyncControl control, PeriodDocumentType type, LocalDate today,
+                             Map<FiscalXmlSide, FiscalXmlSyncResult> sideResults) {
+        UUID companyId = control.getCompany().getId();
+        int persistedNew = 0;
+        int parseErrors = 0;
+        boolean countFailed = false;
+        try {
+            List<LocalDate[]> windows = new ArrayList<>();
+            windows.add(new LocalDate[]{today.withDayOfMonth(1), today});
+            if (today.getDayOfMonth() <= properties.getPreviousMonthDays()) {
+                LocalDate previous = today.minusMonths(1).withDayOfMonth(1);
+                windows.add(new LocalDate[]{previous, previous.withDayOfMonth(previous.lengthOfMonth())});
+            }
+            for (LocalDate[] window : windows) {
+                boolean current = window[1].equals(today);
+                for (FiscalXmlSide side : FiscalXmlSide.values()) {
+                    FiscalXmlSyncResult known = current ? sideResults.get(side) : null;
+                    PeriodDocumentsResult result = provider.syncPeriodDocuments(companyId, type, side, window[0], window[1],
+                            known == null ? null : known.countOf(type));
+                    if (result == null) {
+                        return; // the provider does not bring the type: nothing recorded
+                    }
+                    persistedNew += result.persistedNew();
+                    parseErrors += result.parseErrors();
+                    countFailed |= result.countFailed();
+                }
+            }
+            refreshPeriodEventsOncePerDay(provider, control, type, today);
+        } catch (Exception e) {
+            log.warn("Period {} sync failed for company {} - tried again on the next turn: {}", type, companyId,
+                    e.getClass().getSimpleName());
+            recordSiegFailure(control, type.stage(), e);
+            return;
+        }
+        if (persistedNew > 0) {
+            log.info("Period {} of company {}: {} new", type, companyId, persistedNew);
+        }
+        if (countFailed) {
+            stageRecorder.success(companyId, type.stage(), CaptureFailureCode.SIEG_COUNT_FAILED, null);
+        } else if (parseErrors > 0) {
+            stageRecorder.success(companyId, type.stage(), CaptureFailureCode.XML_PARSE_ERRORS, parseErrors);
+        } else {
+            stageRecorder.success(companyId, type.stage());
+        }
+    }
+
+    /** Once a day per type: both sides' documents of the last {@link #EVENT_LOOKBACK_DAYS} days, again with their events. */
+    private void refreshPeriodEventsOncePerDay(FiscalXmlProvider provider, FiscalXmlSyncControl control, PeriodDocumentType type,
+                                               LocalDate today) {
+        LocalDate lastChecked = type == PeriodDocumentType.CTE ? control.getCteEventsCheckedOn() : control.getNfceEventsCheckedOn();
+        if (today.equals(lastChecked)) {
+            return;
+        }
+        UUID companyId = control.getCompany().getId();
+        int events = 0;
+        for (FiscalXmlSide side : FiscalXmlSide.values()) {
+            events += provider.refreshPeriodDocumentEvents(companyId, type, side, today.minusDays(EVENT_LOOKBACK_DAYS), today);
+        }
+        if (type == PeriodDocumentType.CTE) {
+            syncControlRepository.markCteEventsChecked(control.getId(), today);
+            control.setCteEventsCheckedOn(today);
+        } else {
+            syncControlRepository.markNfceEventsChecked(control.getId(), today);
+            control.setNfceEventsCheckedOn(today);
+        }
+        if (events > 0) {
+            log.info("Event sweep of the period {} for company {}: {} new events", type, companyId, events);
+        }
+    }
+
+    /** @return the side's result when this sync ran (its NFS-e, CT-e and NFC-e counts when it counted); null when skipped */
+    private FiscalXmlSyncResult syncSide(FiscalXmlProvider provider, FiscalXmlSyncControl control, CaptureCounts counts, FiscalXmlSide side,
                              LocalDate today, boolean forced) {
         Company company = control.getCompany();
         SideState state = SideState.of(counts, side, YearMonth.from(today));
@@ -785,7 +874,7 @@ public class FiscalXmlSyncScheduler {
         } else {
             stageRecorder.success(company.getId(), stage);
         }
-        return result.serviceInvoiceCount();
+        return result;
     }
 
     /**

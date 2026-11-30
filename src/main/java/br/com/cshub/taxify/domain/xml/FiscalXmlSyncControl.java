@@ -49,6 +49,30 @@ public class FiscalXmlSyncControl extends AbstractAuditingEntity {
     @Column(name = "service_invoices_checked_on")
     private LocalDate serviceInvoicesCheckedOn;
 
+    /** Day of the last sweep of the CT-e events of the period mode (null = never). */
+    @Column(name = "cte_events_checked_on")
+    private LocalDate cteEventsCheckedOn;
+
+    /** Day of the last sweep of the NFC-e events of the period mode (null = never). */
+    @Column(name = "nfce_events_checked_on")
+    private LocalDate nfceEventsCheckedOn;
+
+    public LocalDate getCteEventsCheckedOn() {
+        return cteEventsCheckedOn;
+    }
+
+    public void setCteEventsCheckedOn(LocalDate cteEventsCheckedOn) {
+        this.cteEventsCheckedOn = cteEventsCheckedOn;
+    }
+
+    public LocalDate getNfceEventsCheckedOn() {
+        return nfceEventsCheckedOn;
+    }
+
+    public void setNfceEventsCheckedOn(LocalDate nfceEventsCheckedOn) {
+        this.nfceEventsCheckedOn = nfceEventsCheckedOn;
+    }
+
     public LocalDateTime getLastAttemptAt() {
         return lastAttemptAt;
     }

@@ -19,6 +19,10 @@ public enum ProviderCallPurpose {
     EVENTS,
     /** The service invoices (NFS-e): their count and their pages. */
     NFSE,
+    /** The CT-e of the period mode (count, pages and the daily sweep of their events). */
+    CTE,
+    /** The NFC-e of the period mode (count, pages and the daily sweep of their events). */
+    NFCE,
     /** The recovery of the months a blocked firm missed (QA-02). */
     RECOVERY,
     /** Any call of a "Sincronizar agora" attempt (CP-RN-15) - wins over the stage's own purpose. */
