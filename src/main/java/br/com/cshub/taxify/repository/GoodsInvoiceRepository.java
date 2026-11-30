@@ -34,9 +34,11 @@ public interface GoodsInvoiceRepository extends AbstractJpaRepository<GoodsInvoi
 
     /**
      * What a provider itself delivered of a sync side in a window, in the period mode (SIEG's skip and the side's
-     * "importado", B1): the note has the origin {@code source} with {@code retrieval_mode = PERIOD} (spec 3.10).
+     * "importado", B1): the note has the origin {@code source} with {@code retrieval_mode = PERIOD} (spec 3.10). NF-e only
+     * (model 55): the NF-e download (TipoXml 1) pages over NF-e, and the NFC-e the period mode also brings (stage
+     * SIEG_NFCE) have their own skip - counting them here would push the NF-e page past notes never delivered.
      */
-    @Query("select count(d) from GoodsInvoice d where d.company.id = :companyId"
+    @Query("select count(d) from Nfe d where d.company.id = :companyId"
             + " and d.issueDate >= :from and d.issueDate < :to" + SIDE
             + " and exists (select s.id from FiscalDocumentSource s where s.document = d and s.source = :source"
             + "             and s.retrievalMode = :mode)")

@@ -6,9 +6,13 @@ import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlProvider;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlSide;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlSyncRequest;
 import br.com.cshub.taxify.integration.fiscalxml.FiscalXmlSyncResult;
+import br.com.cshub.taxify.integration.fiscalxml.PeriodDocumentType;
+import br.com.cshub.taxify.integration.fiscalxml.PeriodDocumentsResult;
 import br.com.cshub.taxify.service.FiscalXmlIntegrationService;
 import br.com.cshub.taxify.service.ServiceInvoiceService;
+import br.com.cshub.taxify.service.SiegPeriodDocumentService;
 import br.com.cshub.taxify.service.SiegReconciliationService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -28,6 +32,16 @@ public class SiegFiscalXmlProvider implements FiscalXmlProvider {
     private final SiegProperties properties;
     private final ServiceInvoiceService serviceInvoiceService;
     private final SiegReconciliationService reconciliationService;
+    /** CT-e and NFC-e of the period mode; null = not brought (tests built without it). */
+    private SiegPeriodDocumentService periodDocumentService;
+
+    @Autowired
+    public SiegFiscalXmlProvider(FiscalXmlIntegrationService integrationService, SiegProperties properties,
+                                 ServiceInvoiceService serviceInvoiceService, SiegReconciliationService reconciliationService,
+                                 SiegPeriodDocumentService periodDocumentService) {
+        this(integrationService, properties, serviceInvoiceService, reconciliationService);
+        this.periodDocumentService = periodDocumentService;
+    }
 
     public SiegFiscalXmlProvider(FiscalXmlIntegrationService integrationService, SiegProperties properties,
                                  ServiceInvoiceService serviceInvoiceService, SiegReconciliationService reconciliationService) {
@@ -60,8 +74,10 @@ public class SiegFiscalXmlProvider implements FiscalXmlProvider {
                 : integrationService.syncSideFromSieg(filter, request.knownPending());
         XmlDownloadResultDTO result = outcome.result();
         int reconciled = reconciliationService.reconcile(outcome.reconciliation());
+        SiegDocumentCounts counts = outcome.counts();
         return new FiscalXmlSyncResult(result.totalPersistedNew() + reconciled, result.totalDuplicatedSkipped(),
-                result.totalParseErrors(), outcome.countFailed(), outcome.serviceInvoiceCount());
+                result.totalParseErrors(), outcome.countFailed(), outcome.serviceInvoiceCount(),
+                counts == null ? null : counts.cteOrZero(), counts == null ? null : counts.nfceOrZero());
     }
 
     @Override
@@ -88,6 +104,18 @@ public class SiegFiscalXmlProvider implements FiscalXmlProvider {
     @Override
     public Optional<Integer> countShortfall(UUID companyId, FiscalXmlSide side, LocalDate from, LocalDate to) {
         return integrationService.countSiegShortfall(companyId, side, from, to);
+    }
+
+    @Override
+    public PeriodDocumentsResult syncPeriodDocuments(UUID companyId, PeriodDocumentType type, FiscalXmlSide side, LocalDate from,
+                                                     LocalDate to, Integer knownCount) {
+        return periodDocumentService == null ? null : periodDocumentService.sync(companyId, type, side, from, to, knownCount);
+    }
+
+    @Override
+    public int refreshPeriodDocumentEvents(UUID companyId, PeriodDocumentType type, FiscalXmlSide side, LocalDate from,
+                                           LocalDate to) {
+        return periodDocumentService == null ? 0 : periodDocumentService.refreshEvents(companyId, type, side, from, to);
     }
 
     @Override

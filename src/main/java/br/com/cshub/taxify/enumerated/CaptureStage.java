@@ -11,6 +11,10 @@ public enum CaptureStage {
     SIEG_EVENTS_ISSUED(CaptureChannel.SIEG),
     SIEG_NFSE(CaptureChannel.SIEG),
     SIEG_RECOVERY(CaptureChannel.SIEG),
+    /** CT-e do SIEG pelo período (emitente e destinatário), com TAXIFY_SIEG_PERIOD_CTE_ENABLED. */
+    SIEG_CTE(CaptureChannel.SIEG),
+    /** NFC-e do SIEG pelo período (emitente e destinatário), com TAXIFY_SIEG_PERIOD_NFCE_ENABLED. */
+    SIEG_NFCE(CaptureChannel.SIEG),
     SEFAZ_DIST(CaptureChannel.SEFAZ),
     /** CT-e pela SEFAZ (CTD-RN-20). */
     SEFAZ_CTE_DIST(CaptureChannel.SEFAZ_CTE),

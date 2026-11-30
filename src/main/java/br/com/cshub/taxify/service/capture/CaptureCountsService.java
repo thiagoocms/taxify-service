@@ -45,6 +45,13 @@ public class CaptureCountsService {
         return CaptureCounts.siegNfe(company, repository.findOfCompany(company.getId(), ProviderKey.SIEG, FiscalDocumentType.NFE));
     }
 
+    /** The SIEG counts of another type of the company (CT-e, NFC-e of the period mode), every month. */
+    @Transactional(readOnly = true)
+    public CaptureCounts sieg(Company company, FiscalDocumentType documentType) {
+        return CaptureCounts.of(company, ProviderKey.SIEG, documentType,
+                repository.findOfCompany(company.getId(), ProviderKey.SIEG, documentType));
+    }
+
     /**
      * Writes the rows the counts created or changed: a row already stored is updated as an entity; a row created now
      * goes as an atomic upsert ({@link CapturePeriodCountRepository#upsert}) - two writers creating the same month

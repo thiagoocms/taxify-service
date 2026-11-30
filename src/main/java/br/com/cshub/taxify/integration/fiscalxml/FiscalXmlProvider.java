@@ -67,6 +67,28 @@ public interface FiscalXmlProvider {
         return null;
     }
 
+    /**
+     * The company's {@code type} documents of one side issued in [from, to] (at most a month): one page after what the
+     * provider already delivered of them, only when its count says there is more - {@code knownCount} is the count this
+     * attempt already has for the same side and window (null = unknown, the provider counts by itself or reuses a count
+     * of today). Null = this provider does not bring the type (the stage records nothing).
+     */
+    default PeriodDocumentsResult syncPeriodDocuments(UUID companyId, PeriodDocumentType type, FiscalXmlSide side,
+                                                      LocalDate from, LocalDate to, Integer knownCount) {
+        return null;
+    }
+
+    /**
+     * The daily sweep of the events (a cancellation after the import) of one side's {@code type} documents issued in
+     * [from, to]. Providers without it do nothing.
+     *
+     * @return new events stored
+     */
+    default int refreshPeriodDocumentEvents(UUID companyId, PeriodDocumentType type, FiscalXmlSide side, LocalDate from,
+                                            LocalDate to) {
+        return 0;
+    }
+
     /** One page of a past period's notes, outside the regular bookkeeping. {@code lastPage}: nothing more to ask. */
     record RecoveryPage(int notes, int persistedNew, boolean lastPage) {
     }

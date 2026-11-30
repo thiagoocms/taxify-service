@@ -1,7 +1,9 @@
 package br.com.cshub.taxify.repository;
 
 import br.com.cshub.taxify.common.AbstractJpaRepository;
+import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocument;
+import br.com.cshub.taxify.enumerated.RetrievalMode;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
@@ -95,4 +97,37 @@ public interface FiscalDocumentRepository extends AbstractJpaRepository<FiscalDo
             + " order by cast(d.id as String)")
     List<FiscalDocument> findPurgeCandidates(@Param("cutoff") LocalDateTime cutoff, @Param("afterId") String afterId,
                                              Pageable pageable);
+
+    /** The company's side: it issued the document ({@code company_role = ISSUER}) or not. */
+    String SIDE = " and ((:issued = true and d.companyRole = br.com.cshub.taxify.enumerated.CompanyDocumentRole.ISSUER)"
+            + " or (:issued = false and d.companyRole <> br.com.cshub.taxify.enumerated.CompanyDocumentRole.ISSUER))";
+    String DELIVERED_BY = " and exists (select s.id from FiscalDocumentSource s where s.document = d and s.source = :source"
+            + " and s.retrievalMode = :mode)";
+
+    /**
+     * What a provider itself delivered of the CT-e of a side in a window [from, to), in the period mode - the skip and the
+     * "importado" of the stage SIEG_CTE (same meaning as the NF-e's, B1). Index idx on company and type, then the date.
+     */
+    @Query("select count(d) from Cte d where d.company.id = :companyId and d.issueDate >= :from and d.issueDate < :to" + SIDE
+            + DELIVERED_BY)
+    long countCteDeliveredBy(@Param("companyId") UUID companyId, @Param("issued") boolean issued,
+                             @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                             @Param("source") DocumentSourceKey source, @Param("mode") RetrievalMode mode);
+
+    /** The same for the NFC-e (stage SIEG_NFCE). */
+    @Query("select count(d) from Nfce d where d.company.id = :companyId and d.issueDate >= :from and d.issueDate < :to" + SIDE
+            + DELIVERED_BY)
+    long countNfceDeliveredBy(@Param("companyId") UUID companyId, @Param("issued") boolean issued,
+                              @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                              @Param("source") DocumentSourceKey source, @Param("mode") RetrievalMode mode);
+
+    /** Whether a side has a CT-e issued in the window - the daily sweep of their events asks the provider only then (A2). */
+    @Query("select count(d) > 0 from Cte d where d.company.id = :companyId and d.issueDate >= :from and d.issueDate < :to" + SIDE)
+    boolean existsCteIssuedBetween(@Param("companyId") UUID companyId, @Param("issued") boolean issued,
+                                   @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /** The same for the NFC-e. */
+    @Query("select count(d) > 0 from Nfce d where d.company.id = :companyId and d.issueDate >= :from and d.issueDate < :to" + SIDE)
+    boolean existsNfceIssuedBetween(@Param("companyId") UUID companyId, @Param("issued") boolean issued,
+                                    @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 }

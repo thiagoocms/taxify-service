@@ -108,6 +108,10 @@ fiscal-xml:
     # NFS-e pela contagem do SIEG: off (35 dias todo dia), shadow (baixa como off e só loga o que pularia) ou on
     # (baixa o mês só quando a contagem passa do que o SIEG já entregou).
     service-invoice-count-gate: ${TAXIFY_SIEG_NFSE_COUNT_GATE:shadow}
+    # CT-e e NFC-e do SIEG também pelo período (empresa como emitente e como destinatária), para escritórios sem NSU.
+    # Pula sem baixar quando a contagem do SIEG diz 0 do tipo. Nascem desligadas.
+    period-cte-enabled: ${TAXIFY_SIEG_PERIOD_CTE_ENABLED:false}
+    period-nfce-enabled: ${TAXIFY_SIEG_PERIOD_NFCE_ENABLED:false}
   # Where the XML files go: local (the volume at storage-path) or s3. With s3, files already on
   # disk keep being read from there; migrate-local=true copies them to the bucket in background.
   # AWS credentials: EC2 instance role (recommended) or AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY.

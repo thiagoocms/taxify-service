@@ -31,6 +31,20 @@
 > NFC-e e CT-e** (filtro por tipo na lista de notas, lista e detalhe do CT-e, upload de CT-e) foram levadas para a
 > [Captura SIEG por NSU](2026-11-27-captura-sieg-nsu.md), seção 5A, que adapta a fase 3a (CX-RN-30 a 37 e a 8.3) ao
 > modelo novo (`fiscal_documents`, sem `transport_documents`), mantendo as rotas `/api/v1/transport-documents`.
+>
+> **Atualização de 2026-11-30 (pedido do Tony: "CT-e também do SIEG, de todos os meios").** Para escritórios **sem**
+> NSU, o modo por período passa a trazer CT-e e NFC-e em duas etapas novas, `SIEG_CTE` e `SIEG_NFCE` (canal SIEG do
+> painel, mesmas regras de ATRASADA/COM_ERRO e de 429 tolerado). Desenho igual ao das NF-e: janela do mês (e o mês
+> anterior até o dia `TAXIFY_SIEG_PREVIOUS_MONTH_DAYS`, uma vez por dia), página de 50 com `Skip` = o que o SIEG já
+> entregou do tipo e lado pelo período, contagem do `contar-xmls` (a mesma resposta da NF-e serve; contagem 0 = nenhuma
+> chamada), releitura da primeira página quando o fim vem curto, diferença guardada em `capture_period_counts`
+> (`CTE`/`NFCE`), `BaixarEventos = true` e varredura diária dos eventos dos últimos 2 dias. `TipoXml` 2 (CT-e) e 4
+> (NFC-e); lado emitido = `CNPJemit`, recebido = `CNPJdest`. **Tomador e remetente do CT-e não são filtros do
+> `baixar-xmls` (P-CX-03 segue aberta)**: chegam pelo NSU e pela SEFAZ (CT-e). Gravação pelo mesmo caminho do NSU
+> (uma linha por chave e empresa; a origem SIEG/PERIOD é somada). Firma em modo NSU: as etapas são substituídas
+> (fechadas com `SIEG_REPLACED_BY_NSU`); no PARALELO rodam como as outras. Liberação pelo `SIEG_INTEGRATION` do plano.
+> Variáveis (nascem desligadas): `TAXIFY_SIEG_PERIOD_CTE_ENABLED` e `TAXIFY_SIEG_PERIOD_NFCE_ENABLED`. Migration
+> `V91_22` (duas colunas nulas em `fiscal_xml_sync_control`). Correção junto: o `Skip` da NF-e conta só NF-e (modelo 55).
 
 ## Ajuste de 2026-11-27: remodelagem dos documentos e tabelas de controle
 

@@ -113,10 +113,15 @@ public class FiscalXmlIntegrationService {
      * run by {@link SiegReconciliationService} outside this transaction (B1).
      */
     public record SiegSideOutcome(XmlDownloadResultDTO result, boolean countFailed, Integer serviceInvoiceCount,
-                                  ReconciliationNeed reconciliation) {
+                                  ReconciliationNeed reconciliation, SiegDocumentCounts counts) {
 
         public SiegSideOutcome(XmlDownloadResultDTO result, boolean countFailed) {
-            this(result, countFailed, null, null);
+            this(result, countFailed, null, null, null);
+        }
+
+        public SiegSideOutcome(XmlDownloadResultDTO result, boolean countFailed, Integer serviceInvoiceCount,
+                               ReconciliationNeed reconciliation) {
+            this(result, countFailed, serviceInvoiceCount, reconciliation, null);
         }
     }
 
@@ -300,7 +305,7 @@ public class FiscalXmlIntegrationService {
             updateSyncControl(company, side, filter.dataEmissaoInicio(), filter.dataEmissaoFim(), totalSieg, end.gapToRecord());
         }
 
-        return new SiegSideOutcome(result, totalSieg < 0, counts == null ? null : counts.nfse(), end.reconciliation());
+        return new SiegSideOutcome(result, totalSieg < 0, counts == null ? null : counts.nfse(), end.reconciliation(), counts);
     }
 
     /**

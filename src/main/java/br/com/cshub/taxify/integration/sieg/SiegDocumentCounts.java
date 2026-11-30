@@ -12,6 +12,15 @@ public record SiegDocumentCounts(int nfe, int nfse, Integer nfce, Integer cte) {
         this(nfe, nfse, null, null);
     }
 
+    /** The CT-e of an answer that came: a type SIEG left out counts as 0, like the NF-e and the NFS-e. */
+    public int cteOrZero() {
+        return valueOf(cte);
+    }
+
+    public int nfceOrZero() {
+        return valueOf(nfce);
+    }
+
     static SiegDocumentCounts of(SiegCountXmlsDataDTO data) {
         return new SiegDocumentCounts(valueOf(data.nfe()), valueOf(data.nfse()), data.nfce(), data.cte());
     }

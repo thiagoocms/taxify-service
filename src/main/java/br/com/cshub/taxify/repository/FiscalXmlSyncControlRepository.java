@@ -52,6 +52,16 @@ public interface FiscalXmlSyncControlRepository extends AbstractJpaRepository<Fi
     @Query("update FiscalXmlSyncControl c set c.serviceInvoicesCheckedOn = :day where c.id = :id")
     void markServiceInvoicesChecked(@Param("id") UUID id, @Param("day") LocalDate day);
 
+    @Modifying
+    @Transactional
+    @Query("update FiscalXmlSyncControl c set c.cteEventsCheckedOn = :day where c.id = :id")
+    void markCteEventsChecked(@Param("id") UUID id, @Param("day") LocalDate day);
+
+    @Modifying
+    @Transactional
+    @Query("update FiscalXmlSyncControl c set c.nfceEventsCheckedOn = :day where c.id = :id")
+    void markNfceEventsChecked(@Param("id") UUID id, @Param("day") LocalDate day);
+
     /**
      * Atomic reservation of the company for a tick: only when {@code last_attempt_at} is still what this scheduler read
      * (null-safe, like MySQL's {@code <=>}). 0 = another instance took it first - skip it. 1 = reserved, and the company
