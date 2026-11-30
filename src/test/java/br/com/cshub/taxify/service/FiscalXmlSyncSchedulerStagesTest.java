@@ -1,7 +1,9 @@
 package br.com.cshub.taxify.service;
 
 import br.com.cshub.taxify.support.CurrentPlanStubs;
+import br.com.cshub.taxify.domain.accountingfirm.AccountingFirm;
 import br.com.cshub.taxify.domain.company.Company;
+import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
 import br.com.cshub.taxify.domain.document.Document;
 import br.com.cshub.taxify.domain.plan.Plan;
 import br.com.cshub.taxify.domain.subscription.Subscription;
@@ -308,5 +310,28 @@ class FiscalXmlSyncSchedulerStagesTest {
         verify(repository).upsertFailure(anyString(), eq(company.getId().toString()), eq("SIEG_RECEIVED"), any(),
                 eq("SIEG_REJECTED"), eq("400"));
         verify(repository, never()).upsertSuccess(anyString(), anyString(), anyString(), any(), any(), any());
+    }
+
+    /**
+     * NSU-RN-15 (2026-11-30): a firm whose daily capture the NSU replaced never runs these stages here again - an open
+     * failure of one of them (a 429 from before the switch) is closed with SIEG_REPLACED_BY_NSU, and nothing is asked.
+     */
+    @Test
+    void theStagesTheNsuReplacedAreClosedInsteadOfStayingOpen() {
+        UUID firmId = UUID.fromString("00000000-0000-0000-0000-0000000000f1");
+        company.setAccountingFirm(new AccountingFirm(firmId));
+        control(10, 10, LocalDateTime.now(), false);
+        NsuModeService nsu = mock(NsuModeService.class);
+        when(nsu.firmsReplacingPeriod()).thenReturn(Set.of(firmId));
+        FiscalXmlSyncScheduler scheduler = scheduler(recorder);
+        scheduler.setNsuModeService(nsu);
+
+        scheduler.syncAllCompanies();
+
+        for (CaptureStage stage : FiscalXmlSyncScheduler.STAGES_REPLACED_BY_NSU) {
+            verify(recorder).closeFailure(company.getId(), stage, CaptureFailureCode.SIEG_REPLACED_BY_NSU);
+        }
+        verify(recorder, never()).closeFailure(company.getId(), CaptureStage.SIEG_RECOVERY, CaptureFailureCode.SIEG_REPLACED_BY_NSU);
+        verify(provider, never()).sync(any());
     }
 }

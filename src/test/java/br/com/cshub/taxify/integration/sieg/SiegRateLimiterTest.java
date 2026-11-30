@@ -3,6 +3,7 @@ package br.com.cshub.taxify.integration.sieg;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -49,6 +50,22 @@ class SiegRateLimiterTest {
         blockedThread.get().interrupt();
 
         assertThatFutureFailsWithIllegalState(secondCall);
+    }
+
+    /** After a 429 the pause holds every call of the instance, not only the one retried. */
+    @Test
+    @Timeout(5)
+    void aPauseHoldsTheNextCallEvenWithSlotsFree() {
+        SiegProperties properties = new SiegProperties();
+        properties.setMaxRequestsPerMinute(5);
+        SiegRateLimiter limiter = new SiegRateLimiter(properties);
+        limiter.pauseFor(Duration.ofMillis(300));
+
+        long start = System.currentTimeMillis();
+        limiter.acquire();
+
+        assertThat(System.currentTimeMillis() - start).isGreaterThanOrEqualTo(250);
+        assertThat(limiter.pausedForMillis()).isZero();
     }
 
     private void assertThatFutureFailsWithIllegalState(CompletableFuture<Void> future) throws Exception {

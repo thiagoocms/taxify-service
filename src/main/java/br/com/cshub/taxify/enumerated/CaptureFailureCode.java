@@ -18,6 +18,11 @@ public enum CaptureFailureCode {
     XML_PARSE_ERRORS(Kind.WARNING),
     /** A piece of the blocked-months recovery failed too many times and was given up (not retried). */
     SIEG_RECOVERY_GAVE_UP(Kind.WARNING),
+    /**
+     * The firm's daily period capture was replaced by the NSU (NSU-RN-15): the stage is not run by the period mode any
+     * more, so its last failure is closed instead of staying open forever.
+     */
+    SIEG_REPLACED_BY_NSU(Kind.WARNING),
     XML_STORAGE_FAILED(Kind.FAILURE),
     COMPANY_WITHOUT_CNPJ(Kind.FAILURE),
     COMPANY_WITHOUT_UF(Kind.FAILURE),

@@ -379,14 +379,20 @@ public class CapturePanelQueryService {
                 certificateUntil, row.cteRow(), utcToRecife(row.cteLastRunAt()), row.cteLastStatus(),
                 stages.get(CaptureStage.SEFAZ_CTE_DIST));
 
-        Verdict siegVerdict = CaptureSituationRules.sieg(sieg, context.rulesClock);
+        LocalDateTime estimate = estimate(row.companyId(), context);
+        Verdict siegVerdict = CaptureSituationRules.sieg(sieg, context.rulesClock, transientTolerance(), estimate);
         Verdict sefazVerdict = CaptureSituationRules.direct(sefaz, context.rulesClock);
         Verdict adnVerdict = CaptureSituationRules.direct(adn, context.rulesClock);
         Verdict cteVerdict = CaptureSituationRules.cte(cte, cteEnabled(), context.rulesClock);
         Verdict overall = CaptureSituationRules.company(firmAllowed, siegVerdict, sefazVerdict, adnVerdict, cteVerdict);
-        LocalDateTime estimate = estimate(row.companyId(), context);
         return new Evaluated(row, sieg, sefaz, adn, cte, siegVerdict, sefazVerdict, adnVerdict, cteVerdict, overall, stages,
                 certificate, position, estimate, normalize(row.name()), context.openByCompany.get(row.companyId()));
+    }
+
+    /** When a transient SIEG failure stops being a warning (TAXIFY_CAPTURE_PANEL_TRANSIENT_*). */
+    private CaptureSituationRules.TransientTolerance transientTolerance() {
+        return new CaptureSituationRules.TransientTolerance(panelProperties.getTransientMaxFailures(),
+                panelProperties.getTransientMaxHours());
     }
 
     /** CP-RN-12: próxima execução + floor(posição / vagas) × intervalo (a posição da API, que começa em 0). */
@@ -607,7 +613,7 @@ public class CapturePanelQueryService {
         String statusReason = text(item.overall.reason());
         return new CaptureCompanyDTO(row.companyId(), row.name(), establishment(row.document()), row.active(),
                 scope.platform() ? row.firmId() : null, scope.platform() ? row.firmName() : null,
-                item.overall.situation().name(), statusReason, channels, lastFailureDto(item, statusReason),
+                item.overall.situation().name(), statusReason, channels, lastFailureDto(item, statusReason, context),
                 withDetail ? stagesDto(item) : null, withDetail ? lastDocuments(item, extras) : null,
                 withDetail ? recoveringMonths(item, extras) : null, withDetail ? memoryDto(item, extras, scope) : null);
     }
@@ -723,7 +729,7 @@ public class CapturePanelQueryService {
                 code == null ? null : text(verdict.reason()));
     }
 
-    private CaptureCompanyDTO.LastFailure lastFailureDto(Evaluated item, String statusReason) {
+    private CaptureCompanyDTO.LastFailure lastFailureDto(Evaluated item, String statusReason, Context context) {
         StageFacts stage = CaptureSituationRules.lastFailure(stagesForLastFailure(item));
         if (stage == null) {
             return null;
@@ -732,8 +738,10 @@ public class CapturePanelQueryService {
         return new CaptureCompanyDTO.LastFailure(stage.stage().name(), offset(stage.lastFailureAt()),
                 stage.failureCode() == null ? null : stage.failureCode().name(), stage.providerStatus(),
                 message, !stage.failure(), stage.consecutiveFailures(), offset(stage.lastSuccessAt()), stageMemory(stage),
-                // the open failure that is already the company's statusReason: the screen shows it once
-                stage.failure() && message != null && message.equals(statusReason));
+                // the open failure that is already the company's statusReason: the screen shows it once; a tolerated
+                // transient SIEG failure is already the channel's warning, never a red line of its own
+                stage.failure() && ((message != null && message.equals(statusReason))
+                        || CaptureSituationRules.toleratedTransient(stage, transientTolerance(), context.now)));
     }
 
     /**
@@ -953,6 +961,7 @@ public class CapturePanelQueryService {
         for (int i = 0; i < args.length; i++) {
             Object arg = reason.args()[i];
             args[i] = arg == null ? "" : arg instanceof LocalDate date ? date.format(DATE)
+                    : arg instanceof LocalDateTime dateTime ? dateTime.format(SHORT_DATE_TIME)
                     : arg instanceof YearMonth month ? monthLabel(month) : String.valueOf(arg);
         }
         return message(reason.key(), args);

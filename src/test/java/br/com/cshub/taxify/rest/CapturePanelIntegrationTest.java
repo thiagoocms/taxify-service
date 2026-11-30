@@ -371,10 +371,19 @@ class CapturePanelIntegrationTest {
         clock.set(NOW);
         String carlaToken = token("carla.admin");
         JsonNode xRow = row(ok(get(BASE + "/capture-panel"), carlaToken), x);
-        assertThat(xRow.get("status").asText()).isEqualTo("COM_ERRO");
-        assertThat(xRow.get("statusReason").asText()).isEqualTo("O SIEG respondeu com erro (HTTP 503). A próxima volta tenta de novo.");
+        // 2026-11-30: an isolated 503 is a warning with the queue's next attempt, never a red error of its own
+        assertThat(xRow.get("status").asText()).isEqualTo("ATRASADA");
+        assertThat(xRow.at("/channels/SIEG/status").asText()).isEqualTo("ATRASADA");
+        assertThat(xRow.get("statusReason").asText()).startsWith("O SIEG ficou indisponível em 27/11 09:40.");
         assertThat(xRow.at("/lastFailure/stage").asText()).isEqualTo("SIEG_RECEIVED");
         assertThat(xRow.at("/lastFailure/resolved").asBoolean()).isFalse();
+        assertThat(xRow.at("/lastFailure/explainsStatus").asBoolean()).isTrue();
+        // ... until it persists: 3 failures in a row is COM_ERRO with the code's own message
+        jdbc.update("UPDATE capture_stage_status SET consecutive_failures = 3 WHERE company_id = ? AND stage = 'SIEG_RECEIVED'", x);
+        xRow = row(ok(get(BASE + "/capture-panel"), carlaToken), x);
+        assertThat(xRow.get("status").asText()).isEqualTo("COM_ERRO");
+        assertThat(xRow.get("statusReason").asText()).isEqualTo("O SIEG respondeu com erro (HTTP 503). A próxima volta tenta de novo.");
+        assertThat(xRow.at("/lastFailure/explainsStatus").asBoolean()).isTrue();
 
         // CA-CP-08: 400 with sensitive text - SIEG_REJECTED / 400, nothing of it in the table, the answer or the log
         clock.set(NOW.plusMinutes(5));
