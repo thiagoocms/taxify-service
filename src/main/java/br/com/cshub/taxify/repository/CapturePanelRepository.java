@@ -248,7 +248,9 @@ public class CapturePanelRepository {
      */
     public CounterRead presentsFromCounters(List<WindowCompanies> windows, LocalDateTime since) {
         StringBuilder sql = new StringBuilder("(SELECT -1 AS w, company_id, 'NFE' AS document_type, 'X' AS company_role, 0 AS n"
-                + " FROM fiscal_documents WHERE last_modified_date >= :since GROUP BY company_id)");
+                + " FROM fiscal_documents WHERE last_modified_date >= :since GROUP BY company_id)"
+                // the companies whose counters could not be rebuilt are counted live as well
+                + " UNION ALL (SELECT -1, company_id, 'NFE', 'X', 0 FROM capture_count_stale)");
         MapSqlParameterSource params = new MapSqlParameterSource("since", since);
         for (int i = 0; i < windows.size(); i++) {
             CaptureCompletenessRules.Span span = windows.get(i).span();

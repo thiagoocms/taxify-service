@@ -66,7 +66,12 @@ public class CapturePanelProperties {
      */
     private boolean completenessCountersEnabled = false;
     /** TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_MARGIN_MINUTES - transactions still committing around a build. */
-    private int completenessCountersMarginMinutes = 5;
+    private int completenessCountersMarginMinutes = 30;
+    /**
+     * TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_TX_TIMEOUT_SECONDS - with the counters on, no transaction of the application lasts
+     * longer than this; it must be smaller than the margin (see {@link TransactionTimeoutGuard}).
+     */
+    private int completenessCountersTxTimeoutSeconds = 1200;
     /** TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_MAX_AGE_MINUTES - a table built longer ago than this is not read. */
     private int completenessCountersMaxAgeMinutes = 15;
 
@@ -84,6 +89,14 @@ public class CapturePanelProperties {
 
     public void setCompletenessCountersMarginMinutes(int minutes) {
         this.completenessCountersMarginMinutes = minutes;
+    }
+
+    public int getCompletenessCountersTxTimeoutSeconds() {
+        return completenessCountersTxTimeoutSeconds;
+    }
+
+    public void setCompletenessCountersTxTimeoutSeconds(int seconds) {
+        this.completenessCountersTxTimeoutSeconds = seconds;
     }
 
     public int getCompletenessCountersMaxAgeMinutes() {

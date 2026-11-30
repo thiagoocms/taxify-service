@@ -388,10 +388,29 @@ class CapturePanelCompletenessQaHttpTest {
         System.out.println("QA-PERF contadores: carga inicial " + (System.nanoTime() - built) / 1_000_000 + " ms");
         panel.setCompletenessCountersEnabled(false);
         for (String size : List.of("25", "100")) {
-            for (String mode : List.of("off", "on-live", "on-counters")) {
+            for (String mode : List.of("off", "on-live", "on-counters", "on-counters-writes")) {
                 boolean flag = !mode.equals("off");
                 panel.setCompletenessEnabled(flag);
-                panel.setCompletenessCountersEnabled(mode.equals("on-counters"));
+                panel.setCompletenessCountersEnabled(mode.startsWith("on-counters"));
+                // the capture writing meanwhile: a note every 20 ms in the first qa.perf.writers companies (saved now, so they are
+                // inside the margin and counted live); the same notes in the oracle are not compared here
+                java.util.concurrent.atomic.AtomicBoolean writing = new java.util.concurrent.atomic.AtomicBoolean(mode.endsWith("writes"));
+                Thread writer = writing.get() ? Thread.ofPlatform().start(() -> {
+                    int n = 0;
+                    int span = Integer.getInteger("qa.perf.writers", 30);
+                    while (writing.get()) {
+                        jdbc.update("INSERT INTO fiscal_documents (id, deleted, created_date, created_by, last_modified_date, document_type, model,"
+                                + " source_system, company_id, xml_file_path, direction, company_role, status, metadata_version, issue_date)"
+                                + " VALUES (?, 0, ?, 'qa', ?, 'NFE', '55', 'SIEG', ?, 'x.xml', 'OUTBOUND', 'ISSUER', 'AUTHORIZED', 0, ?)",
+                                UUID.randomUUID().toString(), Timestamp.valueOf(NOW), Timestamp.valueOf(LocalDateTime.now()),
+                                list.get(n++ % span), Timestamp.valueOf(LocalDateTime.of(2026, 11, 10, 10, 0)));
+                        try {
+                            Thread.sleep(20);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                    }
+                }) : null;
                 ok("/capture-panel?size=" + size, carla); // aquecimento
                 ok("/capture-panel?size=" + size, carla);
                 List<Long> times = new ArrayList<>();
@@ -404,6 +423,10 @@ class CapturePanelCompletenessQaHttpTest {
                     if (i == 0) {
                         selects = comSelect() - before;
                     }
+                }
+                writing.set(false);
+                if (writer != null) {
+                    writer.join();
                 }
                 java.util.Collections.sort(times);
                 System.out.println("QA-PERF lista size=" + size + " mode=" + mode + " p50=" + times.get(times.size() / 2) + "ms p95=" + times.get((int) (times.size() * 0.95) - 1)

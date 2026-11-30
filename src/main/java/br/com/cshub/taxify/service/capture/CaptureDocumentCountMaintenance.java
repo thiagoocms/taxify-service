@@ -16,7 +16,8 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
-import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -102,6 +103,14 @@ public class CaptureDocumentCountMaintenance {
         return rebuilt == null ? -1 : rebuilt;
     }
 
+    private void markStaleQuietly(UUID company, LocalDateTime at) {
+        try {
+            repository.markStale(company, at);
+        } catch (RuntimeException e) {
+            log.warn("capture.counts.stale.failed company={} error={}", company, e.getClass().getSimpleName());
+        }
+    }
+
     /** The companies rebuilt in this run. */
     int cycle() {
         long started = System.nanoTime();
@@ -109,24 +118,27 @@ public class CaptureDocumentCountMaintenance {
         Optional<State> state = repository.state();
         boolean full = state.isEmpty() || state.get().fullAt() == null
                 || state.get().fullAt().isBefore(now.minusHours(FULL_EVERY_HOURS));
-        List<UUID> companies = full ? repository.allCompanies() : repository.companiesModifiedSince(
-                state.get().builtAt().minusMinutes(properties.getCompletenessCountersMarginMinutes()));
+        Set<UUID> companies = new LinkedHashSet<>(full ? repository.allCompanies() : repository.companiesModifiedSince(
+                state.get().builtAt().minusMinutes(properties.getCompletenessCountersMarginMinutes())));
+        companies.addAll(repository.staleCompanies());
         LocalDate from = YearMonth.from(LocalDate.now(clock)).minusMonths(1).atDay(1);
         int failures = 0;
         for (UUID company : companies) {
             try {
                 repository.rebuild(company, from);
+                repository.clearStale(company);
             } catch (RuntimeException e) {
                 failures++;
+                markStaleQuietly(company, now);
                 log.warn("capture.counts.company.failed company={} error={}", company, e.getClass().getSimpleName());
             }
         }
-        if (failures == 0) {
-            if (full) {
-                repository.purgeBefore(from);
-            }
-            repository.saveState(now, full ? now : state.map(State::fullAt).orElse(now));
+        // the state advances whatever failed: a company that always fails is kept in capture_count_stale (tried again next run,
+        // counted live by the panel), and never turns every run into a full one
+        if (full) {
+            repository.purgeBefore(from);
         }
+        repository.saveState(now, full ? now : state.map(State::fullAt).orElse(now));
         log.info("capture.counts.cycle companies={} full={} failures={} ms={}", companies.size(), full, failures,
                 (System.nanoTime() - started) / 1_000_000);
         return companies.size();

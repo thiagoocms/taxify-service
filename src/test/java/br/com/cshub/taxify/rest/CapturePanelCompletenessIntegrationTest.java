@@ -110,6 +110,8 @@ class CapturePanelCompletenessIntegrationTest {
     private CapturePanelRepository panelRepository;
     @MockitoSpyBean
     private CapturePanelCompleteness completenessService;
+    @MockitoSpyBean
+    private br.com.cshub.taxify.repository.CaptureDocumentCountRepository countRepository;
 
     private final List<String> firms = new CopyOnWriteArrayList<>();
     private final String prefix = "itcmp" + Integer.toHexString(RANDOM.nextInt(0xfffff)) + ".";
@@ -141,7 +143,7 @@ class CapturePanelCompletenessIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        Mockito.reset(panelRepository, completenessService);
+        Mockito.reset(panelRepository, completenessService, countRepository);
         panelProperties.setCompletenessEnabled(false);
         panelProperties.setCompletenessCountersEnabled(false);
         for (String firm : firms) {
@@ -503,6 +505,55 @@ class CapturePanelCompletenessIntegrationTest {
         assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/received/present").asInt()).isEqualTo(18);
     }
 
+    /**
+     * A company whose counters keep failing does not hold the state back (it would turn every run into a full one): it is kept in
+     * the stale list, the panel counts it live, and it is tried again - and cleared - on the next run.
+     */
+    @Test
+    void aCompanyThatFailsToRebuildIsKeptStaleAndCountedLive() throws Exception {
+        control(xc, 5, 0, 5, 0);
+        notes(xc, "NFE", "ISSUER", 5, "SIEG", "NSU", LocalDateTime.of(2026, 11, 15, 10, 0));
+        panelProperties.setCompletenessCountersEnabled(true);
+        Mockito.doThrow(new IllegalStateException("boom")).when(countRepository).rebuild(org.mockito.ArgumentMatchers.eq(UUID.fromString(xc)), any());
+        countMaintenance.runOnce();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM capture_count_state", Integer.class)).as("the state advanced").isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT company_id FROM capture_count_stale", String.class)).contains(xc);
+        jdbc.update("UPDATE capture_count_state SET full_at = ?", Timestamp.valueOf(LocalDateTime.now()));
+        String carlaToken = token("carla.admin");
+        assertThat(row(ok(get(BASE + "/capture-panel"), carlaToken), xc).at("/channels/SIEG/issued/present").asInt()).as("live").isEqualTo(5);
+
+        Mockito.reset(countRepository);
+        countMaintenance.runOnce();
+        assertThat(jdbc.queryForList("SELECT company_id FROM capture_count_stale", String.class)).doesNotContain(xc);
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(total), 0) FROM fiscal_document_day_counts WHERE company_id = ?", Integer.class, xc)).isEqualTo(5);
+    }
+
+    /**
+     * The rebuild reads at READ COMMITTED, without locking: it neither waits for a transaction that is saving notes of the company
+     * nor makes it wait (at REPEATABLE READ the {@code INSERT ... SELECT} locks what it reads and waits up to 50 s).
+     */
+    @Test
+    void theRebuildNeverWaitsForATransactionSavingNotes() throws Exception {
+        control(xc, 1, 0, 1, 0);
+        notes(xc, "NFE", "ISSUER", 3, "SIEG", "NSU", LocalDateTime.of(2026, 11, 15, 10, 0));
+        try (java.sql.Connection writer = jdbc.getDataSource().getConnection()) {
+            writer.setAutoCommit(false);
+            try (java.sql.PreparedStatement insert = writer.prepareStatement(DOCUMENT_SQL)) {
+                Object[] args = documentArgs(UUID.randomUUID().toString(), xc, "NFE", "ISSUER", LocalDateTime.of(2026, 11, 16, 10, 0), "SIEG");
+                for (int i = 0; i < args.length; i++) {
+                    insert.setObject(i + 1, args[i]);
+                }
+                insert.executeUpdate();
+                // the writer is still open (uncommitted): the rebuild answers at once, with what is committed
+                CompletableFuture<Integer> rebuild = CompletableFuture.supplyAsync(() -> countRepository.rebuild(UUID.fromString(xc), LocalDate.of(2026, 10, 1)));
+                assertThat(rebuild.get(10, java.util.concurrent.TimeUnit.SECONDS)).isPositive();
+                // and the writer was not made to wait: it commits at once
+                writer.commit();
+            }
+        }
+        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(total), 0) FROM fiscal_document_day_counts WHERE company_id = ?", Integer.class, xc)).isEqualTo(3);
+    }
+
     /** Two instances running the maintenance together: one at a time (named lock), no error, the table right. */
     @Test
     void twoRunsAtTheSameTimeLeaveTheRightCounts() throws Exception {
@@ -777,7 +828,7 @@ class CapturePanelCompletenessIntegrationTest {
         List<String> companies = jdbc.queryForList("SELECT id FROM companies WHERE accounting_firm_id = ?", String.class, firm);
         for (String company : companies) {
             for (String table : List.of("fiscal_xml_sync_control", "sefaz_dist_control", "company_certificates",
-                    "fiscal_document_sources", "fiscal_documents", "fiscal_document_day_counts", "capture_period_counts", "subscriptions", "users_companies",
+                    "fiscal_document_sources", "fiscal_documents", "fiscal_document_day_counts", "capture_count_stale", "capture_period_counts", "subscriptions", "users_companies",
                     "capture_stage_status")) {
                 jdbc.update("DELETE FROM " + table + " WHERE company_id = ?", company);
             }
