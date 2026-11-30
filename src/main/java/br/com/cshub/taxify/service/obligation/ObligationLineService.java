@@ -54,9 +54,13 @@ import java.util.stream.Collectors;
 @Service
 public class ObligationLineService {
 
-    /** One obligation of one company. {@code marking} and {@code dueDate} may be null; {@code extract} only for FROM_SOURCE. */
-    public record Line(UUID companyId, ObligationType type, YearMonth competence, LocalDate dueDate, ObligationStatus status,
-                       CompanyObligation marking, EfiscoExtract extract) {
+    /**
+     * One obligation of one company. {@code marking} and {@code dueDate} may be null; {@code extract} only for FROM_SOURCE.
+     * {@code dueDate} is what is shown (the marking's snapshot when marked); {@code ruleDueDate} is the one of the rule in force,
+     * which a new marking stores as its snapshot.
+     */
+    public record Line(UUID companyId, ObligationType type, YearMonth competence, LocalDate dueDate, LocalDate ruleDueDate,
+                       ObligationStatus status, CompanyObligation marking, EfiscoExtract extract) {
     }
 
     /**
@@ -138,11 +142,13 @@ public class ObligationLineService {
                     continue;
                 }
                 EfiscoExtract extract = type.getDueRule() == DueRule.FROM_SOURCE ? extracts.get(company.getId()) : null;
-                LocalDate dueDate = DueDateCalculator.dueDate(type.terms(), competence, calendar,
+                // a marked line shows the deadline seen when it was marked (FM-RN-06 snapshot); an unmarked one, the rule in force
+                LocalDate ruleDueDate = DueDateCalculator.dueDate(type.terms(), competence, calendar,
                         extract == null ? null : extract.getDueDate()).orElse(null);
+                LocalDate dueDate = marking != null && marking.getDueDate() != null ? marking.getDueDate() : ruleDueDate;
                 ObligationStatus status = ObligationStatusResolver.resolve(marking == null ? null : marking.getStatus(), dueDate,
                         today, calendar, dueSoonDays, extract != null && paidAtSource(extract));
-                lines.get(company.getId()).add(new Line(company.getId(), type, competence, dueDate, status, marking, extract));
+                lines.get(company.getId()).add(new Line(company.getId(), type, competence, dueDate, ruleDueDate, status, marking, extract));
             }
         }
     }

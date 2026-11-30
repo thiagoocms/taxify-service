@@ -106,7 +106,7 @@ public class ObligationMarkService {
             target = new CompanyObligation(company.getAccountingFirm().getId(), company.getId(), line.type().getCode(), line.competence());
         }
         target.mark(marking.status(), marking.amount(), marking.doneAt(), marking.notes(), line.type().getId(),
-                line.type().getVersion(), line.dueDate());
+                line.type().getVersion(), line.ruleDueDate());
         try {
             repository.saveAndFlush(target);
         } catch (DataIntegrityViolationException | ObjectOptimisticLockingFailureException e) {

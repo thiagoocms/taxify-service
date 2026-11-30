@@ -219,7 +219,8 @@ class MonthClosingIntegrationTest {
 
         confirm(v2.get("id").asText());
 
-        assertThat(boardDueDate(simples, "2026-11")).isEqualTo("2026-12-25");
+        // FM-RN-06: the marked line shows the deadline of its snapshot (21/12), not the one recalculated by version 2 (25/12)
+        assertThat(boardDueDate(simples, "2026-11")).isEqualTo("2026-12-21");
         assertThat(boardDueDate(simples, "2026-10")).isEqualTo("2026-11-20");
         // FM-RN-06: the marking belongs to the obligation, not to a version: it is still DONE under version 2, no pendency comes back
         // and marking again updates the same row instead of making a second one
@@ -236,6 +237,12 @@ class MonthClosingIntegrationTest {
         clock.set(NOW);
         mark(simples, "IT_PGDAS_D", "2026-11", "{\"status\":\"DONE\",\"amount\":\"150.00\",\"version\":0}", fiscal);
         assertThat(count(simples)).isEqualTo(1);
+        // marking again takes a new snapshot: version 2, deadline 25/12
+        assertThat(boardDueDate(simples, "2026-11")).isEqualTo("2026-12-25");
+        // undoing the marking brings back the deadline of the version in force
+        mark(simples, "IT_PGDAS_D", "2026-11", "{\"status\":\"PENDING\",\"version\":1}", fiscal);
+        assertThat(boardDueDate(simples, "2026-11")).isEqualTo("2026-12-25");
+        mark(simples, "IT_PGDAS_D", "2026-11", "{\"status\":\"DONE\",\"amount\":\"150.00\"}", fiscal);
         assertThat(jdbc.queryForObject("SELECT obligation_version FROM company_obligations WHERE company_id = ?", Integer.class, simples))
                 .as("the snapshot follows the last marking").isEqualTo(2);
         JsonNode versions = it.ok(get(CATALOG), csadmin);

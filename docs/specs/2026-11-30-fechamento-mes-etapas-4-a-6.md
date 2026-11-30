@@ -223,7 +223,10 @@ vazia para o ano do prazo, a ficha mostra "Feriados de AAAA não cadastrados: pr
 **FM-RN-06. Linha calculada na hora, marcação gravada.** O painel calcula as obrigações aplicáveis na consulta (sem
 rotina que pré-gera linhas). Só a marcação do usuário é gravada em `company_obligations`, chave única
 `(company_id, obligation_type_id, competence)`; a linha guarda a `obligation_version` e o `due_date` vistos na hora da
-marcação (snapshot).
+marcação (snapshot). **Prazo exibido (decisão do Tony,
+30/11):** numa linha já marcada (`DONE` ou `NOT_APPLICABLE`) o painel e a ficha mostram o `due_date` do snapshot, não o
+prazo recalculado pela versão vigente do catálogo; linha sem marcação mostra o prazo da regra vigente. Marcar de novo
+grava outro snapshot; desfazer a marcação (`PENDING`) volta ao prazo vigente.
 
 **FM-RN-07. Situação exibida** (`status`), avaliada com a data de hoje em `America/Recife`:
 - `DONE`, `NOT_APPLICABLE`: as gravadas pelo usuário;
@@ -400,7 +403,7 @@ apuração pelo cache existente. Sem N+1. A ficha usa o detalhe da apuração (u
 - **CA-16 (FM-RN-16)** Dado um FISCAL do escritório A, quando pede a ficha de uma empresa do escritório B ou fora da sua carteira, então recebe 404.
 - **CA-17 (FM-RN-17)** Dado escritório bloqueado, quando abre o painel, então recebe 200; quando marca, então recebe 403 `error.firm.access.blocked`.
 - **CA-18 (FM-RN-18)** Dado `TAXIFY_MONTH_CLOSING_ENABLED=false`, quando qualquer rota da F1 é chamada, então responde 404 `error.feature.not.available` e o menu não aparece.
-- **CA-19 (FM-RN-06)** Dado a obrigação marcada `DONE` com prazo 21/12/2026, quando a plataforma confirma nova versão com prazo diferente a partir de 2026-11, então a linha marcada mantém `due_date` 21/12/2026 e `obligation_version` antiga.
+- **CA-19 (FM-RN-06)** Dado a obrigação marcada `DONE` com prazo 21/12/2026, quando a plataforma confirma nova versão com prazo diferente a partir de 2026-11, então a linha marcada mantém `due_date` 21/12/2026 e `obligation_version` antiga. O painel e a ficha continuam exibindo 21/12/2026 (snapshot) para a linha marcada, e uma linha sem marcação da mesma competência exibe o prazo da versão nova; desfeita a marcação, a linha exibe o prazo vigente (25/12/2026 se o dia da v2 for 25).
 
 ### 4.9 Casos de teste (dados fictícios; CNPJ 11.222.333/0001-81)
 
@@ -508,7 +511,7 @@ apuração pelo cache existente. Sem N+1. A ficha usa o detalhe da apuração (u
 ## 6. Riscos, pré-requisitos de go-live e fora do escopo
 
 **Pré-requisitos de go-live da F1:** catálogo confirmado pelo time Fiscal da CS Hub (P-FM-01, decidida), começando
-por PGDAS-D/DAS, DeSTDA e Fronteira; ok do Tony na P-FM-02 (feriados) e, conforme a resposta, feriados de 2026 e 2027
+por PGDAS-D/DAS, DeSTDA e Fronteira; P-FM-02 decidida (opção b): feriados de 2026 e 2027
 cadastrados; paralelo de 2 meses com a planilha/Acessórias na CS Hub; texto na tela "Os prazos são
 apoio; confira no portal oficial".
 
@@ -541,10 +544,10 @@ emissão de DAE no e-Fisco; ICMS normal; MEI (DAS-MEI, DASN-SIMEI); WhatsApp; po
   outros escritórios, só depois do SES fora do sandbox. Portal do cliente e WhatsApp ficam fora.
 - **Fila:** a F1 entra na fila de dev logo após a completude do painel da captura.
 
-**Em aberto: precisa do ok do Tony antes de ligar a F1 (não bloqueia o dev)**
+**Decidida (ex-em aberto)**
 
-- **P-FM-02. Feriados (sem resposta; a recomendação abaixo é proposta).** (a) só fim de semana, com aviso; (b) tabela mantida pela plataforma: nacionais + PE + Recife,
-  cadastrada uma vez por ano com a fonte; (c) API externa de feriados. **Recomendação: (b).** Com (a), um prazo em
+- **P-FM-02. Feriados: decidida pelo Tony em 30/11 = opção (b)**, tabela de feriados mantida pela plataforma (nacionais + PE + Recife, cadastrada uma vez por ano com a fonte). Opções consideradas: (a) só fim de semana, com aviso; (b) tabela mantida pela plataforma: nacionais + PE + Recife,
+  cadastrada uma vez por ano com a fonte; (c) API externa de feriados. Com (a), um prazo em
   véspera de feriado aparece um dia depois do real (risco de multa); (c) cria dependência externa sem garantia.
 
 **Não bloqueiam (recomendação aceitável)**
