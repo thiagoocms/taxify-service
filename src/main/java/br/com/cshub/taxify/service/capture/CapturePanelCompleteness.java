@@ -1,0 +1,346 @@
+package br.com.cshub.taxify.service.capture;
+
+import br.com.cshub.taxify.common.IssuePeriod;
+import br.com.cshub.taxify.common.MessageService;
+import br.com.cshub.taxify.config.CapturePanelProperties;
+import br.com.cshub.taxify.config.ClockConfig;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.Facts;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.Present;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.ProviderCount;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.Result;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.Row;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.Side;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.Signal;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.SignalChannel;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.SignalKind;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.Status;
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules.Type;
+import br.com.cshub.taxify.dto.capture.CaptureCompanyDTO;
+import br.com.cshub.taxify.repository.CaptureReadFailureRepository;
+import br.com.cshub.taxify.repository.CaptureStreamRepository;
+import br.com.cshub.taxify.repository.CapturePanelRepository;
+import br.com.cshub.taxify.repository.CapturePanelRepository.CompanyRow;
+import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+/**
+ * The capture panel's completeness (spec 2026-11-30): loads what the rules need with a fixed number of queries for the whole
+ * scope (the provider's counts, the notes inside each window, the NSU of the firms), runs
+ * {@link CaptureCompletenessRules} for a company, and writes the texts of the answer. Off by default
+ * ({@code TAXIFY_CAPTURE_PANEL_COMPLETENESS_ENABLED}); a failure here never reaches the panel - the caller falls back to the
+ * old rule (the {@code capture.panel.completeness.failed} log carries only the class of the error).
+ */
+@Component
+public class CapturePanelCompleteness {
+
+    private static final Logger log = LoggerFactory.getLogger(CapturePanelCompleteness.class);
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    private static final DateTimeFormatter SHORT_DATE_TIME = DateTimeFormatter.ofPattern("dd/MM HH:mm");
+    /** CMP-RN-05: how many types the sentence names before the ellipsis. */
+    private static final int SENTENCE_TYPES = 3;
+
+    private final CapturePanelRepository repository;
+    private final CapturePanelProperties properties;
+    private final MessageService messages;
+    private final Clock clock;
+
+    private NsuModeService nsuModeService;
+    private CaptureStreamRepository streamRepository;
+    private CaptureReadFailureRepository readFailureRepository;
+
+    public CapturePanelCompleteness(CapturePanelRepository repository, CapturePanelProperties properties,
+                                    MessageService messages, Clock clock) {
+        this.repository = repository;
+        this.properties = properties;
+        this.messages = messages;
+        this.clock = clock;
+    }
+
+    @Autowired(required = false)
+    public void setNsu(NsuModeService nsuModeService, CaptureStreamRepository streamRepository,
+                       CaptureReadFailureRepository readFailureRepository) {
+        this.nsuModeService = nsuModeService;
+        this.streamRepository = streamRepository;
+        this.readFailureRepository = readFailureRepository;
+    }
+
+    public boolean enabled() {
+        return properties.isCompletenessEnabled();
+    }
+
+    // ------------------------------------------------------------------ loading (a fixed number of queries)
+
+    /** What the scope's companies share: the provider's counts, the notes in the windows and the NSU signals of the firms. */
+    public record Loaded(Map<UUID, List<ProviderCount>> counts, Map<UUID, List<Present>> presents,
+                         Map<UUID, List<Signal>> firmSignals) {
+    }
+
+    /** The months the panel shows (CP-RN-22): the current one and the closed one before it. */
+    static List<YearMonth> months(YearMonth current) {
+        return List.of(current, current.minusMonths(1));
+    }
+
+    /** The offset between SIEG's UTC day and the notes' own local time, in seconds (-10800 for Recife). */
+    static int shiftSeconds(YearMonth current) {
+        LocalDate day = current.atDay(1);
+        return (int) Duration.between(day.atStartOfDay(), IssuePeriod.siegStart(day)).getSeconds();
+    }
+
+    /** Null when any of the new queries fails: the panel keeps the old rule (CMP-RN-11, CT-16). */
+    public Loaded load(UUID firmId, UUID portfolioUserId, UUID companyId, Set<UUID> firmIds, LocalDateTime now) {
+        long started = System.nanoTime();
+        try {
+            YearMonth current = YearMonth.from(now);
+            Map<UUID, List<ProviderCount>> counts = repository.providerCounts(firmId, portfolioUserId, companyId, months(current));
+            Map<UUID, List<Present>> presents = repository.presents(firmId, portfolioUserId, companyId, months(current),
+                    shiftSeconds(current));
+            Map<UUID, List<Signal>> signals = nsuSignals(firmIds);
+            log.info("capture.panel.completeness firm={} companies={} presentRows={} ms={}", firmId == null ? "all" : firmId,
+                    counts.size(), presents.values().stream().mapToInt(List::size).sum(), (System.nanoTime() - started) / 1_000_000);
+            return new Loaded(counts, presents, signals);
+        } catch (RuntimeException e) {
+            log.warn("capture.panel.completeness.failed firm={} error={}", firmId == null ? "all" : firmId,
+                    e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** CMP-RN-08 (a): the firm's NSU stream (only in PARALLEL or NSU mode) - a gap or reading failures it cannot place on a company. */
+    private Map<UUID, List<Signal>> nsuSignals(Set<UUID> firmIds) {
+        Map<UUID, List<Signal>> signals = new HashMap<>();
+        if (nsuModeService == null || streamRepository == null || firmIds.isEmpty()) {
+            return signals;
+        }
+        Set<UUID> active = nsuModeService.modes(firmIds).entrySet().stream()
+                .filter(entry -> entry.getValue() != NsuModeService.Mode.PERIOD).map(Map.Entry::getKey)
+                .collect(Collectors.toSet());
+        Map<String, CaptureStreamRepository.Stream> streams = new HashMap<>();
+        for (CaptureStreamRepository.Stream stream : streamRepository.findFirmStreams(active, "SIEG", "NSU")) {
+            streams.put(stream.id(), stream);
+        }
+        Map<String, CaptureReadFailureRepository.OpenCounts> failures = readFailureRepository == null ? Map.of()
+                : readFailureRepository.openCounts(streams.keySet(), clock.instant());
+        for (CaptureStreamRepository.Stream stream : streams.values()) {
+            List<Signal> firm = new ArrayList<>();
+            if (stream.gapFrom() != null) {
+                firm.add(new Signal(SignalChannel.SIEG_NSU, SignalKind.GAP, stream.gapFrom(), stream.gapTo(), null));
+            }
+            CaptureReadFailureRepository.OpenCounts open = failures.get(stream.id());
+            if (open != null && open.open() > 0) {
+                firm.add(new Signal(SignalChannel.SIEG_NSU, SignalKind.READ_FAILURES, null, null, open.open()));
+            }
+            signals.put(UUID.fromString(stream.scopeId()), firm);
+        }
+        return signals;
+    }
+
+    // ------------------------------------------------------------------ evaluating one company
+
+    public record Evaluation(Facts facts, Result result) {
+    }
+
+    /** What the company's channels say about the plan and the A1 (CMP-RN-08: a channel off the plan or not set up shows no signal). */
+    public record Channels(boolean siegEntitled, boolean sefazEntitled, boolean certificate, boolean cteEnabled) {
+    }
+
+    public Evaluation evaluate(Loaded loaded, CompanyRow row, Channels channels, LocalDateTime now) {
+        List<Signal> signals = new ArrayList<>(loaded.firmSignals().getOrDefault(row.firmId(), List.of()));
+        boolean sefaz = channels.sefazEntitled() && channels.certificate();
+        direct(SignalChannel.SEFAZ, sefaz && row.sefazRow(), row.sefazUltNsu(), row.sefazMaxNsu()).ifPresent(signals::add);
+        direct(SignalChannel.SEFAZ_CTE, sefaz && channels.cteEnabled() && row.cteRow(), row.cteUltNsu(), row.cteMaxNsu())
+                .ifPresent(signals::add);
+        Facts facts = new Facts(row.siegRow(), channels.siegEntitled(), YearMonth.from(now), now, properties.getSiegFreshHours(),
+                properties.getCompletenessCountMatchMinutes(), loaded.counts().getOrDefault(row.companyId(), List.of()),
+                loaded.presents().getOrDefault(row.companyId(), List.of()), null, null, signals);
+        return new Evaluation(facts, CaptureCompletenessRules.evaluate(facts));
+    }
+
+    /** CMP-RN-08 (b): the queue of the SEFAZ distribution - {@code ult_nsu >= max_nsu} is up to date. */
+    private static Optional<Signal> direct(SignalChannel channel, boolean active, Long last, Long max) {
+        if (!active) {
+            return Optional.empty();
+        }
+        SignalKind kind = last == null || max == null ? SignalKind.UNKNOWN : last >= max ? SignalKind.UP_TO_DATE : SignalKind.BEHIND;
+        return Optional.of(new Signal(channel, kind, null, null, null));
+    }
+
+    /** The detail's extras (CMP-RN-13, 14): origins and civil months, one company. A failure leaves the list's evaluation. */
+    public Evaluation withDetail(Evaluation evaluation, UUID companyId) {
+        try {
+            YearMonth current = evaluation.facts().current();
+            Facts detailed = evaluation.facts().withDetail(repository.civilMonthPresents(companyId, months(current)),
+                    repository.origins(companyId, months(current), shiftSeconds(current)));
+            return new Evaluation(detailed, CaptureCompletenessRules.evaluate(detailed));
+        } catch (RuntimeException e) {
+            log.warn("capture.panel.completeness.failed firm={} error={}", "detail", e.getClass().getSimpleName());
+            return evaluation;
+        }
+    }
+
+    /** The NF-e of a side and month in Taxify, when it was counted in a window (the situation's "imported", CMP-RN-11). */
+    public static Integer present(Evaluation evaluation, Side side, YearMonth month) {
+        if (evaluation == null) {
+            return null;
+        }
+        return evaluation.result().rows().stream()
+                .filter(row -> row.type() == Type.NFE && row.side() == side && row.month().equals(month) && !row.civilMonth())
+                .map(Row::present).findFirst().orElse(null);
+    }
+
+    /** The NF-e of a side and month, for the detail's {@code siegDelivered}. */
+    public static Integer siegDelivered(Evaluation evaluation, Side side, YearMonth month) {
+        if (evaluation == null) {
+            return null;
+        }
+        return evaluation.result().rows().stream()
+                .filter(row -> row.type() == Type.NFE && row.side() == side && row.month().equals(month) && !row.civilMonth())
+                .map(Row::siegDelivered).findFirst().orElse(null);
+    }
+
+    // ------------------------------------------------------------------ the answer
+
+    /** The list shows the signals that matter at a glance; the detail shows them all (CMP-RN-08). */
+    public CaptureCompanyDTO.Completeness dto(Evaluation evaluation, boolean detail) {
+        Result result = evaluation.result();
+        List<CaptureCompanyDTO.Signal> signals = result.signals().stream()
+                .filter(signal -> detail || signal.kind() != SignalKind.UP_TO_DATE && signal.kind() != SignalKind.UNKNOWN)
+                .map(this::signalDto).toList();
+        return new CaptureCompanyDTO.Completeness(result.status().name(), sentence(result), result.missingTotal(), signals,
+                detail ? result.rows().stream().map(this::rowDto).toList() : null);
+    }
+
+    private CaptureCompanyDTO.Signal signalDto(Signal signal) {
+        String key = "capture.completeness.signal." + signal.channel().name() + "." + signal.kind().name();
+        String text = switch (signal.kind()) {
+            case GAP -> message(key, String.valueOf(signal.from()), String.valueOf(signal.to()));
+            case READ_FAILURES -> message(key, String.valueOf(signal.count()));
+            default -> message(key);
+        };
+        return new CaptureCompanyDTO.Signal(signal.channel().name(), signal.kind().name(), text);
+    }
+
+    /** "Faltam 2 NF-e recebidas e 1 CT-e, segundo o SIEG" - the first three types, then an ellipsis. */
+    private String sentence(Result result) {
+        return switch (result.status()) {
+            case COMPLETE -> message("capture.completeness.text.complete");
+            case NO_REFERENCE -> message("capture.completeness.text.no.reference");
+            case NOT_GUARANTEED -> message("capture.completeness.text.not.guaranteed");
+            case MISSING -> {
+                List<String> items = result.missing().stream().limit(SENTENCE_TYPES).map(this::missingItem).toList();
+                String list = joinWithAnd(items) + (result.missing().size() > SENTENCE_TYPES ? "…" : "");
+                yield message("capture.completeness.text.missing", list);
+            }
+        };
+    }
+
+    private String missingItem(CaptureCompletenessRules.Missing missing) {
+        String item = missing.count() + " " + label(missing.type(), missing.side());
+        boolean previous = !missing.month().equals(YearMonth.from(LocalDateTime.now(clock)));
+        return previous ? message("capture.completeness.item.previous", item, monthLabel(missing.month())) : item;
+    }
+
+    private String joinWithAnd(List<String> values) {
+        if (values.size() <= 1) {
+            return values.isEmpty() ? "" : values.getFirst();
+        }
+        return String.join(", ", values.subList(0, values.size() - 1)) + " " + message("capture.memory.and") + " " + values.getLast();
+    }
+
+    private String label(Type type, Side side) {
+        return message("capture.completeness.label." + type.name() + "." + (type == Type.CTE || type == Type.NFSE ? "BOTH" : side.name()));
+    }
+
+    private CaptureCompanyDTO.Row rowDto(Row row) {
+        CaptureCompletenessRules.Basis basis = row.reference();
+        CaptureCompanyDTO.Reference reference = basis == null ? null
+                : new CaptureCompanyDTO.Reference("SIEG", basis.total(), offset(basis.countedAt()));
+        boolean informative = row.side() == Side.OTHER_ROLES;
+        List<CaptureCompanyDTO.OriginCount> origins = row.bySource() == null ? null : originCounts(row.bySource());
+        return new CaptureCompanyDTO.Row(row.type().name(), row.side().name(), row.month().toString(), row.windowFrom(),
+                row.windowTo(), row.present(), reference, informative ? null : row.missing(),
+                informative ? null : row.status().name(),
+                row.reason() == null ? null : message("capture.completeness.reason." + row.reason().name()), origins,
+                row.siegDelivered(), row.notice() == null ? null : notice(row.notice()), row.referenceStale(), memory(row));
+    }
+
+    private List<CaptureCompanyDTO.OriginCount> originCounts(Map<CaptureCompletenessRules.Origin, Integer> by) {
+        Map<CaptureCompletenessRules.Origin, Integer> sorted = new EnumMap<>(CaptureCompletenessRules.Origin.class);
+        sorted.putAll(by);
+        return sorted.entrySet().stream().filter(entry -> entry.getValue() > 0)
+                .map(entry -> new CaptureCompanyDTO.OriginCount(entry.getKey().name(), entry.getValue())).toList();
+    }
+
+    private String notice(CaptureCompletenessRules.Notice notice) {
+        return message("capture.completeness.notice", String.valueOf(notice.reference()), String.valueOf(notice.siegDelivered()),
+                String.valueOf(notice.otherOrigin()));
+    }
+
+    /** The memory of the line: the numbers, the window and the reference, so the Fiscal can conferir without the SIEG. */
+    private String memory(Row row) {
+        String label = label(row.type(), row.side());
+        if (row.side() == Side.OTHER_ROLES) {
+            return message("capture.completeness.memory.other.roles", String.valueOf(row.present()), message(
+                    "capture.completeness.label.NFE.OTHER_ROLES"));
+        }
+        String present = row.present() == null ? "?" : String.valueOf(row.present());
+        String from = row.windowFrom() == null ? "" : row.windowFrom().format(DATE);
+        String to = row.windowTo() == null ? "" : row.windowTo().format(DATE);
+        CaptureCompletenessRules.Basis basis = row.reference();
+        if (basis == null) {
+            return message("capture.completeness.memory.no.reference", present, label, from, to,
+                    message("capture.completeness.reason." + row.reason().name()));
+        }
+        String when = basis.countedAt() == null ? "" : basis.countedAt().format(DATE_TIME);
+        String text = row.side() == Side.BOTH
+                ? message("capture.completeness.memory.both", present, label, from, to, String.valueOf(basis.total()),
+                String.valueOf(basis.issued()), String.valueOf(basis.received()), when)
+                : message("capture.completeness.memory.single", present, label, from, to, String.valueOf(basis.total()), when);
+        return row.referenceStale() ? text + " " + message("capture.completeness.memory.stale",
+                basis.countedAt().format(SHORT_DATE_TIME)) : text;
+    }
+
+    private String monthLabel(YearMonth month) {
+        return message("capture.month." + month.getMonthValue()) + "/" + month.getYear();
+    }
+
+    private static OffsetDateTime offset(LocalDateTime recife) {
+        return recife == null ? null : recife.atZone(ClockConfig.RECIFE).toOffsetDateTime();
+    }
+
+    private String message(String key, String... args) {
+        return args.length == 0 ? messages.getMessage(key) : messages.getMessage(key, args);
+    }
+
+    /** The count of companies by completeness status, on the same base as the situations (the summary). */
+    public static Map<String, Long> summary(List<Status> statuses) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (Status status : Status.values()) {
+            counts.put(status.name(), 0L);
+        }
+        statuses.forEach(status -> counts.merge(status.name(), 1L, Long::sum));
+        return counts;
+    }
+}

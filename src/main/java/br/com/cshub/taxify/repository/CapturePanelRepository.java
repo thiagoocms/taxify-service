@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.repository;
 
+import br.com.cshub.taxify.domain.capture.CaptureCompletenessRules;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.mapper.fiscaldocument.LegacySourceNames;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -17,6 +18,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,7 +49,8 @@ public class CapturePanelRepository {
                              boolean sefazRow, LocalDateTime sefazLastRunAt, String sefazLastStatus, LocalDateTime sefazNextQueryAt,
                              boolean adnRow, LocalDateTime adnLastRunAt, String adnLastStatus, LocalDateTime adnNextQueryAt,
                              Integer receivedStoredAnySource, Integer issuedStoredAnySource,
-                             boolean cteRow, Instant cteLastRunAt, String cteLastStatus, Instant cteNextQueryAt) {
+                             boolean cteRow, Instant cteLastRunAt, String cteLastStatus, Instant cteNextQueryAt,
+                             Long sefazUltNsu, Long sefazMaxNsu, Long cteUltNsu, Long cteMaxNsu) {
     }
 
     /** Uma linha da fila SIEG da plataforma (passo 3): o que a ordem do agendador usa. */
@@ -87,7 +90,8 @@ public class CapturePanelRepository {
             + " x.received_events_checked_on, x.issued_events_checked_on, x.service_invoices_checked_on,"
             + " sd.id AS sd_id, sd.last_run_at AS sd_last_run_at, sd.last_status AS sd_last_status, sd.next_query_at AS sd_next_query_at,"
             + " na.id AS na_id, na.last_run_at AS na_last_run_at, na.last_status AS na_last_status, na.next_query_at AS na_next_query_at,"
-            + " sc.id AS sc_id, sc.last_run_at AS sc_last_run_at, sc.last_status AS sc_last_status, sc.next_query_at AS sc_next_query_at"
+            + " sc.id AS sc_id, sc.last_run_at AS sc_last_run_at, sc.last_status AS sc_last_status, sc.next_query_at AS sc_next_query_at,"
+            + " sd.ult_nsu AS sd_ult_nsu, sd.max_nsu AS sd_max_nsu, sc.ult_nsu AS sc_ult_nsu, sc.max_nsu AS sc_max_nsu"
             + " FROM companies c"
             + " JOIN accounting_firms af ON af.id = c.accounting_firm_id"
             + " LEFT JOIN documents d ON d.id = c.document_id"
@@ -121,21 +125,9 @@ public class CapturePanelRepository {
      * mais recente e o último mês fechado (CaptureCounts).
      */
     public List<CompanyRow> companies(UUID firmId, UUID portfolioUserId, UUID companyId) {
-        StringBuilder scope = new StringBuilder();
-        MapSqlParameterSource params = new MapSqlParameterSource();
-        if (firmId != null) {
-            scope.append(" AND c.accounting_firm_id = :firmId");
-            params.addValue("firmId", firmId.toString());
-        }
-        if (portfolioUserId != null) {
-            scope.append(" AND EXISTS (SELECT 1 FROM users_companies uc WHERE uc.company_id = c.id AND uc.user_id = :userId"
-                    + " AND uc.deleted = 0)");
-            params.addValue("userId", portfolioUserId.toString());
-        }
-        if (companyId != null) {
-            scope.append(" AND c.id = :companyId");
-            params.addValue("companyId", companyId.toString());
-        }
+        ScopeSql scopeSql = scope(firmId, portfolioUserId, companyId);
+        String scope = scopeSql.sql();
+        MapSqlParameterSource params = scopeSql.params();
         Map<UUID, List<CountRow>> counts = new HashMap<>();
         jdbc.query(COUNTS_SELECT + scope, params, (ResultSet rs) -> {
             String month = rs.getString("period_month");
@@ -171,8 +163,174 @@ public class CapturePanelRepository {
                     rs.getString("na_id") != null, time(rs, "na_last_run_at"), rs.getString("na_last_status"), time(rs, "na_next_query_at"),
                     received == null ? null : received.storedAnySource(), issued == null ? null : issued.storedAnySource(),
                     rs.getString("sc_id") != null, utcInstant(rs, "sc_last_run_at"), rs.getString("sc_last_status"),
-                    utcInstant(rs, "sc_next_query_at"));
+                    utcInstant(rs, "sc_next_query_at"), nsu(rs, "sd_ult_nsu"), nsu(rs, "sd_max_nsu"), nsu(rs, "sc_ult_nsu"),
+                    nsu(rs, "sc_max_nsu"));
         });
+    }
+
+    /** The scope's {@code AND ...} clauses over {@code companies c} and their parameters. */
+    private record ScopeSql(String sql, MapSqlParameterSource params) {
+    }
+
+    private static ScopeSql scope(UUID firmId, UUID portfolioUserId, UUID companyId) {
+        StringBuilder scope = new StringBuilder();
+        MapSqlParameterSource params = new MapSqlParameterSource();
+        if (firmId != null) {
+            scope.append(" AND c.accounting_firm_id = :firmId");
+            params.addValue("firmId", firmId.toString());
+        }
+        if (portfolioUserId != null) {
+            scope.append(" AND EXISTS (SELECT 1 FROM users_companies uc WHERE uc.company_id = c.id AND uc.user_id = :userId"
+                    + " AND uc.deleted = 0)");
+            params.addValue("userId", portfolioUserId.toString());
+        }
+        if (companyId != null) {
+            scope.append(" AND c.id = :companyId");
+            params.addValue("companyId", companyId.toString());
+        }
+        return new ScopeSql(scope.toString(), params);
+    }
+
+    // ------------------------------------------------------------------ completeness (spec 2026-11-30)
+
+    /**
+     * The window of a month of the NF-e row (CMP-RN-02): its own, or - a closed month without one - the whole month. A
+     * month still open without a window has none (CMP-RN-14).
+     */
+    private static final String WINDOW_START = "COALESCE(p.window_start, CASE WHEN p.closed_at IS NOT NULL"
+            + " THEN STR_TO_DATE(CONCAT(p.period_month, '-01'), '%Y-%m-%d') END)";
+    private static final String WINDOW_END = "COALESCE(p.window_end, CASE WHEN p.closed_at IS NOT NULL"
+            + " THEN LAST_DAY(STR_TO_DATE(CONCAT(p.period_month, '-01'), '%Y-%m-%d')) END)";
+    /** The window's end as far as the total covers: the earlier of it and the UTC day the count was made. */
+    private static final String EFFECTIVE_END = "LEAST(" + WINDOW_END + ", COALESCE(DATE(DATE_SUB(p.provider_counted_at,"
+            + " INTERVAL :shift SECOND)), " + WINDOW_END + "))";
+    private static final String TYPES = "('NFE', 'NFCE', 'CTE', 'NFSE')";
+
+    /**
+     * The SIEG counts of the types NF-e, NFC-e, CT-e and NFS-e of the given months of the scope's companies (one query):
+     * the totals to compare with and the windows they were counted in.
+     */
+    public Map<UUID, List<CaptureCompletenessRules.ProviderCount>> providerCounts(UUID firmId, UUID portfolioUserId,
+                                                                                 UUID companyId, Collection<YearMonth> months) {
+        ScopeSql scope = scope(firmId, portfolioUserId, companyId);
+        scope.params().addValue("months", months.stream().map(YearMonth::toString).toList());
+        Map<UUID, List<CaptureCompletenessRules.ProviderCount>> result = new HashMap<>();
+        jdbc.query("SELECT p.company_id, p.document_type, p.side, p.period_month, " + WINDOW_START + " AS win_from, " + WINDOW_END
+                        + " AS win_to, p.provider_total, p.provider_counted_at, p.closed_at"
+                        + " FROM capture_period_counts p JOIN companies c ON c.id = p.company_id"
+                        + " JOIN fiscal_xml_sync_control x ON x.company_id = c.id AND x.deleted = 0"
+                        + " WHERE c.deleted = 0 AND p.deleted = 0 AND p.channel = 'SIEG' AND p.period_month IN (:months)"
+                        + " AND p.document_type IN " + TYPES + scope.sql(),
+                scope.params(), (ResultSet rs) -> {
+                    CaptureCompletenessRules.ProviderCount count = new CaptureCompletenessRules.ProviderCount(
+                            CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), sideOf(rs.getString("side")),
+                            YearMonth.parse(rs.getString("period_month").strip()), date(rs, "win_from"), date(rs, "win_to"),
+                            integer(rs, "provider_total"), time(rs, "provider_counted_at"), time(rs, "closed_at") != null);
+                    result.computeIfAbsent(uuid(rs, "company_id"), id -> new ArrayList<>()).add(count);
+                });
+        return result;
+    }
+
+    /**
+     * What Taxify holds (CMP-RN-01, 02, 12), one grouped query for the whole scope: the documents of any origin and status,
+     * not deleted, issued inside the window of the month's NF-e row of each side - from SIEG's day start to the end of the
+     * covered day, in the notes' own local time ({@code shiftSeconds}, from {@code IssuePeriod}) - counted by company, month,
+     * side of the window, type and role. Read from {@code idx_fd_company_type_issue_role}, without the rows.
+     */
+    public Map<UUID, List<CaptureCompletenessRules.Present>> presents(UUID firmId, UUID portfolioUserId, UUID companyId,
+                                                                    Collection<YearMonth> months, int shiftSeconds) {
+        ScopeSql scope = scope(firmId, portfolioUserId, companyId);
+        scope.params().addValue("months", months.stream().map(YearMonth::toString).toList()).addValue("shift", shiftSeconds);
+        Map<UUID, List<CaptureCompletenessRules.Present>> result = new HashMap<>();
+        jdbc.query("SELECT p.company_id, p.period_month, p.side, d.document_type, d.company_role, COUNT(*) AS n"
+                        + windowedFrom() + windowedWhere(scope)
+                        + " GROUP BY p.company_id, p.period_month, p.side, d.document_type, d.company_role",
+                scope.params(), (ResultSet rs) -> {
+                    result.computeIfAbsent(uuid(rs, "company_id"), id -> new ArrayList<>()).add(new CaptureCompletenessRules.Present(
+                            CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), sideOf(rs.getString("side")),
+                            YearMonth.parse(rs.getString("period_month").strip()), roleOf(rs.getString("company_role")),
+                            rs.getLong("n")));
+                });
+        return result;
+    }
+
+    /**
+     * The detail's quebra por origem (CMP-RN-13): the same windows, one company; per type and role, the distinct documents
+     * of each origin (a note with two origins counts in both) and those SIEG delivered in any mode (CMP-RN-09).
+     */
+    public List<CaptureCompletenessRules.OriginCounts> origins(UUID companyId, Collection<YearMonth> months, int shiftSeconds) {
+        ScopeSql scope = scope(null, null, companyId);
+        scope.params().addValue("months", months.stream().map(YearMonth::toString).toList()).addValue("shift", shiftSeconds);
+        return jdbc.query("SELECT p.period_month, p.side, d.document_type, d.company_role,"
+                        + distinct("s.source = 'SIEG' AND s.retrieval_mode = 'PERIOD'", "sieg_period")
+                        + distinct("s.source = 'SIEG' AND s.retrieval_mode = 'NSU'", "sieg_nsu")
+                        + distinct("s.source = 'SEFAZ_DFE'", "sefaz") + distinct("s.source = 'NFSE_ADN'", "adn")
+                        + distinct("s.source = 'UPLOAD'", "upload")
+                        + distinct("s.source NOT IN ('SIEG', 'SEFAZ_DFE', 'NFSE_ADN', 'UPLOAD')"
+                        + " OR (s.source = 'SIEG' AND s.retrieval_mode NOT IN ('PERIOD', 'NSU'))", "other")
+                        + " COUNT(DISTINCT CASE WHEN s.source = 'SIEG' THEN d.id END) AS sieg_any"
+                        + windowedFrom() + " LEFT JOIN fiscal_document_sources s ON s.document_id = d.id" + windowedWhere(scope)
+                        + " GROUP BY p.period_month, p.side, d.document_type, d.company_role",
+                scope.params(), (rs, i) -> {
+                    Map<CaptureCompletenessRules.Origin, Integer> by = new EnumMap<>(CaptureCompletenessRules.Origin.class);
+                    by.put(CaptureCompletenessRules.Origin.SIEG_PERIOD, rs.getInt("sieg_period"));
+                    by.put(CaptureCompletenessRules.Origin.SIEG_NSU, rs.getInt("sieg_nsu"));
+                    by.put(CaptureCompletenessRules.Origin.SEFAZ, rs.getInt("sefaz"));
+                    by.put(CaptureCompletenessRules.Origin.ADN, rs.getInt("adn"));
+                    by.put(CaptureCompletenessRules.Origin.UPLOAD, rs.getInt("upload"));
+                    by.put(CaptureCompletenessRules.Origin.OTHER, rs.getInt("other"));
+                    return new CaptureCompletenessRules.OriginCounts(
+                            CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), sideOf(rs.getString("side")),
+                            YearMonth.parse(rs.getString("period_month").strip()), roleOf(rs.getString("company_role")), by,
+                            rs.getInt("sieg_any"));
+                });
+    }
+
+    /** CMP-RN-14: the civil months' counts of one company (a month without a SIEG window) - the detail only. */
+    public List<CaptureCompletenessRules.Present> civilMonthPresents(UUID companyId, Collection<YearMonth> months) {
+        YearMonth first = months.stream().min(Comparator.naturalOrder()).orElseThrow();
+        YearMonth last = months.stream().max(Comparator.naturalOrder()).orElseThrow();
+        return jdbc.query("SELECT DATE_FORMAT(issue_date, '%Y-%m') AS month, document_type, company_role, COUNT(*) AS n"
+                        + " FROM fiscal_documents WHERE company_id = :companyId AND document_type IN " + TYPES
+                        + " AND deleted = 0 AND issue_date >= :from AND issue_date < :to"
+                        + " GROUP BY DATE_FORMAT(issue_date, '%Y-%m'), document_type, company_role",
+                new MapSqlParameterSource().addValue("companyId", companyId.toString())
+                        .addValue("from", first.atDay(1).atStartOfDay()).addValue("to", last.plusMonths(1).atDay(1).atStartOfDay()),
+                (rs, i) -> new CaptureCompletenessRules.Present(
+                        CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), null,
+                        YearMonth.parse(rs.getString("month")), roleOf(rs.getString("company_role")), rs.getLong("n")));
+    }
+
+    /** The NF-e windows that exist (an open month without one has none, CMP-RN-14), of the given months and scope. */
+    private static String windowedWhere(ScopeSql scope) {
+        return " WHERE c.deleted = 0 AND p.deleted = 0 AND p.channel = 'SIEG' AND p.document_type = 'NFE'"
+                + " AND p.period_month IN (:months) AND " + WINDOW_START + " IS NOT NULL AND " + WINDOW_END + " IS NOT NULL"
+                + scope.sql();
+    }
+
+    /** {@code FROM} of the notes inside the NF-e windows. */
+    private static String windowedFrom() {
+        return " FROM capture_period_counts p JOIN companies c ON c.id = p.company_id"
+                + " JOIN fiscal_xml_sync_control x ON x.company_id = c.id AND x.deleted = 0"
+                + " JOIN fiscal_documents d ON d.company_id = p.company_id AND d.document_type IN " + TYPES + " AND d.deleted = 0"
+                + " AND d.issue_date >= DATE_ADD(" + WINDOW_START + ", INTERVAL :shift SECOND)"
+                + " AND d.issue_date < DATE_ADD(DATE_ADD(" + EFFECTIVE_END + ", INTERVAL 1 DAY), INTERVAL :shift SECOND)";
+    }
+
+    private static String distinct(String condition, String alias) {
+        return " COUNT(DISTINCT CASE WHEN " + condition + " THEN d.id END) AS " + alias + ",";
+    }
+
+    private static CaptureCompletenessRules.Side sideOf(String side) {
+        return "ISSUED".equals(side) ? CaptureCompletenessRules.Side.ISSUED : CaptureCompletenessRules.Side.RECEIVED;
+    }
+
+    private static CaptureCompletenessRules.Role roleOf(String role) {
+        return switch (role == null ? "" : role) {
+            case "ISSUER" -> CaptureCompletenessRules.Role.ISSUER;
+            case "RECIPIENT" -> CaptureCompletenessRules.Role.RECIPIENT;
+            default -> CaptureCompletenessRules.Role.OTHER;
+        };
     }
 
     /** The side's latest month written by a sync (CaptureCounts#current). */
@@ -303,6 +461,15 @@ public class CapturePanelRepository {
 
     private static LocalDate date(ResultSet rs, String column) throws SQLException {
         return rs.getObject(column, LocalDate.class);
+    }
+
+    /** A NSU kept as the digits the authority sent (15 characters); null when absent or not a number. */
+    private static Long nsu(ResultSet rs, String column) throws SQLException {
+        String value = rs.getString(column);
+        if (value == null || !value.strip().matches("\\d{1,18}")) {
+            return null;
+        }
+        return Long.parseLong(value.strip());
     }
 
     private static Integer integer(ResultSet rs, String column) throws SQLException {

@@ -20,7 +20,8 @@ public record CaptureCompanyDTO(UUID companyId, String companyName, String estab
                                 List<Stage> stages,
                                 LastDocuments lastDocuments,
                                 List<String> recoveringMonths,
-                                Memory memory) {
+                                Memory memory,
+                                Completeness completeness) {
 
     /** {@code SEFAZ_CTE}: the CT-e of the SEFAZ (CTD-RN-21, additive) - the same {@link Direct}. */
     public record Channels(@JsonProperty("SIEG") Sieg sieg, @JsonProperty("SEFAZ") Direct sefaz,
@@ -50,12 +51,17 @@ public record CaptureCompanyDTO(UUID companyId, String companyName, String estab
      * One SIEG side of the window. {@code imported}: the notes SIEG itself delivered (B1) - with {@code totalSieg} they
      * make {@code missing} and the situation; {@code storedAnySource}: the side's notes of the window in Taxify from any
      * source (SIEG, SEFAZ, upload) at the same check - shown next to them; null until the side's first check after V85.
+     * Completeness (spec 2026-11-30, null with {@code TAXIFY_CAPTURE_PANEL_COMPLETENESS_ENABLED=false}): {@code present} the
+     * side's NF-e of the window from any origin (what {@code missing} and the situation use then); {@code siegDelivered}
+     * what SIEG delivered by period and NSU (detail only); {@code storedAnySource} is obsolete (equal to {@code present}).
      */
     public record Side(int imported, Integer totalSieg, LocalDate from, LocalDate to, OffsetDateTime checkedAt, String month,
-                       Integer missing, PreviousMonth previousMonth, String memory, Integer storedAnySource) {
+                       Integer missing, PreviousMonth previousMonth, String memory, Integer storedAnySource, Integer present,
+                       Integer siegDelivered) {
     }
 
-    public record PreviousMonth(String month, Integer imported, Integer totalSieg, Integer missing, String memory) {
+    public record PreviousMonth(String month, Integer imported, Integer totalSieg, Integer missing, String memory,
+                                Integer present) {
     }
 
     public record EventsCheckedOn(LocalDate received, LocalDate issued) {
@@ -108,6 +114,34 @@ public record CaptureCompanyDTO(UUID companyId, String companyName, String estab
 
     public record Nfse(@JsonProperty("SIEG") OffsetDateTime sieg, @JsonProperty("ADN") OffsetDateTime adn,
                        @JsonProperty("UPLOAD") OffsetDateTime upload) {
+    }
+
+    /**
+     * "Everything of this company is in Taxify?" (spec 2026-11-30, CMP-RN-04 to 10). {@code status}: COMPLETE, MISSING,
+     * NOT_GUARANTEED or NO_REFERENCE; {@code text}: the sentence ready; {@code rows}: the matrix (detail only, null in the list).
+     */
+    public record Completeness(String status, String text, int missingTotal, List<Signal> signals, List<Row> rows) {
+    }
+
+    /** A channel without a total that may still be hiding notes: {@code channel} SIEG_NSU, SEFAZ, SEFAZ_CTE; {@code signal} GAP... */
+    public record Signal(String channel, String signal, String text) {
+    }
+
+    /**
+     * One line of the matrix. {@code side}: RECEIVED, ISSUED, BOTH (CT-e and NFS-e) or OTHER_ROLES (informative: only
+     * {@code present}); {@code month}: yyyy-MM; {@code reference} and {@code reason} are mutually exclusive; {@code missing} and
+     * {@code status} are null on OTHER_ROLES; {@code siegDelivered} and {@code notice} only on the NF-e lines.
+     */
+    public record Row(String type, String side, String month, LocalDate windowFrom, LocalDate windowTo, Integer present,
+                      Reference reference, Integer missing, String status, String reason, List<OriginCount> bySource,
+                      Integer siegDelivered, String notice, boolean referenceStale, String memory) {
+    }
+
+    public record Reference(String source, int total, OffsetDateTime countedAt) {
+    }
+
+    /** CMP-RN-13: {@code source} SIEG_PERIOD, SIEG_NSU, SEFAZ, ADN, UPLOAD or OTHER; only those with {@code count > 0}. */
+    public record OriginCount(String source, int count) {
     }
 
     public record Stage(String stage, String lastOutcome, OffsetDateTime lastOutcomeAt, OffsetDateTime lastSuccessAt,

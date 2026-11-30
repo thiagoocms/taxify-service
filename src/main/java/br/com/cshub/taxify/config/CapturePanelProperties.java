@@ -33,6 +33,33 @@ public class CapturePanelProperties {
      */
     private boolean platformEnabled = false;
 
+    /**
+     * TAXIFY_CAPTURE_PANEL_COMPLETENESS_ENABLED - completude do painel (spec 2026-11-30): o "no Taxify" passa a contar as
+     * notas de qualquer origem, a situação usa esse número e a matriz de completude aparece. Nasce desligada (Tony aprova).
+     */
+    private boolean completenessEnabled = false;
+    /**
+     * TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNT_MATCH_MINUTES - CMP-RN-06: the NFC-e, CT-e and NFS-e totals only compare when
+     * counted at most this many minutes apart from the NF-e total of the same side.
+     */
+    private int completenessCountMatchMinutes = 10;
+
+    public boolean isCompletenessEnabled() {
+        return completenessEnabled;
+    }
+
+    public void setCompletenessEnabled(boolean completenessEnabled) {
+        this.completenessEnabled = completenessEnabled;
+    }
+
+    public int getCompletenessCountMatchMinutes() {
+        return completenessCountMatchMinutes;
+    }
+
+    public void setCompletenessCountMatchMinutes(int completenessCountMatchMinutes) {
+        this.completenessCountMatchMinutes = completenessCountMatchMinutes;
+    }
+
     public int getSiegFreshHours() {
         return siegFreshHours;
     }

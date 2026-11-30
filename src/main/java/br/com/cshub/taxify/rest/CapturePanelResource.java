@@ -49,6 +49,8 @@ public class CapturePanelResource {
      *                           canal informado
      * @param canal              SIEG, SEFAZ ou ADN
      * @param tipo               NFE_RECEBIDAS, NFE_EMITIDAS, EVENTOS ou NFSE
+     * @param completude         estados da completude (COMPLETE, MISSING, NOT_GUARANTEED, NO_REFERENCE; repetido ou por vírgula);
+     *                           ignorado com TAXIFY_CAPTURE_PANEL_COMPLETENESS_ENABLED=false
      * @param busca              parte do nome da empresa (sem diferenciar maiúsculas e acentos)
      * @param missingCertificate só as empresas com SEFAZ ou ADN sem certificado A1 (NOT_CONFIGURED); com {@code canal},
      *                           só aquele canal. Com {@code canal=SIEG} ou com {@code situacao}: 400 (CNC-RN-08)
@@ -61,11 +63,12 @@ public class CapturePanelResource {
                                                          @RequestParam(required = false) String busca,
                                                          @RequestParam(defaultValue = "false") boolean incluirInativas,
                                                          @RequestParam(defaultValue = "false") boolean missingCertificate,
+                                                         @RequestParam(required = false) List<String> completude,
                                                          @RequestParam(required = false) String sort,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "50") int size) {
         return ResponseEntity.ok(queryService.firmPanel(
-                validation.check(situacao, canal, tipo, busca, incluirInativas, sort, page, size, missingCertificate)));
+                validation.check(situacao, canal, tipo, busca, incluirInativas, sort, page, size, missingCertificate, completude)));
     }
 
     /** O detalhe da empresa (CP-RN-09); empresa de outro escritório ou fora da carteira: 404. */
