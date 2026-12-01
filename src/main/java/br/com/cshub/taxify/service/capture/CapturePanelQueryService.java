@@ -201,6 +201,7 @@ public class CapturePanelQueryService {
         Map<String, Long> byStatus = new LinkedHashMap<>();
         for (CaptureSituation situation : List.of(CaptureSituation.EM_DIA, CaptureSituation.PENDENTE, CaptureSituation.ATRASADA,
                 CaptureSituation.COM_ERRO, CaptureSituation.NUNCA_TENTADA, CaptureSituation.NOT_CONFIGURED,
+                CaptureSituation.NOT_APPLICABLE, CaptureSituation.INCOMPLETE_REGISTRATION,
                 CaptureSituation.FORA_DO_PLANO, CaptureSituation.BLOQUEADA)) {
             byStatus.put(situation.name(), 0L);
         }
@@ -406,7 +407,7 @@ public class CapturePanelQueryService {
                 stages.get(CaptureStage.SEFAZ_CTE_DIST));
 
         LocalDateTime estimate = estimate(row.companyId(), context);
-        Verdict siegVerdict = CaptureSituationRules.sieg(sieg, context.rulesClock, transientTolerance(), estimate);
+        Verdict siegVerdict = CaptureSituationRules.sieg(sieg, context.rulesClock, transientTolerance(context), estimate);
         Verdict sefazVerdict = CaptureSituationRules.direct(sefaz, context.rulesClock);
         Verdict adnVerdict = CaptureSituationRules.direct(adn, context.rulesClock);
         Verdict cteVerdict = CaptureSituationRules.cte(cte, cteEnabled(), context.rulesClock);
@@ -454,10 +455,23 @@ public class CapturePanelQueryService {
         return present == null ? imported : present;
     }
 
-    /** When a transient SIEG failure stops being a warning (TAXIFY_CAPTURE_PANEL_TRANSIENT_*). */
-    private CaptureSituationRules.TransientTolerance transientTolerance() {
-        return new CaptureSituationRules.TransientTolerance(panelProperties.getTransientMaxFailures(),
-                panelProperties.getTransientMaxHours());
+    /**
+     * When a transient SIEG failure stops being a warning (TAXIFY_CAPTURE_PANEL_TRANSIENT_*). The hours window is never
+     * shorter than {@code maxFailures} real laps of the queue (a company is tried once per lap, ~30 h in production): the
+     * stage only turns COM_ERRO after N whole laps with nothing but transient failures.
+     */
+    private CaptureSituationRules.TransientTolerance transientTolerance(Context context) {
+        return CaptureSituationRules.TransientTolerance.forQueue(panelProperties.getTransientMaxFailures(),
+                panelProperties.getTransientMaxHours(), lapMinutes(context));
+    }
+
+    /** The queue's theoretical lap in minutes (eligible companies, batch, priority slots), 0 = unknown. */
+    private static long lapMinutes(Context context) {
+        if (context.queueClock == null) {
+            return 0;
+        }
+        return CaptureQueueMath.theoreticalLapRounds(context.eligible.size(), context.batch, context.slotsInUse)
+                * context.queueClock.intervalMinutes();
     }
 
     /** CP-RN-12: próxima execução + floor(posição / vagas) × intervalo (a posição da API, que começa em 0). */
@@ -851,7 +865,7 @@ public class CapturePanelQueryService {
                 // the open failure that is already the company's statusReason: the screen shows it once; a tolerated
                 // transient SIEG failure is already the channel's warning, never a red line of its own
                 stage.failure() && ((message != null && message.equals(statusReason))
-                        || CaptureSituationRules.toleratedTransient(stage, transientTolerance(), context.now)));
+                        || CaptureSituationRules.toleratedTransient(stage, transientTolerance(context), context.now)));
     }
 
     /**

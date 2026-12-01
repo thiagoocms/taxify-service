@@ -279,7 +279,7 @@ class CaptureSituationRulesTest {
 
         DirectFacts noUf = new DirectFacts(CaptureChannel.SEFAZ, true, true, true, true, false, false, true, null, false, null,
                 null, null);
-        assertThat(CaptureSituationRules.direct(noUf, CLOCK).failureCode()).isEqualTo(CaptureFailureCode.COMPANY_WITHOUT_UF);
+        assertThat(CaptureSituationRules.direct(noUf, CLOCK).situation()).isEqualTo(CaptureSituation.INCOMPLETE_REGISTRATION);
     }
 
     /** QA B-1: the same text everywhere - the certificate's date in CERT_EXPIRED, the status only where it exists. */

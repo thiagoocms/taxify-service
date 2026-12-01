@@ -88,7 +88,7 @@ class CapturePanelNotConfiguredIntegrationTest {
     private static final String MISSING = "Sem certificado A1 da empresa ou da matriz";
     private static final String RECEIVED = "Certificado recebido; aguardando a próxima consulta";
     private static final List<String> SITUATIONS = List.of("EM_DIA", "PENDENTE", "ATRASADA", "COM_ERRO", "NUNCA_TENTADA",
-            "NOT_CONFIGURED", "FORA_DO_PLANO", "BLOQUEADA");
+            "NOT_CONFIGURED", "NOT_APPLICABLE", "INCOMPLETE_REGISTRATION", "FORA_DO_PLANO", "BLOQUEADA");
 
     @TestConfiguration
     static class TestBeans {
@@ -422,11 +422,12 @@ class CapturePanelNotConfiguredIntegrationTest {
         assertThat(today.at("/channels/SEFAZ/failureCode").asText()).isEqualTo("CERT_EXPIRED");
         assertThat(today.at("/lastFailure/code").asText()).isEqualTo("CERT_EXPIRED");
 
-        // CT-15: no CNPJ and no certificate is still COMPANY_WITHOUT_CNPJ
+        // 2026-11-30: no CNPJ (individual) is "not applicable", not an error
         JsonNode withoutCnpj = row(view, noCnpj);
-        assertThat(withoutCnpj.at("/channels/SEFAZ/failureCode").asText()).isEqualTo("COMPANY_WITHOUT_CNPJ");
-        assertThat(withoutCnpj.at("/channels/ADN/failureCode").asText()).isEqualTo("COMPANY_WITHOUT_CNPJ");
-        assertThat(withoutCnpj.get("status").asText()).isEqualTo("COM_ERRO");
+        assertThat(withoutCnpj.at("/channels/SEFAZ/status").asText()).isEqualTo("NOT_APPLICABLE");
+        assertThat(withoutCnpj.at("/channels/ADN/status").asText()).isEqualTo("NOT_APPLICABLE");
+        assertThat(withoutCnpj.at("/channels/SEFAZ/failureCode").isMissingNode() || withoutCnpj.at("/channels/SEFAZ/failureCode").isNull()).isTrue();
+        assertThat(withoutCnpj.get("status").asText()).isNotEqualTo("COM_ERRO");
 
         // CA-05: SIEG and ADN out of the plan, SEFAZ not configured
         JsonNode none = row(view, noChannel);
@@ -437,8 +438,7 @@ class CapturePanelNotConfiguredIntegrationTest {
         assertThat(ids(ok(get(BASE + "/capture-panel?situacao=NOT_CONFIGURED&canal=ADN"), admin))).containsExactly(adnMissing);
 
         // CA-09: tipo=NFSE does not bring a company whose only problem is the ADN not configured
-        assertThat(ids(ok(get(BASE + "/capture-panel?tipo=NFSE"), admin))).doesNotContain(adnMissing, onlySefazMissing)
-                .contains(noCnpj);
+        assertThat(ids(ok(get(BASE + "/capture-panel?tipo=NFSE"), admin))).doesNotContain(adnMissing, onlySefazMissing, noCnpj);
 
         // the SIEG channel never becomes NOT_CONFIGURED (CNC-RN-02)
         for (JsonNode companyRow : view.at("/page/content")) {

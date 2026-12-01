@@ -16,6 +16,16 @@ public enum CaptureSituation {
      * configuration, not a failure. Never needs attention and never counts as the company's worst situation (CNC-RN-04).
      */
     NOT_CONFIGURED(-1),
+    /**
+     * The channel needs a CNPJ and the company has none (an individual, CPF only): it never runs for it. Not a failure,
+     * never needs attention and never counts as the company's worst situation (spec 2026-11-30, false errors).
+     */
+    NOT_APPLICABLE(-1),
+    /**
+     * The registration lacks data a channel needs (the UF of the SEFAZ NF-e and CT-e): the user fixes the company, nothing
+     * failed. Ranks with PENDENTE as the company's situation and does not count as "needs attention".
+     */
+    INCOMPLETE_REGISTRATION(1),
     BLOQUEADA(5);
 
     private final int severity;
