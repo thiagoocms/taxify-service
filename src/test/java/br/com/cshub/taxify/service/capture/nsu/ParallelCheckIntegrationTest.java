@@ -208,19 +208,21 @@ class ParallelCheckIntegrationTest {
     @Test
     void thirtyDaysPassedAcrossAMonthTurnMakeItReadyAndCriteriaMetEndsTheParallel() {
         LocalDate today = LocalDate.now(clock);
-        for (int i = 1; i <= 30; i++) {
+        // 30 dias antes do dia 1º ficam todos no mês anterior (sem virada de mês): nesse dia o teste usa 31
+        int days = today.getDayOfMonth() == 1 ? 31 : 30;
+        for (int i = 1; i <= days; i++) {
             jdbc.update("INSERT INTO nsu_parallel_checks (id, firm_id, check_date, result, stream_healthy, up_to_date_ratio,"
                     + " created_by, created_date) VALUES (?, ?, ?, 'PASSED', 1, 1.0000, 'it', NOW())", UUID.randomUUID().toString(),
                     firmId.toString(), today.minusDays(i));
         }
         NsuDTOs.CaptureProvider provider = panelService.providerOf(firmId);
-        assertThat(provider.streakDays()).isEqualTo(30);
+        assertThat(provider.streakDays()).isEqualTo(days);
         assertThat(provider.ready()).isTrue();
 
         NsuDTOs.ParallelReport report = reportService.platformReport(firmId, 60);
         assertThat(report.ready()).isTrue();
         assertThat(report.crossesMonthTurn()).isTrue();
-        assertThat(report.days()).hasSize(30);
+        assertThat(report.days()).hasSize(days);
         assertThat(report.days().getFirst().checkDate()).isEqualTo(today.minusDays(1));
         JsonNode body = json.valueToTree(report);
         assertThat(body.at("/days/0/checks/onlyPeriodByType").has("NFSE")).isTrue();
@@ -233,7 +235,7 @@ class ParallelCheckIntegrationTest {
         assertThat(exited.parallelExit().kind()).isEqualTo("CRITERIA_MET");
         String snapshot = jdbc.queryForObject("SELECT parallel_exit_snapshot FROM firm_capture_providers WHERE accounting_firm_id = ?",
                 String.class, firmId.toString());
-        assertThat(json.readTree(snapshot).get("streakDays").asInt()).isEqualTo(30);
+        assertThat(json.readTree(snapshot).get("streakDays").asInt()).isEqualTo(days);
 
         // N2-RN-03: back to the parallel - the streak starts again today
         NsuDTOs.CaptureProvider back = panelService.configure(firmId,
