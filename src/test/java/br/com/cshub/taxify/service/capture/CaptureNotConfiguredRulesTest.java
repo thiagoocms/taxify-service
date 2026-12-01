@@ -100,13 +100,13 @@ class CaptureNotConfiguredRulesTest {
     @Test
     void companyWithoutCnpjOrUfIsNotAnError() {
         DirectFacts noCnpj = new DirectFacts(CaptureChannel.SEFAZ, true, true, true, false, true, true, false, null, false, null,
-                null, null);
+                null, null, true);
         Verdict verdict = CaptureSituationRules.direct(noCnpj, CLOCK);
         assertThat(verdict.situation()).isEqualTo(CaptureSituation.NOT_APPLICABLE);
         assertThat(verdict.failureCode()).isNull();
         assertThat(verdict.reason().key()).isEqualTo("capture.reason.cnpj.required");
         DirectFacts noCnpjAdn = new DirectFacts(CaptureChannel.ADN, true, true, true, false, true, true, false, null, false, null,
-                null, null);
+                null, null, true);
         assertThat(CaptureSituationRules.direct(noCnpjAdn, CLOCK).situation()).isEqualTo(CaptureSituation.NOT_APPLICABLE);
         DirectFacts noUf = new DirectFacts(CaptureChannel.SEFAZ, true, true, true, true, false, false, false, null, false, null,
                 null, null);
@@ -121,6 +121,22 @@ class CaptureNotConfiguredRulesTest {
                 .isEqualTo(CaptureSituation.EM_DIA);
         assertThat(CaptureSituationRules.company(true, Verdict.of(CaptureSituation.COM_ERRO, null), incomplete).situation())
                 .isEqualTo(CaptureSituation.COM_ERRO);
+    }
+
+    /** PJ without a document (or a malformed one) is NOT an individual: incomplete registration, never "not applicable". */
+    @Test
+    void companyWithoutDocumentOrWithAnInvalidOneIsAnIncompleteRegistration() {
+        for (CaptureChannel channel : new CaptureChannel[]{CaptureChannel.SEFAZ, CaptureChannel.ADN, CaptureChannel.SEFAZ_CTE}) {
+            DirectFacts noDocument = new DirectFacts(channel, true, true, true, false, true, true, false, null, false, null, null,
+                    null, false);
+            Verdict verdict = CaptureSituationRules.direct(noDocument, CLOCK);
+            assertThat(verdict.situation()).isEqualTo(CaptureSituation.INCOMPLETE_REGISTRATION);
+            assertThat(verdict.reason().key()).isEqualTo("capture.reason.registration.cnpj.missing");
+            assertThat(verdict.failureCode()).isNull();
+        }
+        // the old constructor (no individual fact) behaves the same
+        DirectFacts legacy = new DirectFacts(CaptureChannel.ADN, true, true, true, false, true, true, false, null, false, null, null, null);
+        assertThat(CaptureSituationRules.direct(legacy, CLOCK).situation()).isNotEqualTo(CaptureSituation.NOT_APPLICABLE);
     }
 
     /** CA-04: the head office's certificate ended on 10/11/2026, today is 28/11/2026. */

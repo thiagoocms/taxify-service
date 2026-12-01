@@ -40,6 +40,8 @@ public final class CaptureSituationRules {
     /** The channel needs a CNPJ and the company has none (individual): not applicable. */
     public static final String CNPJ_REQUIRED = "capture.reason.cnpj.required";
     /** The registration lacks the UF the SEFAZ NF-e and CT-e ask with. */
+    /** No document, or one that is neither a CNPJ nor a CPF: the registration lacks the CNPJ. */
+    public static final String CNPJ_MISSING = "capture.reason.registration.cnpj.missing";
     public static final String UF_MISSING = "capture.reason.registration.uf.missing";
 
     /** The open failures of the stage that a certificate arriving makes old (CNC-RN-05). */
@@ -132,7 +134,16 @@ public final class CaptureSituationRules {
     public record DirectFacts(CaptureChannel channel, boolean firmAllowed, boolean planHasService, boolean hasSubscription,
                               boolean ufMissing, boolean ufCovered, boolean cnpjMissing, boolean certificatePresent,
                               LocalDate certificateValidUntil, boolean controlRow, LocalDateTime lastRunAt, String lastStatus,
-                              StageFacts stage) {
+                              StageFacts stage, boolean individual) {
+
+        /** Without the {@code individual} fact: a company without a valid CNPJ is then an incomplete registration. */
+        public DirectFacts(CaptureChannel channel, boolean firmAllowed, boolean planHasService, boolean hasSubscription,
+                           boolean ufMissing, boolean ufCovered, boolean cnpjMissing, boolean certificatePresent,
+                           LocalDate certificateValidUntil, boolean controlRow, LocalDateTime lastRunAt, String lastStatus,
+                           StageFacts stage) {
+            this(channel, firmAllowed, planHasService, hasSubscription, ufMissing, ufCovered, cnpjMissing, certificatePresent,
+                    certificateValidUntil, controlRow, lastRunAt, lastStatus, stage, false);
+        }
     }
 
     // ------------------------------------------------------------------ SIEG (CP-RN-06)
@@ -283,8 +294,9 @@ public final class CaptureSituationRules {
             return Verdict.of(CaptureSituation.FORA_DO_PLANO, new Reason("capture.reason.sefaz.uf.not.covered"));
         }
         if (facts.cnpjMissing()) {
-            // an individual (CPF only): the channel does not apply, it is not a failure
-            return Verdict.of(CaptureSituation.NOT_APPLICABLE, new Reason(CNPJ_REQUIRED));
+            // only an individual (CPF) is "not applicable"; no document or a malformed one is a registration to complete
+            return facts.individual() ? Verdict.of(CaptureSituation.NOT_APPLICABLE, new Reason(CNPJ_REQUIRED))
+                    : Verdict.of(CaptureSituation.INCOMPLETE_REGISTRATION, new Reason(CNPJ_MISSING));
         }
         if (sefazChannel(facts.channel()) && facts.ufMissing()) {
             return Verdict.of(CaptureSituation.INCOMPLETE_REGISTRATION, new Reason(UF_MISSING));

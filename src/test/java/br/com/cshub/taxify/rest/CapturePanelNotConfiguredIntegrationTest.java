@@ -446,6 +446,56 @@ class CapturePanelNotConfiguredIntegrationTest {
         }
     }
 
+    /** PJ without a valid document is an incomplete registration (never "not applicable"); the API gives the exact texts. */
+    @Test
+    void companyWithoutAValidCnpjIsAnIncompleteRegistrationNotAnIndividual() throws Exception {
+        String firm = firm("Escrit00f3rio Delta", "ACTIVE");
+        String full = plan(firm, PlanServiceEnum.FISCAL_XML_IMPORT, PlanServiceEnum.SIEG_INTEGRATION,
+                PlanServiceEnum.SEFAZ_INTEGRATION, PlanServiceEnum.NFSE_NATIONAL_INTEGRATION);
+        String malformed = companies(firm, full, List.of(digits(9)), List.of("Documento Torto Ltda")).getFirst();
+        String individual = companies(firm, full, List.of(digits(11)), List.of("Pessoa Fisica")).getFirst();
+        siegUpToDate(List.of(malformed, individual));
+        user(firm, "admin.delta", "ADMIN", null);
+        JsonNode view = ok(get(BASE + "/capture-panel"), token("admin.delta"));
+
+        JsonNode bad = row(view, malformed);
+        for (String channel : List.of("SEFAZ", "ADN")) {
+            assertThat(bad.at("/channels/" + channel + "/status").asText()).isEqualTo("INCOMPLETE_REGISTRATION");
+            assertThat(bad.at("/channels/" + channel + "/reason").asText()).isEqualTo("Falta o CNPJ no cadastro da empresa");
+        }
+        assertThat(bad.get("status").asText()).isEqualTo("INCOMPLETE_REGISTRATION");
+        JsonNode cpf = row(view, individual);
+        assertThat(cpf.at("/channels/SEFAZ/status").asText()).isEqualTo("NOT_APPLICABLE");
+        assertThat(cpf.get("status").asText()).isEqualTo("EM_DIA");
+    }
+
+    /** The panel applies the real lap of the queue: a 429 whose last success is older than 24 h waits, it is no error. */
+    @Test
+    void transientSiegFailureWaitsForTheRealLapOfTheQueue() throws Exception {
+        String firm = firm("Escrit00f3rio 00c9psilon", "ACTIVE");
+        String full = plan(firm, PlanServiceEnum.FISCAL_XML_IMPORT, PlanServiceEnum.SIEG_INTEGRATION);
+        List<String> two = companies(firm, full, randomCnpjs(2), names("Fila Lenta", 2));
+        siegUpToDate(two);
+        String limited = two.get(0);
+        Timestamp failedAt = Timestamp.valueOf(NOW.minusMinutes(40));
+        jdbc.update("INSERT INTO capture_stage_status (id, company_id, stage, last_outcome, last_outcome_at, last_failure_at,"
+                + " last_success_at, failure_code, provider_status, consecutive_failures, deleted, created_by, created_date)"
+                + " VALUES (?, ?, 'SIEG_RECEIVED', 'FAILURE', ?, ?, ?, 'SIEG_RATE_LIMITED', '429', 1, 0, 'it', ?)",
+                UUID.randomUUID().toString(), limited, failedAt, failedAt, Timestamp.valueOf(NOW.minusHours(40)), Timestamp.valueOf(NOW));
+        user(firm, "admin.epsilon", "ADMIN", null);
+        String admin = token("admin.epsilon");
+
+        // lap unknown (everybody tried 30 min ago): only the configured 24 h - the last success of 40 h ago is an error
+        assertThat(row(ok(get(BASE + "/capture-panel"), admin), limited).at("/channels/SIEG/status").asText()).isEqualTo("COM_ERRO");
+
+        // the oldest attempt of the queue is 35 h old: 3 laps of it cover the 40 h - the company waits
+        jdbc.update("UPDATE fiscal_xml_sync_control SET last_attempt_at = ? WHERE company_id = ?",
+                Timestamp.valueOf(NOW.minusHours(35)), two.get(1));
+        JsonNode waiting = row(ok(get(BASE + "/capture-panel"), admin), limited);
+        assertThat(waiting.at("/channels/SIEG/status").asText()).isEqualTo("ATRASADA");
+        assertThat(waiting.at("/channels/SIEG/failureCode").isMissingNode() || waiting.at("/channels/SIEG/failureCode").isNull()).isTrue();
+    }
+
     // ================================================================== assertions
 
     private static void assertSummary(JsonNode view, Map<String, Long> expected, long total) {

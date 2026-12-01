@@ -21,6 +21,7 @@ import br.com.cshub.taxify.domain.user.User;
 import br.com.cshub.taxify.dto.capture.CaptureCompanyDTO;
 import br.com.cshub.taxify.dto.capture.CapturePanelResponseDTO;
 import br.com.cshub.taxify.enumerated.CaptureChannel;
+import br.com.cshub.taxify.enumerated.TaxpayerDocumentType;
 import br.com.cshub.taxify.enumerated.CaptureFailureCode;
 import br.com.cshub.taxify.enumerated.CaptureSituation;
 import br.com.cshub.taxify.enumerated.CaptureStage;
@@ -392,19 +393,20 @@ public class CapturePanelQueryService {
 
         String cnpj = cnpj(row.document());
         boolean ufMissing = SefazDistClient.ufCode(row.uf()) == null;
+        boolean individual = TaxpayerDocumentType.bySize(DocumentNumbers.onlyDigits(row.document())) == TaxpayerDocumentType.CPF;
         LocalDate certificateUntil = certificate == null ? null : jvmToRecife(certificate.validUntil()).toLocalDate();
         DirectFacts sefaz = new DirectFacts(CaptureChannel.SEFAZ, firmAllowed, CaptureEntitlement.sefaz(services), hasSubscription,
                 ufMissing, !ufMissing && sefazProperties.coversUf(row.uf()), cnpj == null, certificate != null, certificateUntil,
-                row.sefazRow(), jvmToRecife(row.sefazLastRunAt()), row.sefazLastStatus(), stages.get(CaptureStage.SEFAZ_DIST));
+                row.sefazRow(), jvmToRecife(row.sefazLastRunAt()), row.sefazLastStatus(), stages.get(CaptureStage.SEFAZ_DIST), individual);
         DirectFacts adn = new DirectFacts(CaptureChannel.ADN, firmAllowed, CaptureEntitlement.adn(services), hasSubscription,
                 false, true, cnpj == null, certificate != null, certificateUntil,
-                row.adnRow(), jvmToRecife(row.adnLastRunAt()), row.adnLastStatus(), stages.get(CaptureStage.NFSE_ADN));
+                row.adnRow(), jvmToRecife(row.adnLastRunAt()), row.adnLastStatus(), stages.get(CaptureStage.NFSE_ADN), individual);
 
         // CTD-RN-21: the CT-e channel - same certificate and UF as the NF-e; its times are kept in UTC
         DirectFacts cte = new DirectFacts(CaptureChannel.SEFAZ_CTE, firmAllowed, CaptureEntitlement.sefaz(services),
                 hasSubscription, ufMissing, !ufMissing && sefazProperties.coversUf(row.uf()), cnpj == null, certificate != null,
                 certificateUntil, row.cteRow(), utcToRecife(row.cteLastRunAt()), row.cteLastStatus(),
-                stages.get(CaptureStage.SEFAZ_CTE_DIST));
+                stages.get(CaptureStage.SEFAZ_CTE_DIST), individual);
 
         LocalDateTime estimate = estimate(row.companyId(), context);
         Verdict siegVerdict = CaptureSituationRules.sieg(sieg, context.rulesClock, transientTolerance(context), estimate);
@@ -465,13 +467,25 @@ public class CapturePanelQueryService {
                 panelProperties.getTransientMaxHours(), lapMinutes(context));
     }
 
-    /** The queue's theoretical lap in minutes (eligible companies, batch, priority slots), 0 = unknown. */
+    /**
+     * The queue's lap in minutes: the larger of the theoretical one (eligible companies, batch, priority slots) and the
+     * observed one (age of the oldest last attempt, as the queue block reports) - 429s stretch the real lap. 0 = unknown.
+     */
     private static long lapMinutes(Context context) {
-        if (context.queueClock == null) {
-            return 0;
+        if (context.lapMinutes < 0) {
+            context.lapMinutes = computeLapMinutes(context);
         }
-        return CaptureQueueMath.theoreticalLapRounds(context.eligible.size(), context.batch, context.slotsInUse)
+        return context.lapMinutes;
+    }
+
+    private static long computeLapMinutes(Context context) {
+        long theoretical = context.queueClock == null ? 0
+                : CaptureQueueMath.theoreticalLapRounds(context.eligible.size(), context.batch, context.slotsInUse)
                 * context.queueClock.intervalMinutes();
+        LocalDateTime oldest = context.eligible.stream().map(QueueRow::lastAttemptAt).filter(Objects::nonNull)
+                .min(Comparator.naturalOrder()).orElse(null);
+        long observed = oldest == null ? 0 : Duration.between(oldest, context.now).toMinutes();
+        return Math.max(theoretical, observed);
     }
 
     /** CP-RN-12: próxima execução + floor(posição / vagas) × intervalo (a posição da API, que começa em 0). */
@@ -1132,6 +1146,7 @@ public class CapturePanelQueryService {
         final int configuredSlots;
         final int slotsInUse;
         final CaptureQueueClock queueClock;
+        long lapMinutes = -1;
         final Map<UUID, Set<PlanServiceEnum>> services;
         final List<Evaluated> evaluated = new ArrayList<>();
         /** The completeness data of the scope; null when off or when its queries failed. */
