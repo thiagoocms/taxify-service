@@ -327,6 +327,19 @@ class CaptureSituationRulesTest {
         assertThat(CaptureSituationRules.company(false, out, out, out).situation()).isEqualTo(CaptureSituation.BLOQUEADA);
     }
 
+    /** QA 30/11: pessoa física sem SIEG no plano - os canais do plano não se aplicam, não é "fora do plano". */
+    @Test
+    void onlyNotApplicableChannelsMakeTheCompanyNotApplicable() {
+        Verdict out = new Verdict(CaptureSituation.FORA_DO_PLANO, null, null);
+        Verdict na = new Verdict(CaptureSituation.NOT_APPLICABLE, null, null);
+        Verdict missing = new Verdict(CaptureSituation.NOT_CONFIGURED, null, null);
+        assertThat(CaptureSituationRules.company(true, out, na, na, out).situation()).isEqualTo(CaptureSituation.NOT_APPLICABLE);
+        assertThat(CaptureSituationRules.company(true, out, na, missing, out).situation()).isEqualTo(CaptureSituation.NOT_CONFIGURED);
+        assertThat(CaptureSituationRules.company(true, new Verdict(CaptureSituation.EM_DIA, null, null), na, na, out).situation())
+                .isEqualTo(CaptureSituation.EM_DIA);
+        assertThat(CaptureSituationRules.company(false, out, na, na, out).situation()).isEqualTo(CaptureSituation.BLOQUEADA);
+    }
+
     // ------------------------------------------------------------------ "tipo" (CP-RN-13)
 
     /** CT-CP-61: only the companies whose event stages failed or are stale. */

@@ -367,22 +367,26 @@ public final class CaptureSituationRules {
      * BLOQUEADA com o escritório bloqueado; senão a pior situação entre os canais com direito e configurados: COM_ERRO
      * &gt; NUNCA_TENTADA &gt; ATRASADA &gt; PENDENTE &gt; EM_DIA. Empate: a ordem dos canais (SIEG, SEFAZ, ADN, SEFAZ_CTE -
      * o CT-e entra na situação geral, CTD-RN-21). NOT_CONFIGURED fica de fora, como
-     * FORA_DO_PLANO (CNC-RN-04). Sem nenhum canal sobrando: NOT_CONFIGURED se algum canal está sem certificado, senão
-     * FORA_DO_PLANO.
+     * FORA_DO_PLANO (CNC-RN-04). Sem nenhum canal sobrando: NOT_CONFIGURED se algum canal está sem certificado; senão
+     * NOT_APPLICABLE se algum canal do plano não se aplica (pessoa física); senão FORA_DO_PLANO.
      */
     public static Verdict company(boolean firmAllowed, Verdict... channels) {
         if (!firmAllowed) {
             return Verdict.of(CaptureSituation.BLOQUEADA, new Reason("capture.reason.blocked"));
         }
         Verdict worst = null;
+        Verdict notApplicable = null;
         boolean notConfigured = false;
         for (Verdict verdict : channels) {
             if (verdict.situation() == CaptureSituation.NOT_CONFIGURED) {
                 notConfigured = true;
                 continue;
             }
-            if (verdict.situation() == CaptureSituation.FORA_DO_PLANO || verdict.situation() == CaptureSituation.BLOQUEADA
-                    || verdict.situation() == CaptureSituation.NOT_APPLICABLE) {
+            if (verdict.situation() == CaptureSituation.NOT_APPLICABLE) {
+                notApplicable = notApplicable == null ? verdict : notApplicable;
+                continue;
+            }
+            if (verdict.situation() == CaptureSituation.FORA_DO_PLANO || verdict.situation() == CaptureSituation.BLOQUEADA) {
                 continue;
             }
             if (worst == null || verdict.situation().severity() > worst.situation().severity()) {
@@ -390,7 +394,11 @@ public final class CaptureSituationRules {
             }
         }
         if (worst == null) {
-            return notConfigured ? Verdict.of(CaptureSituation.NOT_CONFIGURED, new Reason(NO_CHANNEL_CONFIGURED))
+            if (notConfigured) {
+                return Verdict.of(CaptureSituation.NOT_CONFIGURED, new Reason(NO_CHANNEL_CONFIGURED));
+            }
+            // pessoa física sem SIEG no plano: os canais do plano não se aplicam a ela, não é "fora do plano"
+            return notApplicable != null ? notApplicable
                     : Verdict.of(CaptureSituation.FORA_DO_PLANO, new Reason("capture.reason.no.channel"));
         }
         return worst;
