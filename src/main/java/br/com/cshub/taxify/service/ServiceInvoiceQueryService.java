@@ -16,6 +16,13 @@ import br.com.cshub.taxify.repository.NfseRepository;
 import br.com.cshub.taxify.validation.CompanyValidation;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.SliceImpl;
+import org.springframework.beans.factory.annotation.Autowired;
+import br.com.cshub.taxify.service.xmlexport.FilterLines;
+import br.com.cshub.taxify.service.xmlexport.XmlExportSelection;
+import br.com.cshub.taxify.service.xmlexport.XmlExportSupport;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,18 +59,66 @@ public class ServiceInvoiceQueryService {
         int size = filter.size() == null ? 50 : Math.min(Math.max(filter.size(), 1), MAX_PAGE_SIZE);
         PageRequest page = PageRequest.of(filter.page() == null ? 0 : Math.max(filter.page(), 0), size,
                 Sort.by(Sort.Direction.DESC, "issueDate"));
+        return query(company, filter, page).map(NfseApiMapper::toSummary);
+    }
+
+    /**
+     * The list's own query (EXZ-RN-01): the company's notes of the filter; a direction that never existed matches no
+     * note, as before.
+     */
+    private Page<Nfse> query(Company company, ServiceInvoiceDTOs.Filter filter, Pageable page) {
         CompanyDocumentRole role = roleOf(filter.direction());
         String number = filter.numero() == null || filter.numero().isBlank() ? null : filter.numero().strip();
         if (role == null && filter.direction() != null && !filter.direction().isBlank()) {
-            return Page.empty(page); // a direction that never existed matches no note, as before
+            return Page.empty(page);
         }
         return repository.search(company.getId(), IssuePeriod.start(filter.dataEmissaoInicio()),
-                        IssuePeriod.endExclusive(filter.dataEmissaoFim()), role, participantPattern(filter.participant()), number,
-                        Boolean.TRUE.equals(filter.somenteComRetencao()),
-                        ServiceInvoiceDTOs.Filter.ONLY_SIEG.equals(filter.fonte()) ? comparisonCutoff() : null,
-                        ServiceInvoiceDTOs.Filter.ONLY_ADN.equals(filter.fonte()) ? comparisonCutoff() : null,
-                        DocumentSourceKey.SIEG, DocumentSourceKey.NFSE_ADN, page)
-                .map(NfseApiMapper::toSummary);
+                IssuePeriod.endExclusive(filter.dataEmissaoFim()), role, participantPattern(filter.participant()), number,
+                Boolean.TRUE.equals(filter.somenteComRetencao()),
+                ServiceInvoiceDTOs.Filter.ONLY_SIEG.equals(filter.fonte()) ? comparisonCutoff() : null,
+                ServiceInvoiceDTOs.Filter.ONLY_ADN.equals(filter.fonte()) ? comparisonCutoff() : null,
+                DocumentSourceKey.SIEG, DocumentSourceKey.NFSE_ADN, page);
+    }
+
+    /** The same search without the count, a page at a time (the export reads every page); a direction that never existed is empty. */
+    private Slice<Nfse> querySlice(Company company, ServiceInvoiceDTOs.Filter filter, Pageable page) {
+        CompanyDocumentRole role = roleOf(filter.direction());
+        String number = filter.numero() == null || filter.numero().isBlank() ? null : filter.numero().strip();
+        if (role == null && filter.direction() != null && !filter.direction().isBlank()) {
+            return new SliceImpl<>(List.of(), page, false);
+        }
+        return repository.searchSlice(company.getId(), IssuePeriod.start(filter.dataEmissaoInicio()),
+                IssuePeriod.endExclusive(filter.dataEmissaoFim()), role, participantPattern(filter.participant()), number,
+                Boolean.TRUE.equals(filter.somenteComRetencao()),
+                ServiceInvoiceDTOs.Filter.ONLY_SIEG.equals(filter.fonte()) ? comparisonCutoff() : null,
+                ServiceInvoiceDTOs.Filter.ONLY_ADN.equals(filter.fonte()) ? comparisonCutoff() : null,
+                DocumentSourceKey.SIEG, DocumentSourceKey.NFSE_ADN, page);
+    }
+
+    /** Spec 2026-12-02 (EXZ-RN-01): the export of the list - null in services built by hand (the tests). */
+    private XmlExportSupport exportSupport;
+
+    @Autowired(required = false)
+    public void setExportSupport(XmlExportSupport exportSupport) {
+        this.exportSupport = exportSupport;
+    }
+
+    /**
+     * EXZ-RN-01/08: the NFS-e the list shows for this filter (the same query; page and size ignored) as rows for the
+     * ZIP, read only when the count is within {@code maxDocuments}.
+     */
+    @Transactional(readOnly = true)
+    public XmlExportSelection exportSelection(ServiceInvoiceDTOs.Filter filter, int maxDocuments) {
+        Company company = companyValidation.checkExist(RequestIds.parse(filter.companyId(), messageService));
+        FilterLines filters = exportSupport.filters()
+                .code("direction", filter.direction())
+                .text("number", filter.numero())
+                .text("participant", filter.participant())
+                .flag("withholding", Boolean.TRUE.equals(filter.somenteComRetencao()))
+                .code("source", filter.fonte());
+        long total = query(company, filter, XmlExportSupport.firstOfOne()).getTotalElements();
+        return exportSupport.selection(company, "nfse", filter.dataEmissaoInicio(), filter.dataEmissaoFim(), filters, total,
+                maxDocuments, () -> exportSupport.readAll(index -> querySlice(company, filter, XmlExportSupport.page(index))));
     }
 
     /** The API's PRESTADA/TOMADA/TERCEIRO as the role of the company (null = any, or a value that never existed). */

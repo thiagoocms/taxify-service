@@ -84,6 +84,7 @@ class PermissionAuthorizationManagerTest {
             "FiscalXmlResource#exportarXmls", "FiscalXmlResource#exportarXmlsZip",
             "FronteiraResource#fetchEfiscoMemory", "FronteiraResource#check",
             "ServiceInvoiceResource#search", "ServiceInvoiceResource#totals",
+            "XmlExportResource#exportNotes", "XmlExportResource#exportServiceInvoices",
             // the IBS/CBS calculator only computes and writes nothing (spec 2026-11-28, CA-RN-10 and CA-RN-12)
             "ReformResource#simulateIbsCbs",
             // @AllowedWhenBlocked

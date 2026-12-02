@@ -130,7 +130,7 @@ fiscal-xml:
   purge:
     enabled: ${FISCAL_XML_PURGE_ENABLED}
     cron: ${FISCAL_XML_PURGE_CRON}
-    retention-months: ${FISCAL_XML_PURGE_RETENTION_MONTHS}
+    retention-months: ${FISCAL_XML_PURGE_RETENTION_MONTHS:60}
 
 # Captura de XML direto da SEFAZ (NFeDistribuicaoDFe) com o certificado A1 de cada empresa, junto com o SIEG.
 # Só roda para empresas com certificado enviado e o serviço de importação de XML no plano.
@@ -169,6 +169,13 @@ pendencies:
 taxify:
   secrets:
     key: ${CERT_ENCRYPTION_KEY:}
+  # Exportação do ZIP de XML das listas (spec 2026-12-02): teto de documentos por arquivo e exportações ao mesmo tempo
+  # por instância (0 = toda exportação responde 429, a chave de emergência).
+  xml-export:
+    max-documents: ${TAXIFY_XML_EXPORT_MAX_DOCUMENTS:20000}
+    max-concurrent: ${TAXIFY_XML_EXPORT_MAX_CONCURRENT:2}
+    # Leituras do storage em paralelo por exportação (o S3 leva 30 a 60 ms por arquivo); também limita os arquivos na memória.
+    read-parallelism: ${TAXIFY_XML_EXPORT_READ_PARALLELISM:16}
   # Resumo mensal da Apuração (somas por empresa/mês/CFOP mantidas ao lado das notas; perf/apuracao-resumo-mensal).
   assessment-summary:
     # false = a Apuração soma as notas de 13 meses a cada abertura, como antes (o resumo continua sendo mantido).
