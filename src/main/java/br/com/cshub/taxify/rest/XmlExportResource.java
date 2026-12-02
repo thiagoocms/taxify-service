@@ -87,16 +87,17 @@ public class XmlExportResource {
             response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
             response.setHeader(TOTAL_HEADER, String.valueOf(export.total()));
             response.setHeader(WITHOUT_XML_HEADER, String.valueOf(export.withoutXml()));
-        } catch (RuntimeException e) {
-            export.release();
-            throw e;
-        }
-        try {
             response.flushBuffer(); // the headers leave before the first file is read
             export.writeTo(response.getOutputStream());
         } catch (IOException clientGone) {
-            export.release(); // no-op when writeTo already gave the slot back
-            // EXZ-RN-18: the browser left or the connection fell mid-stream; the export logged it and gave the slot back
+            // EXZ-RN-18: the browser left or the connection fell mid-stream; writeTo already logged it
+        } catch (RuntimeException failure) {
+            if (!response.isCommitted()) {
+                throw failure; // still no 200 on the wire: the usual JSON error
+            }
+            // after the 200 there is no way to answer with JSON; writeTo logged xml.export.aborted
+        } finally {
+            export.release(); // the slot comes back whatever happened (idempotent)
         }
     }
 }

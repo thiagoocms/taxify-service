@@ -208,7 +208,7 @@ public class FiscalXmlQueryService {
         }
         long total = documentRepository.search(screen.filter(), XmlExportSupport.firstOfOne()).getTotalElements();
         return exportSupport.selection(company, fileType, dto.dataEmissaoInicio(), dto.dataEmissaoFim(), filters, total,
-                maxDocuments, () -> exportSupport.readAll(index -> documentRepository.search(screen.filter(), XmlExportSupport.page(index))));
+                maxDocuments, () -> exportSupport.readAll(index -> documentRepository.searchSlice(screen.filter(), XmlExportSupport.page(index))));
     }
 
     /** EXZ-RN-02: every filter of the screen, in text for {@code _filtros.txt} (the names only, for the log). */

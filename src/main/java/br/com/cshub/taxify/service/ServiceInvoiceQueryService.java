@@ -17,6 +17,8 @@ import br.com.cshub.taxify.validation.CompanyValidation;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
+import org.springframework.data.domain.SliceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import br.com.cshub.taxify.service.xmlexport.FilterLines;
 import br.com.cshub.taxify.service.xmlexport.XmlExportSelection;
@@ -78,6 +80,21 @@ public class ServiceInvoiceQueryService {
                 DocumentSourceKey.SIEG, DocumentSourceKey.NFSE_ADN, page);
     }
 
+    /** The same search without the count, a page at a time (the export reads every page); a direction that never existed is empty. */
+    private Slice<Nfse> querySlice(Company company, ServiceInvoiceDTOs.Filter filter, Pageable page) {
+        CompanyDocumentRole role = roleOf(filter.direction());
+        String number = filter.numero() == null || filter.numero().isBlank() ? null : filter.numero().strip();
+        if (role == null && filter.direction() != null && !filter.direction().isBlank()) {
+            return new SliceImpl<>(List.of(), page, false);
+        }
+        return repository.searchSlice(company.getId(), IssuePeriod.start(filter.dataEmissaoInicio()),
+                IssuePeriod.endExclusive(filter.dataEmissaoFim()), role, participantPattern(filter.participant()), number,
+                Boolean.TRUE.equals(filter.somenteComRetencao()),
+                ServiceInvoiceDTOs.Filter.ONLY_SIEG.equals(filter.fonte()) ? comparisonCutoff() : null,
+                ServiceInvoiceDTOs.Filter.ONLY_ADN.equals(filter.fonte()) ? comparisonCutoff() : null,
+                DocumentSourceKey.SIEG, DocumentSourceKey.NFSE_ADN, page);
+    }
+
     /** Spec 2026-12-02 (EXZ-RN-01): the export of the list - null in services built by hand (the tests). */
     private XmlExportSupport exportSupport;
 
@@ -101,7 +118,7 @@ public class ServiceInvoiceQueryService {
                 .code("source", filter.fonte());
         long total = query(company, filter, XmlExportSupport.firstOfOne()).getTotalElements();
         return exportSupport.selection(company, "nfse", filter.dataEmissaoInicio(), filter.dataEmissaoFim(), filters, total,
-                maxDocuments, () -> exportSupport.readAll(index -> query(company, filter, XmlExportSupport.page(index))));
+                maxDocuments, () -> exportSupport.readAll(index -> querySlice(company, filter, XmlExportSupport.page(index))));
     }
 
     /** The API's PRESTADA/TOMADA/TERCEIRO as the role of the company (null = any, or a value that never existed). */

@@ -6,6 +6,7 @@ import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocument;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -70,12 +71,18 @@ public interface FiscalDocumentRepository extends AbstractJpaRepository<FiscalDo
     List<FiscalDocument> findXmlDocumentsIssuedBetween(@Param("companyId") UUID companyId, @Param("from") LocalDateTime from,
                                                        @Param("to") LocalDateTime to);
 
+    String SEARCH_QUERY = "select d from FiscalDocument d where type(d) in (Nfe, Nfce, Cte) and" + FiscalDocumentSearchFilter.WHERE;
+
     /**
      * The notes screen: NF-e, NFC-e and CT-e matching {@link FiscalDocumentSearchFilter#WHERE} - the same predicate as
      * the cards (CF-RN-10). A CT-e has no items, so it never matches a CFOP filter (CF-RN-08).
      */
-    @Query("select d from FiscalDocument d where type(d) in (Nfe, Nfce, Cte) and" + FiscalDocumentSearchFilter.WHERE)
+    @Query(SEARCH_QUERY)
     Page<FiscalDocument> search(@Param(FiscalDocumentSearchFilter.PARAM) FiscalDocumentSearchFilter filter, Pageable pageable);
+
+    /** The same query as {@link #search}, one page at a time without the count - the XML export reads the whole list this way. */
+    @Query(SEARCH_QUERY)
+    Slice<FiscalDocument> searchSlice(@Param(FiscalDocumentSearchFilter.PARAM) FiscalDocumentSearchFilter filter, Pageable pageable);
 
     /**
      * NF-e, NFC-e and CT-e with a file still outside S3 (original or rectified), in id order after {@code afterId} (ids are

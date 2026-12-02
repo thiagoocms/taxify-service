@@ -5,6 +5,7 @@ import br.com.cshub.taxify.domain.fiscaldocument.Cte;
 import br.com.cshub.taxify.enumerated.FiscalDocumentStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -31,7 +32,7 @@ public interface CteRepository extends AbstractJpaRepository<Cte, UUID> {
      * true = only the CT-e seen in {@code source} (CTD-RN-15: {@code exists} on {@code fiscal_document_sources}, never a
      * join - one row per CT-e).
      */
-    @Query("select c from Cte c where c.company.id = :companyId and c.deleted = false"
+    String SEARCH_QUERY = "select c from Cte c where c.company.id = :companyId and c.deleted = false"
             + " and c.issueDate >= :from and c.issueDate < :to"
             + " and (:status is null or c.status = :status)"
             + " and (:anyRole = false"
@@ -46,7 +47,9 @@ public interface CteRepository extends AbstractJpaRepository<Cte, UUID> {
             + "          or c.taker.document like :digits)))"
             + " and (:restrictIds = false or c.id in :ids)"
             + " and (:bySource = false or exists (select 1 from FiscalDocumentSource s where s.document.id = c.id"
-            + "      and s.source = :source))")
+            + "      and s.source = :source))";
+
+    @Query(SEARCH_QUERY)
     Page<Cte> search(@Param("companyId") UUID companyId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                      @Param("status") FiscalDocumentStatus status, @Param("anyRole") boolean anyRole,
                      @Param("issuer") boolean issuer, @Param("sender") boolean sender, @Param("shipper") boolean shipper,
@@ -54,6 +57,16 @@ public interface CteRepository extends AbstractJpaRepository<Cte, UUID> {
                      @Param("like") String like, @Param("digits") String digits, @Param("restrictIds") boolean restrictIds,
                      @Param("ids") Collection<UUID> ids, @Param("bySource") boolean bySource,
                      @Param("source") DocumentSourceKey source, Pageable pageable);
+
+    /** The same query as {@link #search}, one page at a time without the count - the XML export reads the whole list this way. */
+    @Query(SEARCH_QUERY)
+    Slice<Cte> searchSlice(@Param("companyId") UUID companyId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                          @Param("status") FiscalDocumentStatus status, @Param("anyRole") boolean anyRole,
+                          @Param("issuer") boolean issuer, @Param("sender") boolean sender, @Param("shipper") boolean shipper,
+                          @Param("receiver") boolean receiver, @Param("recipient") boolean recipient, @Param("taker") boolean taker,
+                          @Param("like") String like, @Param("digits") String digits, @Param("restrictIds") boolean restrictIds,
+                          @Param("ids") Collection<UUID> ids, @Param("bySource") boolean bySource,
+                          @Param("source") DocumentSourceKey source, Pageable pageable);
 
     @Query("select c from Cte c where c.id in :ids and c.company.id = :companyId and c.deleted = false order by c.issueDate desc, c.id")
     List<Cte> findOfCompany(@Param("companyId") UUID companyId, @Param("ids") Collection<UUID> ids);

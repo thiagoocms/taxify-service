@@ -7,7 +7,7 @@ import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocument;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -68,10 +68,10 @@ public class XmlExportSupport {
     }
 
     /** All the pages of a list, as rows; the persistence context is emptied after each page so memory stays flat. */
-    public List<XmlExportRow> readAll(IntFunction<? extends Page<? extends FiscalDocument>> pageOf) {
+    public List<XmlExportRow> readAll(IntFunction<? extends Slice<? extends FiscalDocument>> pageOf) {
         List<XmlExportRow> rows = new ArrayList<>();
         int index = 0;
-        Page<? extends FiscalDocument> page;
+        Slice<? extends FiscalDocument> page;
         do {
             page = pageOf.apply(index++);
             rows.addAll(rows(page.getContent()));

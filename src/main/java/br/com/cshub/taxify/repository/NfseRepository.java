@@ -8,6 +8,7 @@ import br.com.cshub.taxify.enumerated.CompanyDocumentRole;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -42,7 +43,7 @@ public interface NfseRepository extends AbstractJpaRepository<Nfse, UUID>, Fisca
      * PRESTADA/TOMADA/TERCEIRO (LegacyNfseDirection). {@code onlySiegBefore}: seen by SIEG before it and never by the
      * ADN; {@code onlyAdnBefore}: the other way round ({@code fiscal_document_sources}).
      */
-    @Query("select n from Nfse n where n.company.id = :companyId and n.deleted = false"
+    String SEARCH_QUERY = "select n from Nfse n where n.company.id = :companyId and n.deleted = false"
             + " and n.issueDate >= :from and n.issueDate < :to"
             + " and (:role is null or n.companyRole = :role)"
             + " and (:participant is null or lower(n.issuer.name) like :participant or lower(n.recipient.name) like :participant"
@@ -57,7 +58,9 @@ public interface NfseRepository extends AbstractJpaRepository<Nfse, UUID>, Fisca
             + " and (:onlyAdnBefore is null"
             + "      or (exists (select s.id from FiscalDocumentSource s where s.document = n and s.source = :adn"
             + "                  and s.firstSeenAt < :onlyAdnBefore)"
-            + "      and not exists (select s.id from FiscalDocumentSource s where s.document = n and s.source = :sieg)))")
+            + "      and not exists (select s.id from FiscalDocumentSource s where s.document = n and s.source = :sieg)))";
+
+    @Query(SEARCH_QUERY)
     Page<Nfse> search(@Param("companyId") UUID companyId, @Param("from") LocalDateTime from,
                       @Param("to") LocalDateTime to, @Param("role") CompanyDocumentRole role,
                       @Param("participant") String participant, @Param("number") String number,
@@ -65,6 +68,16 @@ public interface NfseRepository extends AbstractJpaRepository<Nfse, UUID>, Fisca
                       @Param("onlySiegBefore") LocalDateTime onlySiegBefore,
                       @Param("onlyAdnBefore") LocalDateTime onlyAdnBefore,
                       @Param("sieg") DocumentSourceKey sieg, @Param("adn") DocumentSourceKey adn, Pageable pageable);
+
+    /** The same query as {@link #search}, one page at a time without the count - the XML export reads the whole list this way. */
+    @Query(SEARCH_QUERY)
+    Slice<Nfse> searchSlice(@Param("companyId") UUID companyId, @Param("from") LocalDateTime from,
+                           @Param("to") LocalDateTime to, @Param("role") CompanyDocumentRole role,
+                           @Param("participant") String participant, @Param("number") String number,
+                           @Param("onlyRetained") boolean onlyRetained,
+                           @Param("onlySiegBefore") LocalDateTime onlySiegBefore,
+                           @Param("onlyAdnBefore") LocalDateTime onlyAdnBefore,
+                           @Param("sieg") DocumentSourceKey sieg, @Param("adn") DocumentSourceKey adn, Pageable pageable);
 
     /**
      * The retentions' source (M1): the companies' non-canceled NFS-e of a competence that can give a retention or an

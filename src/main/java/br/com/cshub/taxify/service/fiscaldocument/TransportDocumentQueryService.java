@@ -33,6 +33,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import br.com.cshub.taxify.service.xmlexport.FilterLines;
 import br.com.cshub.taxify.service.xmlexport.XmlExportSelection;
 import br.com.cshub.taxify.service.xmlexport.XmlExportSupport;
@@ -185,6 +186,20 @@ public class TransportDocumentQueryService {
                 source == null ? DocumentSourceKey.UPLOAD : source, pageable);
     }
 
+    /** The same search without the count, a page at a time (the export reads every page). */
+    private Slice<Cte> querySlice(Resolved resolved, Pageable pageable) {
+        Validated valid = resolved.valid();
+        Set<CompanyDocumentRole> roles = valid.roles();
+        DocumentSourceKey source = valid.source();
+        return cteRepository.searchSlice(resolved.company().getId(), resolved.filter().issuedFrom().atStartOfDay(),
+                resolved.filter().issuedTo().plusDays(1).atStartOfDay(), valid.status(), !roles.isEmpty(),
+                roles.contains(CompanyDocumentRole.ISSUER), roles.contains(CompanyDocumentRole.SENDER),
+                roles.contains(CompanyDocumentRole.SHIPPER), roles.contains(CompanyDocumentRole.RECEIVER),
+                roles.contains(CompanyDocumentRole.RECIPIENT), roles.contains(CompanyDocumentRole.TAKER), resolved.like(),
+                resolved.digits(), valid.key() != null, resolved.carrying(), source != null,
+                source == null ? DocumentSourceKey.UPLOAD : source, pageable);
+    }
+
     /** Spec 2026-12-02 (EXZ-RN-01): the export of the list - null in services built by hand (the tests). */
     private XmlExportSupport exportSupport;
 
@@ -213,7 +228,7 @@ public class TransportDocumentQueryService {
         }
         long total = query(resolved, XmlExportSupport.firstOfOne()).getTotalElements();
         return exportSupport.selection(resolved.company(), "cte", filter.issuedFrom(), filter.issuedTo(), filters, total,
-                maxDocuments, () -> exportSupport.readAll(index -> query(resolved, XmlExportSupport.page(index))));
+                maxDocuments, () -> exportSupport.readAll(index -> querySlice(resolved, XmlExportSupport.page(index))));
     }
 
     @Transactional(readOnly = true)
