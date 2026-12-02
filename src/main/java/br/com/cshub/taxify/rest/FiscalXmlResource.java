@@ -239,7 +239,11 @@ public class FiscalXmlResource {
      * Same company/period/rectified-vs-original resolution as {@link #exportarXmls}, but
      * downloads the raw .xml files themselves bundled into a single .zip instead of JSON
      * - see FiscalXmlIntegrationService#exportXmlsZip.
+     *
+     * @deprecated EXZ-RN-22: kept one release for an old browser tab; the lists use {@code POST /integrations/xmls/zip}
+     * (the list's own filters). Removed in the next release (B-EXZ-06).
      */
+    @Deprecated
     @ReadOnlyOperation
     @PostMapping(value = "/exportar/zip", produces = "application/zip")
     public ResponseEntity<byte[]> exportarXmlsZip(@Valid @RequestBody XmlDownloadFilterDTO filter) {

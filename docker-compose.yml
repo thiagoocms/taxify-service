@@ -71,7 +71,7 @@ services:
       FISCAL_XML_RECTIFICATION_LOOKBACK_DAYS: 50
       FISCAL_XML_PURGE_ENABLED: true
       FISCAL_XML_PURGE_CRON: 0 0 4 1 * *
-      FISCAL_XML_PURGE_RETENTION_MONTHS: 3
+      FISCAL_XML_PURGE_RETENTION_MONTHS: 60
       # Captura direto da SEFAZ (NFeDistribuicaoDFe) com o certificado A1 de cada empresa, de hora em hora.
       SEFAZ_DIST_ENABLED: ${SEFAZ_DIST_ENABLED:-true}
       SEFAZ_DIST_CRON: ${SEFAZ_DIST_CRON:-0 15 * * * *}
@@ -117,6 +117,11 @@ services:
       # console fica somente leitura. Ligar na EC2 é o go-live, com o Tony.
       TAXIFY_FEATURE_FLAGS_ENABLED: ${TAXIFY_FEATURE_FLAGS_ENABLED:-false}
       TAXIFY_FEATURE_FLAGS_REFRESH_SECONDS: ${TAXIFY_FEATURE_FLAGS_REFRESH_SECONDS:-15}
+      # Exportação do ZIP de XML das listas: teto de documentos por arquivo e exportações simultâneas por instância
+      # (0 = toda exportação responde 429). Subir o teto só depois de medir o tempo na EC2.
+      TAXIFY_XML_EXPORT_MAX_DOCUMENTS: ${TAXIFY_XML_EXPORT_MAX_DOCUMENTS:-20000}
+      TAXIFY_XML_EXPORT_MAX_CONCURRENT: ${TAXIFY_XML_EXPORT_MAX_CONCURRENT:-2}
+      TAXIFY_XML_EXPORT_READ_PARALLELISM: ${TAXIFY_XML_EXPORT_READ_PARALLELISM:-16}
       # Taxify SaaS fase 1. O cadastro público fica fechado até a versão real dos termos e o SES configurado (I1-1);
       # ligar TAXIFY_SIGNUP_ENABLED na EC2 só com aprovação do Tony.
       TAXIFY_SIGNUP_ENABLED: ${TAXIFY_SIGNUP_ENABLED:-false}

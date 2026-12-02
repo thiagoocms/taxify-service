@@ -20,6 +20,13 @@ import br.com.cshub.taxify.mapper.fiscaldocument.LegacySourceNames;
 import br.com.cshub.taxify.repository.FiscalDocumentItemRepository;
 import br.com.cshub.taxify.repository.FiscalDocumentRepository;
 import br.com.cshub.taxify.repository.GoodsInvoiceRepository;
+import br.com.cshub.taxify.enumerated.FiscalDocumentType;
+import br.com.cshub.taxify.service.xmlexport.FilterLines;
+import br.com.cshub.taxify.service.xmlexport.XmlExportSelection;
+import br.com.cshub.taxify.service.xmlexport.XmlExportSupport;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import br.com.cshub.taxify.dto.PageRequestDTO;
@@ -166,6 +173,64 @@ public class FiscalXmlQueryService {
     @Transactional(readOnly = true)
     public List<FiscalXmlEventDTO> findEvents(UUID documentId) {
         return eventService.eventsOf(findDocument(documentId).getId());
+    }
+
+    /** Spec 2026-12-02 (EXZ-RN-01): the export of the list - the support is null in services built by hand (the tests). */
+    private XmlExportSupport exportSupport;
+
+    @Autowired(required = false)
+    public void setExportSupport(XmlExportSupport exportSupport) {
+        this.exportSupport = exportSupport;
+    }
+
+    /**
+     * EXZ-RN-01/08: the notes the list shows for this body - the same {@link FiscalDocumentSearchFilter} (the tab and
+     * {@code divergencia} included), page and sort of the body ignored - as rows for the ZIP. The count is the list's
+     * {@code totalElements}; the rows are only read when it is within {@code maxDocuments}. Read in this transaction,
+     * which ends before the stream starts.
+     */
+    @Transactional(readOnly = true)
+    public XmlExportSelection exportSelection(XmlSearchFilterDTO dto, int maxDocuments) {
+        Company company = companyValidation.checkExist(RequestIds.parse(dto.companyId(), messageService));
+        ScreenFilter screen = screenFilter(dto, company);
+        FilterLines filters = exportFilters(dto, screen);
+        String fileType = exportFileType(screen.filter().documentTypes());
+        if (screen.matchesNothing()) {
+            return exportSupport.selection(company, fileType, dto.dataEmissaoInicio(), dto.dataEmissaoFim(), filters, 0,
+                    maxDocuments, List::of);
+        }
+        if (dto.onlyDivergent()) {
+            // the checks run in memory, as in the list: every note of the other filters is checked and the divergent kept
+            List<FiscalDocument> all = documentRepository.search(screen.filter(), Pageable.unpaged(XmlExportSupport.ORDER)).getContent();
+            List<FiscalDocument> kept = keepDivergent(all, divergenceService.summarize(company.getId(), all));
+            return exportSupport.selection(company, fileType, dto.dataEmissaoInicio(), dto.dataEmissaoFim(), filters, kept.size(),
+                    maxDocuments, () -> XmlExportSupport.rows(kept));
+        }
+        long total = documentRepository.search(screen.filter(), XmlExportSupport.firstOfOne()).getTotalElements();
+        return exportSupport.selection(company, fileType, dto.dataEmissaoInicio(), dto.dataEmissaoFim(), filters, total,
+                maxDocuments, () -> exportSupport.readAll(index -> documentRepository.search(screen.filter(), XmlExportSupport.page(index))));
+    }
+
+    /** EXZ-RN-02: every filter of the screen, in text for {@code _filtros.txt} (the names only, for the log). */
+    private FilterLines exportFilters(XmlSearchFilterDTO dto, ScreenFilter screen) {
+        FiscalDocumentSearchFilter filter = screen.filter();
+        return exportSupport.filters()
+                .codes("types", filter.documentTypes().stream().map(Enum::name).toList())
+                .code("direction", dto.direction() == null ? null : dto.direction().name())
+                .text("number", dto.numero())
+                .text("participant", dto.participant())
+                .values("cfops", filter.cfops().values())
+                .code("reviewStatus", dto.reviewStatus() == null ? null : dto.reviewStatus().name())
+                .code("origin", dto.origem())
+                .code("source", dto.fonte())
+                .flag("divergence", dto.onlyDivergent());
+    }
+
+    /** EXZ-RN-14: nfe, nfce, nfe-nfce; no type chosen = the three the list shows. */
+    static String exportFileType(Set<FiscalDocumentType> types) {
+        Set<FiscalDocumentType> shown = types.isEmpty() ? FiscalDocumentSearchFilter.SCREEN_TYPES : types;
+        return Arrays.stream(FiscalDocumentType.values()).filter(shown::contains)
+                .map(type -> type.name().toLowerCase(Locale.ROOT)).collect(Collectors.joining("-"));
     }
 
     /** "acme" → "%acme%"; "11.594.485/0001-05" → "%11594485000105%" (documents are stored as digits). */

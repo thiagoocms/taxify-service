@@ -32,6 +32,10 @@ import org.springframework.context.NoSuchMessageException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import br.com.cshub.taxify.service.xmlexport.FilterLines;
+import br.com.cshub.taxify.service.xmlexport.XmlExportSelection;
+import br.com.cshub.taxify.service.xmlexport.XmlExportSupport;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -105,6 +109,36 @@ public class TransportDocumentQueryService {
 
     @Transactional(readOnly = true)
     public Page<TransportDocumentDTOs.Summary> list(Filter filter) {
+        Validated valid = validate(filter, true);
+        PageRequest pageRequest = PageRequest.of(filter.page(), filter.size(), valid.sort());
+        Resolved resolved = resolve(valid, filter);
+        if (resolved.matchesNothing()) {
+            return new PageImpl<>(List.of(), pageRequest, 0);
+        }
+        Page<Cte> page = query(resolved, pageRequest);
+        List<UUID> ids = page.getContent().stream().map(Cte::getId).toList();
+        Map<UUID, long[]> counts = referenceRepository.counts(ids);
+        Set<UUID> reparsed = reparseStatus.reparsed(ids);
+        Map<UUID, List<TransportDocumentDTOs.Source>> sources = sources(ids);
+        return page.map(cte -> summary(cte, counts.get(cte.getId()), reparsed, sources));
+    }
+
+    /** The filter after the entry rules (400 {@code error.transport.filter.invalid}); {@code sort} only when the list paginates. */
+    private record Validated(UUID companyId, Set<CompanyDocumentRole> roles, FiscalDocumentStatus status, String key,
+                             DocumentSourceKey source, Sort sort) {
+    }
+
+    /** The validated filter with the company checked (404) and the CT-e that carry the NF-e key (EXZ-RN-01: the list's own path). */
+    private record Resolved(Company company, Filter filter, Validated valid, List<UUID> carrying, String like, String digits) {
+
+        /** A NF-e key no CT-e carries: the list is empty without asking the table. */
+        boolean matchesNothing() {
+            return valid.key() != null && carrying.isEmpty();
+        }
+    }
+
+    /** The checks of the list in their order; an export ignores page, size and sort ({@code paged} false). */
+    private Validated validate(Filter filter, boolean paged) {
         UUID companyId = companyIdOf(filter.companyId());
         if (filter.issuedFrom() == null) {
             throw invalid("issuedFrom");
@@ -113,10 +147,10 @@ public class TransportDocumentQueryService {
                 || ChronoUnit.DAYS.between(filter.issuedFrom(), filter.issuedTo()) + 1 > MAX_DAYS) {
             throw invalid("issuedTo");
         }
-        if (filter.page() < 0) {
+        if (paged && filter.page() < 0) {
             throw invalid("page");
         }
-        if (filter.size() < 1 || filter.size() > MAX_SIZE) {
+        if (paged && (filter.size() < 1 || filter.size() > MAX_SIZE)) {
             throw invalid("size");
         }
         Set<CompanyDocumentRole> roles = roles(filter.roles());
@@ -125,29 +159,61 @@ public class TransportDocumentQueryService {
         if (key != null && (key.length() != 44 || !key.chars().allMatch(Character::isDigit))) {
             throw invalid("nfeAccessKey");
         }
-        Sort sort = sort(filter.sort());
-        DocumentSourceKey source = source(filter.source());
-        Company company = companyValidation.checkExist(companyId);
+        Sort sort = paged ? sort(filter.sort()) : null;
+        return new Validated(companyId, roles, status, key, source(filter.source()), sort);
+    }
 
-        List<UUID> carrying = key == null ? NO_IDS : referenceRepository.ctesCarrying(company.getId(), key);
-        if (key != null && carrying.isEmpty()) {
-            return new PageImpl<>(List.of(), PageRequest.of(filter.page(), filter.size(), sort), 0);
-        }
+    private Resolved resolve(Validated valid, Filter filter) {
+        Company company = companyValidation.checkExist(valid.companyId());
+        List<UUID> carrying = valid.key() == null ? NO_IDS : referenceRepository.ctesCarrying(company.getId(), valid.key());
         String search = filter.search() == null || filter.search().isBlank() ? null : filter.search().strip();
         String like = search == null ? null : "%" + search.toLowerCase(Locale.ROOT).replace("%", "").replace("_", "") + "%";
         String digits = search == null ? null : DocumentNumbers.onlyDigits(search);
-        Page<Cte> page = cteRepository.search(company.getId(), filter.issuedFrom().atStartOfDay(),
-                filter.issuedTo().plusDays(1).atStartOfDay(), status, !roles.isEmpty(),
+        return new Resolved(company, filter, valid, carrying, like, digits == null || digits.isEmpty() ? null : "%" + digits + "%");
+    }
+
+    private Page<Cte> query(Resolved resolved, Pageable pageable) {
+        Validated valid = resolved.valid();
+        Set<CompanyDocumentRole> roles = valid.roles();
+        DocumentSourceKey source = valid.source();
+        return cteRepository.search(resolved.company().getId(), resolved.filter().issuedFrom().atStartOfDay(),
+                resolved.filter().issuedTo().plusDays(1).atStartOfDay(), valid.status(), !roles.isEmpty(),
                 roles.contains(CompanyDocumentRole.ISSUER), roles.contains(CompanyDocumentRole.SENDER),
                 roles.contains(CompanyDocumentRole.SHIPPER), roles.contains(CompanyDocumentRole.RECEIVER),
-                roles.contains(CompanyDocumentRole.RECIPIENT), roles.contains(CompanyDocumentRole.TAKER), like,
-                digits == null || digits.isEmpty() ? null : "%" + digits + "%", key != null, carrying, source != null,
-                source == null ? DocumentSourceKey.UPLOAD : source, PageRequest.of(filter.page(), filter.size(), sort));
-        List<UUID> ids = page.getContent().stream().map(Cte::getId).toList();
-        Map<UUID, long[]> counts = referenceRepository.counts(ids);
-        Set<UUID> reparsed = reparseStatus.reparsed(ids);
-        Map<UUID, List<TransportDocumentDTOs.Source>> sources = sources(ids);
-        return page.map(cte -> summary(cte, counts.get(cte.getId()), reparsed, sources));
+                roles.contains(CompanyDocumentRole.RECIPIENT), roles.contains(CompanyDocumentRole.TAKER), resolved.like(),
+                resolved.digits(), valid.key() != null, resolved.carrying(), source != null,
+                source == null ? DocumentSourceKey.UPLOAD : source, pageable);
+    }
+
+    /** Spec 2026-12-02 (EXZ-RN-01): the export of the list - null in services built by hand (the tests). */
+    private XmlExportSupport exportSupport;
+
+    @Autowired(required = false)
+    public void setExportSupport(XmlExportSupport exportSupport) {
+        this.exportSupport = exportSupport;
+    }
+
+    /**
+     * EXZ-RN-01/08: the CT-e the list shows for this filter (same validations, same {@code CteRepository.search}; page,
+     * size and sort ignored) as rows for the ZIP, read only when the count is within {@code maxDocuments}.
+     */
+    @Transactional(readOnly = true)
+    public XmlExportSelection exportSelection(Filter filter, int maxDocuments) {
+        Validated valid = validate(filter, false);
+        Resolved resolved = resolve(valid, filter);
+        FilterLines filters = exportSupport.filters()
+                .codes("roles", valid.roles().stream().map(Enum::name).toList())
+                .code("status", valid.status() == null ? null : valid.status().name())
+                .code("source", valid.source() == null ? null : valid.source().value())
+                .text("nfeAccessKey", valid.key())
+                .text("search", filter.search());
+        if (resolved.matchesNothing()) {
+            return exportSupport.selection(resolved.company(), "cte", filter.issuedFrom(), filter.issuedTo(), filters, 0,
+                    maxDocuments, List::of);
+        }
+        long total = query(resolved, XmlExportSupport.firstOfOne()).getTotalElements();
+        return exportSupport.selection(resolved.company(), "cte", filter.issuedFrom(), filter.issuedTo(), filters, total,
+                maxDocuments, () -> exportSupport.readAll(index -> query(resolved, XmlExportSupport.page(index))));
     }
 
     @Transactional(readOnly = true)
