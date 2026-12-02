@@ -21,6 +21,7 @@ import br.com.cshub.taxify.domain.user.User;
 import br.com.cshub.taxify.dto.capture.CaptureCompanyDTO;
 import br.com.cshub.taxify.dto.capture.CapturePanelResponseDTO;
 import br.com.cshub.taxify.enumerated.CaptureChannel;
+import br.com.cshub.taxify.enumerated.TaxpayerDocumentType;
 import br.com.cshub.taxify.enumerated.CaptureFailureCode;
 import br.com.cshub.taxify.enumerated.CaptureSituation;
 import br.com.cshub.taxify.enumerated.CaptureStage;
@@ -201,6 +202,7 @@ public class CapturePanelQueryService {
         Map<String, Long> byStatus = new LinkedHashMap<>();
         for (CaptureSituation situation : List.of(CaptureSituation.EM_DIA, CaptureSituation.PENDENTE, CaptureSituation.ATRASADA,
                 CaptureSituation.COM_ERRO, CaptureSituation.NUNCA_TENTADA, CaptureSituation.NOT_CONFIGURED,
+                CaptureSituation.NOT_APPLICABLE, CaptureSituation.INCOMPLETE_REGISTRATION,
                 CaptureSituation.FORA_DO_PLANO, CaptureSituation.BLOQUEADA)) {
             byStatus.put(situation.name(), 0L);
         }
@@ -391,22 +393,23 @@ public class CapturePanelQueryService {
 
         String cnpj = cnpj(row.document());
         boolean ufMissing = SefazDistClient.ufCode(row.uf()) == null;
+        boolean individual = TaxpayerDocumentType.bySize(DocumentNumbers.onlyDigits(row.document())) == TaxpayerDocumentType.CPF;
         LocalDate certificateUntil = certificate == null ? null : jvmToRecife(certificate.validUntil()).toLocalDate();
         DirectFacts sefaz = new DirectFacts(CaptureChannel.SEFAZ, firmAllowed, CaptureEntitlement.sefaz(services), hasSubscription,
                 ufMissing, !ufMissing && sefazProperties.coversUf(row.uf()), cnpj == null, certificate != null, certificateUntil,
-                row.sefazRow(), jvmToRecife(row.sefazLastRunAt()), row.sefazLastStatus(), stages.get(CaptureStage.SEFAZ_DIST));
+                row.sefazRow(), jvmToRecife(row.sefazLastRunAt()), row.sefazLastStatus(), stages.get(CaptureStage.SEFAZ_DIST), individual);
         DirectFacts adn = new DirectFacts(CaptureChannel.ADN, firmAllowed, CaptureEntitlement.adn(services), hasSubscription,
                 false, true, cnpj == null, certificate != null, certificateUntil,
-                row.adnRow(), jvmToRecife(row.adnLastRunAt()), row.adnLastStatus(), stages.get(CaptureStage.NFSE_ADN));
+                row.adnRow(), jvmToRecife(row.adnLastRunAt()), row.adnLastStatus(), stages.get(CaptureStage.NFSE_ADN), individual);
 
         // CTD-RN-21: the CT-e channel - same certificate and UF as the NF-e; its times are kept in UTC
         DirectFacts cte = new DirectFacts(CaptureChannel.SEFAZ_CTE, firmAllowed, CaptureEntitlement.sefaz(services),
                 hasSubscription, ufMissing, !ufMissing && sefazProperties.coversUf(row.uf()), cnpj == null, certificate != null,
                 certificateUntil, row.cteRow(), utcToRecife(row.cteLastRunAt()), row.cteLastStatus(),
-                stages.get(CaptureStage.SEFAZ_CTE_DIST));
+                stages.get(CaptureStage.SEFAZ_CTE_DIST), individual);
 
         LocalDateTime estimate = estimate(row.companyId(), context);
-        Verdict siegVerdict = CaptureSituationRules.sieg(sieg, context.rulesClock, transientTolerance(), estimate);
+        Verdict siegVerdict = CaptureSituationRules.sieg(sieg, context.rulesClock, transientTolerance(context), estimate);
         Verdict sefazVerdict = CaptureSituationRules.direct(sefaz, context.rulesClock);
         Verdict adnVerdict = CaptureSituationRules.direct(adn, context.rulesClock);
         Verdict cteVerdict = CaptureSituationRules.cte(cte, cteEnabled(), context.rulesClock);
@@ -454,10 +457,35 @@ public class CapturePanelQueryService {
         return present == null ? imported : present;
     }
 
-    /** When a transient SIEG failure stops being a warning (TAXIFY_CAPTURE_PANEL_TRANSIENT_*). */
-    private CaptureSituationRules.TransientTolerance transientTolerance() {
-        return new CaptureSituationRules.TransientTolerance(panelProperties.getTransientMaxFailures(),
-                panelProperties.getTransientMaxHours());
+    /**
+     * When a transient SIEG failure stops being a warning (TAXIFY_CAPTURE_PANEL_TRANSIENT_*). The hours window is never
+     * shorter than {@code maxFailures} real laps of the queue (a company is tried once per lap, ~30 h in production): the
+     * stage only turns COM_ERRO after N whole laps with nothing but transient failures.
+     */
+    private CaptureSituationRules.TransientTolerance transientTolerance(Context context) {
+        return CaptureSituationRules.TransientTolerance.forQueue(panelProperties.getTransientMaxFailures(),
+                panelProperties.getTransientMaxHours(), lapMinutes(context));
+    }
+
+    /**
+     * The queue's lap in minutes: the larger of the theoretical one (eligible companies, batch, priority slots) and the
+     * observed one (age of the oldest last attempt, as the queue block reports) - 429s stretch the real lap. 0 = unknown.
+     */
+    private static long lapMinutes(Context context) {
+        if (context.lapMinutes < 0) {
+            context.lapMinutes = computeLapMinutes(context);
+        }
+        return context.lapMinutes;
+    }
+
+    private static long computeLapMinutes(Context context) {
+        long theoretical = context.queueClock == null ? 0
+                : CaptureQueueMath.theoreticalLapRounds(context.eligible.size(), context.batch, context.slotsInUse)
+                * context.queueClock.intervalMinutes();
+        LocalDateTime oldest = context.eligible.stream().map(QueueRow::lastAttemptAt).filter(Objects::nonNull)
+                .min(Comparator.naturalOrder()).orElse(null);
+        long observed = oldest == null ? 0 : Duration.between(oldest, context.now).toMinutes();
+        return Math.max(theoretical, observed);
     }
 
     /** CP-RN-12: próxima execução + floor(posição / vagas) × intervalo (a posição da API, que começa em 0). */
@@ -851,7 +879,7 @@ public class CapturePanelQueryService {
                 // the open failure that is already the company's statusReason: the screen shows it once; a tolerated
                 // transient SIEG failure is already the channel's warning, never a red line of its own
                 stage.failure() && ((message != null && message.equals(statusReason))
-                        || CaptureSituationRules.toleratedTransient(stage, transientTolerance(), context.now)));
+                        || CaptureSituationRules.toleratedTransient(stage, transientTolerance(context), context.now)));
     }
 
     /**
@@ -1118,6 +1146,7 @@ public class CapturePanelQueryService {
         final int configuredSlots;
         final int slotsInUse;
         final CaptureQueueClock queueClock;
+        long lapMinutes = -1;
         final Map<UUID, Set<PlanServiceEnum>> services;
         final List<Evaluated> evaluated = new ArrayList<>();
         /** The completeness data of the scope; null when off or when its queries failed. */

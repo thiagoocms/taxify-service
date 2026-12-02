@@ -279,7 +279,7 @@ class CaptureSituationRulesTest {
 
         DirectFacts noUf = new DirectFacts(CaptureChannel.SEFAZ, true, true, true, true, false, false, true, null, false, null,
                 null, null);
-        assertThat(CaptureSituationRules.direct(noUf, CLOCK).failureCode()).isEqualTo(CaptureFailureCode.COMPANY_WITHOUT_UF);
+        assertThat(CaptureSituationRules.direct(noUf, CLOCK).situation()).isEqualTo(CaptureSituation.INCOMPLETE_REGISTRATION);
     }
 
     /** QA B-1: the same text everywhere - the certificate's date in CERT_EXPIRED, the status only where it exists. */
@@ -325,6 +325,19 @@ class CaptureSituationRulesTest {
         Verdict out = new Verdict(CaptureSituation.FORA_DO_PLANO, null, null);
         assertThat(CaptureSituationRules.company(true, out, out, out).situation()).isEqualTo(CaptureSituation.FORA_DO_PLANO);
         assertThat(CaptureSituationRules.company(false, out, out, out).situation()).isEqualTo(CaptureSituation.BLOQUEADA);
+    }
+
+    /** QA 30/11: pessoa física sem SIEG no plano - os canais do plano não se aplicam, não é "fora do plano". */
+    @Test
+    void onlyNotApplicableChannelsMakeTheCompanyNotApplicable() {
+        Verdict out = new Verdict(CaptureSituation.FORA_DO_PLANO, null, null);
+        Verdict na = new Verdict(CaptureSituation.NOT_APPLICABLE, null, null);
+        Verdict missing = new Verdict(CaptureSituation.NOT_CONFIGURED, null, null);
+        assertThat(CaptureSituationRules.company(true, out, na, na, out).situation()).isEqualTo(CaptureSituation.NOT_APPLICABLE);
+        assertThat(CaptureSituationRules.company(true, out, na, missing, out).situation()).isEqualTo(CaptureSituation.NOT_CONFIGURED);
+        assertThat(CaptureSituationRules.company(true, new Verdict(CaptureSituation.EM_DIA, null, null), na, na, out).situation())
+                .isEqualTo(CaptureSituation.EM_DIA);
+        assertThat(CaptureSituationRules.company(false, out, na, na, out).situation()).isEqualTo(CaptureSituation.BLOQUEADA);
     }
 
     // ------------------------------------------------------------------ "tipo" (CP-RN-13)

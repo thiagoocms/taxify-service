@@ -37,6 +37,13 @@ public final class CaptureSituationRules {
     /** CNC-RN-05: a valid certificate arrived after a CERT_MISSING / CERT_EXPIRED; waiting for the next query. */
     public static final String CERTIFICATE_RECEIVED = "capture.reason.direct.certificate.received";
 
+    /** The channel needs a CNPJ and the company has none (individual): not applicable. */
+    public static final String CNPJ_REQUIRED = "capture.reason.cnpj.required";
+    /** The registration lacks the UF the SEFAZ NF-e and CT-e ask with. */
+    /** No document, or one that is neither a CNPJ nor a CPF: the registration lacks the CNPJ. */
+    public static final String CNPJ_MISSING = "capture.reason.registration.cnpj.missing";
+    public static final String UF_MISSING = "capture.reason.registration.uf.missing";
+
     /** The open failures of the stage that a certificate arriving makes old (CNC-RN-05). */
     private static final Set<CaptureFailureCode> CERTIFICATE_FAILURES =
             EnumSet.of(CaptureFailureCode.CERT_MISSING, CaptureFailureCode.CERT_EXPIRED);
@@ -57,6 +64,17 @@ public final class CaptureSituationRules {
      */
     public record TransientTolerance(int maxConsecutiveFailures, int maxHoursWithoutSuccess) {
         public static final TransientTolerance NONE = new TransientTolerance(0, 0);
+
+        /**
+         * The window follows the queue: a company is tried once per lap, so a success older than the configured hours can
+         * be just the previous lap. The window is the larger of the configured hours and {@code maxConsecutiveFailures}
+         * laps (lap 0 = unknown: only the configured hours).
+         */
+        public static TransientTolerance forQueue(int maxConsecutiveFailures, int configuredHours, long lapMinutes) {
+            long lapsHours = Math.ceilDiv(Math.max(0, lapMinutes) * Math.max(0, maxConsecutiveFailures), 60L);
+            int hours = (int) Math.min(Integer.MAX_VALUE, Math.max(configuredHours, lapsHours));
+            return new TransientTolerance(maxConsecutiveFailures, hours);
+        }
     }
 
     /**
@@ -116,7 +134,16 @@ public final class CaptureSituationRules {
     public record DirectFacts(CaptureChannel channel, boolean firmAllowed, boolean planHasService, boolean hasSubscription,
                               boolean ufMissing, boolean ufCovered, boolean cnpjMissing, boolean certificatePresent,
                               LocalDate certificateValidUntil, boolean controlRow, LocalDateTime lastRunAt, String lastStatus,
-                              StageFacts stage) {
+                              StageFacts stage, boolean individual) {
+
+        /** Without the {@code individual} fact: a company without a valid CNPJ is then an incomplete registration. */
+        public DirectFacts(CaptureChannel channel, boolean firmAllowed, boolean planHasService, boolean hasSubscription,
+                           boolean ufMissing, boolean ufCovered, boolean cnpjMissing, boolean certificatePresent,
+                           LocalDate certificateValidUntil, boolean controlRow, LocalDateTime lastRunAt, String lastStatus,
+                           StageFacts stage) {
+            this(channel, firmAllowed, planHasService, hasSubscription, ufMissing, ufCovered, cnpjMissing, certificatePresent,
+                    certificateValidUntil, controlRow, lastRunAt, lastStatus, stage, false);
+        }
     }
 
     // ------------------------------------------------------------------ SIEG (CP-RN-06)
@@ -267,10 +294,12 @@ public final class CaptureSituationRules {
             return Verdict.of(CaptureSituation.FORA_DO_PLANO, new Reason("capture.reason.sefaz.uf.not.covered"));
         }
         if (facts.cnpjMissing()) {
-            return failure(CaptureFailureCode.COMPANY_WITHOUT_CNPJ, null);
+            // only an individual (CPF) is "not applicable"; no document or a malformed one is a registration to complete
+            return facts.individual() ? Verdict.of(CaptureSituation.NOT_APPLICABLE, new Reason(CNPJ_REQUIRED))
+                    : Verdict.of(CaptureSituation.INCOMPLETE_REGISTRATION, new Reason(CNPJ_MISSING));
         }
         if (sefazChannel(facts.channel()) && facts.ufMissing()) {
-            return failure(CaptureFailureCode.COMPANY_WITHOUT_UF, null);
+            return Verdict.of(CaptureSituation.INCOMPLETE_REGISTRATION, new Reason(UF_MISSING));
         }
         if (!facts.certificatePresent()) {
             // CNC-RN-02: a pending configuration, not a failure - no failure code, no failure message
@@ -318,6 +347,8 @@ public final class CaptureSituationRules {
      */
     public static boolean hidesOpenStageFailure(Verdict channel) {
         return channel != null && (channel.situation() == CaptureSituation.NOT_CONFIGURED
+                || channel.situation() == CaptureSituation.NOT_APPLICABLE
+                || channel.situation() == CaptureSituation.INCOMPLETE_REGISTRATION
                 || (channel.reason() != null && CERTIFICATE_RECEIVED.equals(channel.reason().key())));
     }
 
@@ -336,18 +367,23 @@ public final class CaptureSituationRules {
      * BLOQUEADA com o escritório bloqueado; senão a pior situação entre os canais com direito e configurados: COM_ERRO
      * &gt; NUNCA_TENTADA &gt; ATRASADA &gt; PENDENTE &gt; EM_DIA. Empate: a ordem dos canais (SIEG, SEFAZ, ADN, SEFAZ_CTE -
      * o CT-e entra na situação geral, CTD-RN-21). NOT_CONFIGURED fica de fora, como
-     * FORA_DO_PLANO (CNC-RN-04). Sem nenhum canal sobrando: NOT_CONFIGURED se algum canal está sem certificado, senão
-     * FORA_DO_PLANO.
+     * FORA_DO_PLANO (CNC-RN-04). Sem nenhum canal sobrando: NOT_CONFIGURED se algum canal está sem certificado; senão
+     * NOT_APPLICABLE se algum canal do plano não se aplica (pessoa física); senão FORA_DO_PLANO.
      */
     public static Verdict company(boolean firmAllowed, Verdict... channels) {
         if (!firmAllowed) {
             return Verdict.of(CaptureSituation.BLOQUEADA, new Reason("capture.reason.blocked"));
         }
         Verdict worst = null;
+        Verdict notApplicable = null;
         boolean notConfigured = false;
         for (Verdict verdict : channels) {
             if (verdict.situation() == CaptureSituation.NOT_CONFIGURED) {
                 notConfigured = true;
+                continue;
+            }
+            if (verdict.situation() == CaptureSituation.NOT_APPLICABLE) {
+                notApplicable = notApplicable == null ? verdict : notApplicable;
                 continue;
             }
             if (verdict.situation() == CaptureSituation.FORA_DO_PLANO || verdict.situation() == CaptureSituation.BLOQUEADA) {
@@ -358,7 +394,11 @@ public final class CaptureSituationRules {
             }
         }
         if (worst == null) {
-            return notConfigured ? Verdict.of(CaptureSituation.NOT_CONFIGURED, new Reason(NO_CHANNEL_CONFIGURED))
+            if (notConfigured) {
+                return Verdict.of(CaptureSituation.NOT_CONFIGURED, new Reason(NO_CHANNEL_CONFIGURED));
+            }
+            // pessoa física sem SIEG no plano: os canais do plano não se aplicam a ela, não é "fora do plano"
+            return notApplicable != null ? notApplicable
                     : Verdict.of(CaptureSituation.FORA_DO_PLANO, new Reason("capture.reason.no.channel"));
         }
         return worst;

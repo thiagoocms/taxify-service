@@ -56,6 +56,39 @@ class CaptureTransientFailureRulesTest {
         assertThat(verdict.situation().severity()).isLessThan(CaptureSituation.COM_ERRO.severity());
     }
 
+    /** Production 2026-11-30: a lap of ~30 h; the last success is the previous lap (30 h), older than the fixed 24 h. */
+    @Test
+    void theWindowFollowsTheRealLapOfTheQueue() {
+        StageFacts nfse = stage(CaptureStage.SIEG_NFSE, CaptureFailureCode.SIEG_RATE_LIMITED, NOW.minusHours(2), NOW.minusHours(32), 1);
+        assertThat(CaptureSituationRules.sieg(upToDate(nfse), CLOCK, TOLERANCE, NEXT).situation()).isEqualTo(CaptureSituation.COM_ERRO);
+
+        TransientTolerance byLap = TransientTolerance.forQueue(3, 24, 30 * 60);
+        assertThat(byLap.maxHoursWithoutSuccess()).isEqualTo(90);
+        assertThat(CaptureSituationRules.sieg(upToDate(nfse), CLOCK, byLap, NEXT).situation()).isEqualTo(CaptureSituation.ATRASADA);
+
+        // two whole laps with only failures is still waiting; the third (or 4 days without success) is an error
+        StageFacts second = stage(CaptureStage.SIEG_NFSE, CaptureFailureCode.SIEG_UNAVAILABLE, NOW.minusHours(2), NOW.minusHours(62), 2);
+        assertThat(CaptureSituationRules.sieg(upToDate(second), CLOCK, byLap, NEXT).situation()).isEqualTo(CaptureSituation.ATRASADA);
+        StageFacts third = stage(CaptureStage.SIEG_NFSE, CaptureFailureCode.SIEG_UNAVAILABLE, NOW.minusHours(2), NOW.minusHours(92), 3);
+        assertThat(CaptureSituationRules.sieg(upToDate(third), CLOCK, byLap, NEXT).situation()).isEqualTo(CaptureSituation.COM_ERRO);
+        StageFacts old = stage(CaptureStage.SIEG_NFSE, CaptureFailureCode.SIEG_UNAVAILABLE, NOW.minusHours(2), NOW.minusHours(100), 1);
+        assertThat(CaptureSituationRules.sieg(upToDate(old), CLOCK, byLap, NEXT).situation()).isEqualTo(CaptureSituation.COM_ERRO);
+    }
+
+    /** A non transient failure (credential refused) is an error whatever the lap. */
+    @Test
+    void aPersistentFailureIsStillAnErrorWhateverTheLap() {
+        StageFacts auth = stage(CaptureStage.SIEG_NFSE, CaptureFailureCode.SIEG_AUTH, NOW.minusHours(2), NOW.minusHours(5), 1);
+        assertThat(CaptureSituationRules.sieg(upToDate(auth), CLOCK, TransientTolerance.forQueue(3, 24, 30 * 60), NEXT).situation())
+                .isEqualTo(CaptureSituation.COM_ERRO);
+    }
+
+    @Test
+    void aShortOrUnknownLapKeepsTheConfiguredHours() {
+        assertThat(TransientTolerance.forQueue(3, 24, 0).maxHoursWithoutSuccess()).isEqualTo(24);
+        assertThat(TransientTolerance.forQueue(3, 24, 120).maxHoursWithoutSuccess()).isEqualTo(24);
+    }
+
     @Test
     void withoutTheQueueEstimateTheReasonHasNoTime() {
         StageFacts nfse = stage(CaptureStage.SIEG_NFSE, CaptureFailureCode.SIEG_UNAVAILABLE, NOW.minusHours(1), NOW.minusHours(5), 2);
