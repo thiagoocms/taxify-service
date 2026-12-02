@@ -40,7 +40,17 @@ public record CaptureCompanyDTO(UUID companyId, String companyName, String estab
     public record Sieg(String status, String reason, OffsetDateTime lastAttemptAt, OffsetDateTime verifiedAt,
                        Integer queuePosition, OffsetDateTime nextAttemptEstimate, Side received, Side issued,
                        EventsCheckedOn eventsCheckedOn, LocalDate serviceInvoicesCheckedOn, Priority priorityRequest,
-                       String mode, NsuDTOs.PanelNsu nsu) {
+                       String mode, NsuDTOs.PanelNsu nsu, Freshness freshness) {
+    }
+
+    /**
+     * What the SIEG "late" was measured against (spec 2026-12-02; null with {@code TAXIFY_CAPTURE_PANEL_LATE_BY_CAPTURE_ENABLED=false}).
+     * {@code basis}: {@code NSU} or {@code PERIOD}. {@code limitHours}: with {@code PERIOD} the limit of the period's verification
+     * (follows the queue's lap); with {@code NSU} the ceiling of the SIEG total's check, null when the count is not expected.
+     * {@code countedAgoHours}: whole hours since the full verification (null = never). {@code info}: informative text, never
+     * changes the situation (null = nothing to say).
+     */
+    public record Freshness(String basis, Integer limitHours, Integer countedAgoHours, String info) {
     }
 
     /**

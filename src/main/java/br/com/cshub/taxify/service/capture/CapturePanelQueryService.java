@@ -234,12 +234,14 @@ public class CapturePanelQueryService {
         Map<String, Long> completenessSummary = context.completenessLoaded == null ? null
                 : CapturePanelCompleteness.summary(inScope.stream().map(Evaluated::completenessStatus).filter(Objects::nonNull).toList());
 
+        CapturePanelResponseDTO.Queue queue = queueDto(context, scope, neverAttempted);
+        logLate(context, scope, inScope, queue);
         List<Evaluated> filtered = inScope.stream().filter(item -> matches(item, filter, context)).sorted(order(filter)).toList();
         // long: a huge page number never overflows into a negative index
         int from = (int) Math.min(filtered.size(), (long) filter.page() * filter.size());
         int to = (int) Math.min(filtered.size(), (long) from + filter.size());
         List<Evaluated> page = filtered.subList(from, to);
-        PageExtras extras = pageExtras(page, scope, false);
+        PageExtras extras = pageExtras(page, scope, false, context);
         List<CaptureCompanyDTO> content = page.stream().map(item -> toDto(item, context, scope, extras, false)).toList();
         int totalPages = (int) Math.ceil(filtered.size() / (double) filter.size());
 
@@ -247,8 +249,38 @@ public class CapturePanelQueryService {
                 new CapturePanelResponseDTO.Summary(byStatus,
                         new CapturePanelResponseDTO.MissingCertificate(missingCompanies, missingSefaz, missingAdn, missingCte), offset(lastAttempt),
                         completenessSummary),
-                queueDto(context, scope, neverAttempted),
+                queue,
                 new CapturePanelResponseDTO.Page(content, filtered.size(), totalPages, filter.page(), filter.size()));
+    }
+
+    /** Spec 2026-12-02, section 9: one line per list request with the key on; only counts and ids. */
+    private void logLate(Context context, Scope scope, List<Evaluated> inScope, CapturePanelResponseDTO.Queue queue) {
+        if (!context.lateByCapture) {
+            return;
+        }
+        long nsuBasis = 0;
+        long periodBasis = 0;
+        long lateNsu = 0;
+        long errorNsu = 0;
+        long latePeriod = 0;
+        long lateCount = 0;
+        for (Evaluated item : inScope) {
+            if (item.basis == null) {
+                continue;
+            }
+            nsuBasis += item.basis.isNsu() ? 1 : 0;
+            periodBasis += item.basis.isNsu() ? 0 : 1;
+            Reason reason = item.siegVerdict.reason();
+            String key = reason == null ? "" : reason.key();
+            boolean late = item.siegVerdict.situation() == CaptureSituation.ATRASADA;
+            lateNsu += late && "capture.reason.nsu.stale".equals(key) ? 1 : 0;
+            errorNsu += key.startsWith("capture.reason.nsu.") && item.siegVerdict.situation() == CaptureSituation.COM_ERRO ? 1 : 0;
+            lateCount += late && key.startsWith("capture.reason.count.") ? 1 : 0;
+            latePeriod += late && !item.basis.isNsu() && !key.startsWith("capture.reason.sieg.transient.") ? 1 : 0;
+        }
+        log.info("capture.panel.late firm={} nsuBasis={} periodBasis={} lateNsu={} errorNsu={} latePeriod={} lateCount={} limitMin={} slow={}",
+                scope.firmId() == null ? "all" : scope.firmId(), nsuBasis, periodBasis, lateNsu, errorNsu, latePeriod, lateCount,
+                context.periodLimitMinutes, queue.slow());
     }
 
     private CaptureCompanyDTO detail(Scope scope, UUID companyId) {
@@ -258,7 +290,7 @@ public class CapturePanelQueryService {
                         messageService.getMessage("error.Company.not.found")));
         Evaluated detailed = item.completeness() == null ? item
                 : item.withCompleteness(completeness.withDetail(item.completeness(), companyId));
-        return toDto(detailed, context, scope, pageExtras(List.of(detailed), scope, true), true);
+        return toDto(detailed, context, scope, pageExtras(List.of(detailed), scope, true, context), true);
     }
 
     /** Everything evaluated for the scope (fixed number of queries, see the class doc). */
@@ -313,6 +345,12 @@ public class CapturePanelQueryService {
 
         Context context = new Context(now, rulesClock, scope, eligible, openByCompany, priorityPosition, normalPosition, batch,
                 configuredSlots, slotsInUse, queueClock, services);
+        // spec 2026-12-02: the base of the SIEG "late" (the NSU health of the scope's firms, read once, before the evaluation)
+        if (panelProperties.isLateByCaptureEnabled()) {
+            Set<UUID> allowedFirms = new HashSet<>();
+            rows.stream().map(CompanyRow::firmId).filter(allowed::apply).forEach(allowedFirms::add);
+            loadCaptureBasis(context, allowedFirms);
+        }
         // spec 2026-11-30: with the key on, the notes in Taxify of any origin (null = off, or the new queries failed: old rule)
         if (completeness.enabled()) {
             Set<UUID> rowFirms = new HashSet<>();
@@ -345,6 +383,77 @@ public class CapturePanelQueryService {
                     certificateOf(row, ownCertificate, certificatesByFirmRoot)));
         }
         return context;
+    }
+
+    /**
+     * ATR-RN-01/08: the firms' NSU modes and health, one read for the whole request. A failure leaves them null: every company
+     * falls back to the period basis (the old behaviour: may warn too much, never hides a delay).
+     */
+    private void loadCaptureBasis(Context context, Set<UUID> firms) {
+        context.lateByCapture = true;
+        context.periodLimitMinutes = periodLimitMinutes(context);
+        if (nsuModeService == null || nsuHealthService == null || firms.isEmpty()) {
+            return;
+        }
+        try {
+            Map<UUID, NsuModeService.Mode> modes = nsuModeService.modes(firms);
+            context.nsuHealth = modes.isEmpty() ? Map.of() : nsuHealthService.evaluateFirms(modes.keySet());
+            context.nsuModes = modes;
+            context.sentinelCount = nsuModeService.sentinelCountEnabled();
+        } catch (RuntimeException e) {
+            context.nsuModes = null;
+            context.nsuHealth = null;
+            log.warn("capture.panel.late.nsu.unavailable error={}", e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * ATR-RN-05: the period basis' limit - the larger of the SIEG meta and the theoretical lap plus the margin. Without the
+     * queue's clock, the meta alone.
+     */
+    private long periodLimitMinutes(Context context) {
+        long meta = panelProperties.getSiegFreshHours() * 60L;
+        long lap = theoreticalLapMinutes(context);
+        return Math.max(meta, Math.ceilDiv(lap * Math.max(100, panelProperties.getSiegLapFactorPercent()), 100L));
+    }
+
+    /** The theoretical lap of the SIEG queue in minutes (CP-RN-12); 0 without the queue's clock. */
+    private static long theoreticalLapMinutes(Context context) {
+        return context.queueClock == null ? 0
+                : CaptureQueueMath.theoreticalLapRounds(context.eligible.size(), context.batch, context.slotsInUse)
+                * context.queueClock.intervalMinutes();
+    }
+
+    /** ATR-RN-01 to 04: the basis of the company's SIEG "late"; null with the key off (the old rule). */
+    private CaptureSituationRules.CaptureBasis basisOf(CompanyRow row, Context context) {
+        if (!context.lateByCapture) {
+            return null;
+        }
+        NsuModeService.Mode mode = context.nsuModes == null || row.firmId() == null ? null : context.nsuModes.get(row.firmId());
+        NsuHealthService.FirmHealth health = context.nsuHealth == null || row.firmId() == null ? null
+                : context.nsuHealth.get(row.firmId());
+        boolean nsuFlow = mode != null && mode != NsuModeService.Mode.PERIOD && health != null && health.stream() != null
+                && health.stream().firstLoadDoneAt() != null;
+        if (!nsuFlow) {
+            return CaptureSituationRules.CaptureBasis.period(context.periodLimitMinutes);
+        }
+        List<NsuHealthReason> reasons = health.health().reasons();
+        CaptureSituationRules.CaptureBasis.NsuProblem problem = nsuProblem(reasons);
+        boolean countExpected = mode == NsuModeService.Mode.PARALLEL || context.sentinelCount;
+        return CaptureSituationRules.CaptureBasis.nsu(problem, health.stream().consecutiveFailures(),
+                utcToRecife(health.lastUpToDateAt()), countExpected, panelProperties.getSiegCountMaxHours());
+    }
+
+    /** ATR-RN-02: (a) key problems, (b) failures in a row, (c) stale; the ATTENTION levels and the gap do not count. */
+    private static CaptureSituationRules.CaptureBasis.NsuProblem nsuProblem(List<NsuHealthReason> reasons) {
+        if (reasons.contains(NsuHealthReason.CREDENTIAL_MISSING) || reasons.contains(NsuHealthReason.PROVIDER_AUTH_FAILED)) {
+            return CaptureSituationRules.CaptureBasis.NsuProblem.CREDENTIAL;
+        }
+        if (reasons.contains(NsuHealthReason.FAILING_CRITICAL)) {
+            return CaptureSituationRules.CaptureBasis.NsuProblem.FAILING;
+        }
+        return reasons.contains(NsuHealthReason.STALE_CRITICAL) ? CaptureSituationRules.CaptureBasis.NsuProblem.STALE
+                : CaptureSituationRules.CaptureBasis.NsuProblem.NONE;
     }
 
     /** CompanyCertificateService#resolve: the company's own certificate, else one of the same CNPJ root in the firm. */
@@ -409,13 +518,14 @@ public class CapturePanelQueryService {
                 stages.get(CaptureStage.SEFAZ_CTE_DIST), individual);
 
         LocalDateTime estimate = estimate(row.companyId(), context);
-        Verdict siegVerdict = CaptureSituationRules.sieg(sieg, context.rulesClock, transientTolerance(context), estimate);
+        CaptureSituationRules.CaptureBasis basis = basisOf(row, context);
+        Verdict siegVerdict = CaptureSituationRules.sieg(sieg, context.rulesClock, transientTolerance(context), estimate, basis);
         Verdict sefazVerdict = CaptureSituationRules.direct(sefaz, context.rulesClock);
         Verdict adnVerdict = CaptureSituationRules.direct(adn, context.rulesClock);
         Verdict cteVerdict = CaptureSituationRules.cte(cte, cteEnabled(), context.rulesClock);
         Verdict overall = CaptureSituationRules.company(firmAllowed, siegVerdict, sefazVerdict, adnVerdict, cteVerdict);
         return new Evaluated(row, sieg, sefaz, adn, cte, siegVerdict, sefazVerdict, adnVerdict, cteVerdict, overall, stages,
-                certificate, position, estimate, normalize(row.name()), context.openByCompany.get(row.companyId()), complete);
+                certificate, position, estimate, normalize(row.name()), context.openByCompany.get(row.companyId()), complete, basis);
     }
 
     /** The completeness of the company (null with the key off or after a failure of the new queries). */
@@ -479,9 +589,7 @@ public class CapturePanelQueryService {
     }
 
     private static long computeLapMinutes(Context context) {
-        long theoretical = context.queueClock == null ? 0
-                : CaptureQueueMath.theoreticalLapRounds(context.eligible.size(), context.batch, context.slotsInUse)
-                * context.queueClock.intervalMinutes();
+        long theoretical = theoreticalLapMinutes(context);
         LocalDateTime oldest = context.eligible.stream().map(QueueRow::lastAttemptAt).filter(Objects::nonNull)
                 .min(Comparator.naturalOrder()).orElse(null);
         long observed = oldest == null ? 0 : Duration.between(oldest, context.now).toMinutes();
@@ -560,10 +668,10 @@ public class CapturePanelQueryService {
 
     private static boolean matchesType(Evaluated item, ItemType type, Context context) {
         return switch (type) {
-            case NFE_RECEBIDAS -> CaptureSituationRules.sideNeedsAttention(item.siegFacts, false, context.rulesClock);
-            case NFE_EMITIDAS -> CaptureSituationRules.sideNeedsAttention(item.siegFacts, true, context.rulesClock);
-            case EVENTOS -> CaptureSituationRules.eventsNeedAttention(item.siegFacts, context.rulesClock);
-            case NFSE -> CaptureSituationRules.serviceInvoicesNeedAttention(item.siegFacts, item.adnVerdict, context.rulesClock);
+            case NFE_RECEBIDAS -> CaptureSituationRules.sideNeedsAttention(item.siegFacts, false, context.rulesClock, item.basis);
+            case NFE_EMITIDAS -> CaptureSituationRules.sideNeedsAttention(item.siegFacts, true, context.rulesClock, item.basis);
+            case EVENTOS -> CaptureSituationRules.eventsNeedAttention(item.siegFacts, context.rulesClock, item.basis);
+            case NFSE -> CaptureSituationRules.serviceInvoicesNeedAttention(item.siegFacts, item.adnVerdict, context.rulesClock, item.basis);
         };
     }
 
@@ -628,7 +736,7 @@ public class CapturePanelQueryService {
     }
 
     /** @param detail the detail's extras too (last note per source, recovery) - the list only needs the requesters' names */
-    private PageExtras pageExtras(List<Evaluated> page, Scope scope, boolean detail) {
+    private PageExtras pageExtras(List<Evaluated> page, Scope scope, boolean detail, Context context) {
         List<UUID> ids = detail ? page.stream().map(item -> item.row.companyId()).toList() : List.of();
         Map<UUID, Map<String, LocalDateTime>> invoices = new HashMap<>();
         Map<UUID, Map<String, LocalDateTime>> serviceInvoices = new HashMap<>();
@@ -672,12 +780,16 @@ public class CapturePanelQueryService {
         });
         if (nsuModeService != null && !firms.isEmpty()) {
             try {
-                nsuModes.putAll(nsuModeService.modes(firms));
+                // the key on: the modes and the health were read once for the request (ATR-RN-08), not again for the page
+                boolean shared = context.lateByCapture && context.nsuModes != null && context.nsuHealth != null;
+                nsuModes.putAll(shared ? onlyFirms(context.nsuModes, firms) : nsuModeService.modes(firms));
                 if (!nsuModes.isEmpty()) {
                     for (CaptureStreamRepository.Stream stream : nsuStreamRepository.findFirmStreams(nsuModes.keySet(), "SIEG", "NSU")) {
                         nsuStreams.put(UUID.fromString(stream.scopeId()), stream);
                     }
-                    if (nsuHealthService != null) {
+                    if (shared) {
+                        nsuHealth.putAll(onlyFirms(context.nsuHealth, firms));
+                    } else if (nsuHealthService != null && !context.lateByCapture) {
                         nsuHealth.putAll(nsuHealthService.evaluateFirms(nsuModes.keySet()));
                     }
                 }
@@ -688,6 +800,16 @@ public class CapturePanelQueryService {
         }
         return new PageExtras(invoices, serviceInvoices, transportDocuments, recoveries, names, nsuModes, nsuStreams, nsuHealth,
                 detail);
+    }
+
+    private static <V> Map<UUID, V> onlyFirms(Map<UUID, V> all, Set<UUID> firms) {
+        Map<UUID, V> picked = new HashMap<>();
+        all.forEach((firmId, value) -> {
+            if (firms.contains(firmId)) {
+                picked.put(firmId, value);
+            }
+        });
+        return picked;
     }
 
     private static LocalDateTime later(LocalDateTime a, LocalDateTime b) {
@@ -758,7 +880,30 @@ public class CapturePanelQueryService {
         return new CaptureCompanyDTO.Sieg(item.siegVerdict.situation().name(), text(item.siegVerdict.reason()),
                 offset(row.lastAttemptAt()), offset(facts.verifiedAt()), item.position, estimate, received, issued,
                 new CaptureCompanyDTO.EventsCheckedOn(row.receivedEventsOn(), row.issuedEventsOn()), row.serviceInvoicesOn(),
-                priority, mode == null ? NsuModeService.Mode.PERIOD.name() : mode.name(), nsuDto(row, mode, extras));
+                priority, mode == null ? NsuModeService.Mode.PERIOD.name() : mode.name(), nsuDto(row, mode, extras),
+                freshnessDto(item, context));
+    }
+
+    /** ATR-RN-04/05 (null with the key off): the basis, its limit, the age of the SIEG total's check and the informative text. */
+    private CaptureCompanyDTO.Freshness freshnessDto(Evaluated item, Context context) {
+        CaptureSituationRules.CaptureBasis basis = item.basis;
+        if (basis == null) {
+            return null;
+        }
+        LocalDateTime verifiedAt = item.siegFacts.verifiedAt();
+        Integer countedAgo = verifiedAt == null ? null
+                : (int) Math.min(Integer.MAX_VALUE, Math.max(0, Duration.between(verifiedAt, context.now).toHours()));
+        Duration limit = basis.verificationLimit(panelProperties.getSiegFreshHours());
+        Integer limitHours = limit == null ? null : (int) Math.ceilDiv(limit.toMinutes(), 60L);
+        return new CaptureCompanyDTO.Freshness(basis.kind().name(), limitHours, countedAgo, freshnessInfo(basis, countedAgo));
+    }
+
+    /** Informative only (never changes the situation): with the NSU, how old the total is, or that it was never checked. */
+    private String freshnessInfo(CaptureSituationRules.CaptureBasis basis, Integer countedAgo) {
+        if (!basis.isNsu()) {
+            return null;
+        }
+        return countedAgo == null ? message("capture.reason.count.never") : message("capture.freshness.nsu", String.valueOf(countedAgo));
     }
 
     /** The NSU block of the SIEG channel: the firm's stream (lag, last success, gap) and, in the detail, the parallel. */
@@ -1027,9 +1172,13 @@ public class CapturePanelQueryService {
             health = "RUNNING";
         }
         Long observed = oldest == null ? null : Duration.between(oldest, context.now).toMinutes();
-        Long theoretical = context.queueClock == null ? null
-                : CaptureQueueMath.theoreticalLapRounds(context.eligible.size(), context.batch, context.slotsInUse)
-                * context.queueClock.intervalMinutes();
+        Long theoretical = context.queueClock == null ? null : theoreticalLapMinutes(context);
+        long metaMinutes = panelProperties.getSiegFreshHours() * 60L;
+        // ATR-RN-06: slow when the lap is above the meta and the queue runs (STALLED and DISABLED win); null with the key off
+        Boolean slow = !context.lateByCapture ? null : "RUNNING".equals(health) && theoretical != null && theoretical > metaMinutes;
+        String slowMessage = !Boolean.TRUE.equals(slow) ? null : scope.platform()
+                ? message("capture.queue.slow", String.valueOf(Math.ceilDiv(theoretical, 60L)), String.valueOf(panelProperties.getSiegFreshHours()))
+                : message("capture.queue.slow.firm", String.valueOf(panelProperties.getSiegFreshHours()));
         if (!scope.platform()) {
             // CP-RN-12: the firm's ADMIN sees only the state (running, stalled, off) - no platform-wide numbers or times
             stalledSince = null;
@@ -1039,7 +1188,7 @@ public class CapturePanelQueryService {
         return new CapturePanelResponseDTO.Queue(health, offset(stalledSince), observed, neverAttemptedInScope, theoretical,
                 context.queueClock == null ? null : offset(context.queueClock.nextTick()),
                 context.queueClock == null ? null : context.queueClock.intervalMinutes(), context.batch, context.slotsInUse,
-                scope.platform() ? context.openByCompany.size() : null);
+                scope.platform() ? context.openByCompany.size() : null, slow, slowMessage);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -1147,6 +1296,12 @@ public class CapturePanelQueryService {
         final int slotsInUse;
         final CaptureQueueClock queueClock;
         long lapMinutes = -1;
+        /** ATR: the key is on; the NSU modes and health of the scope's firms (null = not read or unavailable: period basis). */
+        boolean lateByCapture;
+        Map<UUID, NsuModeService.Mode> nsuModes;
+        Map<UUID, NsuHealthService.FirmHealth> nsuHealth;
+        boolean sentinelCount;
+        long periodLimitMinutes;
         final Map<UUID, Set<PlanServiceEnum>> services;
         final List<Evaluated> evaluated = new ArrayList<>();
         /** The completeness data of the scope; null when off or when its queries failed. */
@@ -1176,7 +1331,7 @@ public class CapturePanelQueryService {
                              Verdict cteVerdict, Verdict overall,
                              Map<CaptureStage, StageFacts> stages, CertificateRow certificate, Integer position,
                              LocalDateTime estimate, String normalizedName, CapturePriorityRequest priorityRequest,
-                             CapturePanelCompleteness.Evaluation completeness) {
+                             CapturePanelCompleteness.Evaluation completeness, CaptureSituationRules.CaptureBasis basis) {
 
         CaptureCompletenessRules.Status completenessStatus() {
             return completeness == null ? null : completeness.result().status();
@@ -1184,7 +1339,7 @@ public class CapturePanelQueryService {
 
         Evaluated withCompleteness(CapturePanelCompleteness.Evaluation other) {
             return new Evaluated(row, siegFacts, sefazFacts, adnFacts, cteFacts, siegVerdict, sefazVerdict, adnVerdict, cteVerdict,
-                    overall, stages, certificate, position, estimate, normalizedName, priorityRequest, other);
+                    overall, stages, certificate, position, estimate, normalizedName, priorityRequest, other, basis);
         }
 
         CaptureSituation siegSituation() {

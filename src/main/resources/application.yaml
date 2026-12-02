@@ -330,6 +330,11 @@ taxify:
     # Contadores por dia (CMP-RN-12): o painel le fiscal_document_day_counts em vez de contar o indice; nasce desligado.
     completeness-counters-enabled: ${TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_ENABLED:false}
     completeness-counters-delay-ms: ${TAXIFY_CAPTURE_PANEL_COMPLETENESS_COUNTERS_DELAY_MS:300000}
+    # Atrasada pela captura (spec 2026-12-02): com o NSU ativo a situacao do SIEG segue a saude do NSU do escritorio e a
+    # contagem do periodo vira informacao (com teto); sem NSU o limite acompanha a volta da fila. Nasce desligada.
+    late-by-capture-enabled: ${TAXIFY_CAPTURE_PANEL_LATE_BY_CAPTURE_ENABLED:false}
+    sieg-count-max-hours: ${TAXIFY_CAPTURE_PANEL_SIEG_COUNT_MAX_HOURS:48}
+    sieg-lap-factor-percent: ${TAXIFY_CAPTURE_PANEL_SIEG_LAP_FACTOR_PERCENT:125}
   # "Sincronizar agora" (CP-RN-15 a CP-RN-20; limites da P-CP-04 e P-CP-05). Só muda a ordem da fila SIEG.
   capture-priority:
     enabled: ${TAXIFY_CAPTURE_PRIORITY_ENABLED:true}

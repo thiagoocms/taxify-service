@@ -112,6 +112,46 @@ public final class CaptureSituationRules {
     public record Clock(LocalDateTime now, LocalDate today, int siegFreshHours, int directFreshHours) {
     }
 
+    /**
+     * ATR-RN-01: what the SIEG "late" is measured against. {@code NSU}: the firm's NSU stream brings the notes, so its
+     * health ({@link NsuProblem}) decides and the period's verification is only information, with a ceiling
+     * ({@code countMaxHours}) when the count is expected. {@code PERIOD}: the period is the capture; late after
+     * {@code periodLimitMinutes}. A null basis is the old rule (24 h fixed).
+     */
+    public record CaptureBasis(Kind kind, NsuProblem problem, int consecutiveFailures, LocalDateTime upToDateAt,
+                               boolean countExpected, int countMaxHours, long periodLimitMinutes) {
+
+        public enum Kind { NSU, PERIOD }
+
+        /** ATR-RN-02, in the order they win. The ATTENTION levels and the gap (ATR-RN-03) are not here on purpose. */
+        public enum NsuProblem { NONE, CREDENTIAL, FAILING, STALE }
+
+        public static CaptureBasis period(long limitMinutes) {
+            return new CaptureBasis(Kind.PERIOD, NsuProblem.NONE, 0, null, false, 0, limitMinutes);
+        }
+
+        public static CaptureBasis nsu(NsuProblem problem, int consecutiveFailures, LocalDateTime upToDateAt,
+                                       boolean countExpected, int countMaxHours) {
+            return new CaptureBasis(Kind.NSU, problem, consecutiveFailures, upToDateAt, countExpected, countMaxHours, 0);
+        }
+
+        public boolean isNsu() {
+            return kind == Kind.NSU;
+        }
+
+        public boolean hasNsuProblem() {
+            return isNsu() && problem != NsuProblem.NONE;
+        }
+
+        /** How old the period's verification may be: the ceiling with the NSU (null = not expected), the limit otherwise. */
+        public Duration verificationLimit(int fallbackHours) {
+            if (isNsu()) {
+                return countExpected ? Duration.ofHours(countMaxHours) : null;
+            }
+            return Duration.ofMinutes(periodLimitMinutes > 0 ? periodLimitMinutes : fallbackHours * 60L);
+        }
+    }
+
     /** Os fatos do canal SIEG de uma empresa (fiscal_xml_sync_control, direito, etapas). */
     public record SiegFacts(boolean firmAllowed, boolean entitled, boolean hasSubscription, LocalDateTime lastAttemptAt,
                             int receivedTotalSieg, int receivedImported, LocalDateTime receivedCheckedAt,
@@ -158,6 +198,12 @@ public final class CaptureSituationRules {
      * ({@code nextAttemptAt}, null = unknown). Any other open SIEG failure still wins as COM_ERRO.
      */
     public static Verdict sieg(SiegFacts facts, Clock clock, TransientTolerance tolerance, LocalDateTime nextAttemptAt) {
+        return sieg(facts, clock, tolerance, nextAttemptAt, null);
+    }
+
+    /** With the {@code basis} of the late rule (ATR-RN-01); null is the old rule. Lines 1 to 4 and the tolerated transient come first. */
+    public static Verdict sieg(SiegFacts facts, Clock clock, TransientTolerance tolerance, LocalDateTime nextAttemptAt,
+                               CaptureBasis basis) {
         if (!facts.firmAllowed()) {
             return Verdict.of(CaptureSituation.BLOQUEADA, new Reason("capture.reason.blocked"));
         }
@@ -180,7 +226,11 @@ public final class CaptureSituationRules {
         if (waiting != null) {
             return Verdict.of(CaptureSituation.ATRASADA, transientReason(waiting, nextAttemptAt));
         }
-        Reason late = siegLate(facts, clock);
+        Verdict nsuProblem = nsuProblem(basis);
+        if (nsuProblem != null) {
+            return nsuProblem;
+        }
+        Reason late = siegLate(facts, clock, basis);
         if (late != null) {
             return Verdict.of(CaptureSituation.ATRASADA, late);
         }
@@ -191,16 +241,62 @@ public final class CaptureSituationRules {
         return Verdict.of(CaptureSituation.EM_DIA, null);
     }
 
-    /** CP-RN-06 #5: sem verificação completa na janela, ou eventos/NFS-e sem varredura desde antes de ontem. */
+    /** ATR-RN-02: the NSU stream stopped or failing is the capture of every company of the firm; null = none (or not the NSU basis). */
+    static Verdict nsuProblem(CaptureBasis basis) {
+        if (basis == null || !basis.hasNsuProblem()) {
+            return null;
+        }
+        return switch (basis.problem()) {
+            case CREDENTIAL -> Verdict.of(CaptureSituation.COM_ERRO, new Reason("capture.reason.nsu.credential"));
+            case FAILING -> Verdict.of(CaptureSituation.COM_ERRO, new Reason("capture.reason.nsu.failing", basis.consecutiveFailures()));
+            case STALE -> Verdict.of(CaptureSituation.ATRASADA, new Reason("capture.reason.nsu.stale", basis.upToDateAt()));
+            case NONE -> null;
+        };
+    }
+
+    /** CP-RN-06 #5 as before (24 h, sweep). */
     static Reason siegLate(SiegFacts facts, Clock clock) {
+        return siegLate(facts, clock, null);
+    }
+
+    /**
+     * CP-RN-06 #5 by basis (ATR-RN-04, 05): no full verification inside the basis' limit, or events/NFS-e not swept since
+     * before yesterday - the sweep only counts outside the NSU basis (the NSU brings events and NFS-e too).
+     */
+    static Reason siegLate(SiegFacts facts, Clock clock, CaptureBasis basis) {
         LocalDateTime verifiedAt = facts.verifiedAt();
+        if (basis != null && basis.isNsu()) {
+            return countCeiling(verifiedAt, basis, clock);
+        }
         if (verifiedAt == null) {
             return new Reason("capture.reason.never.verified");
         }
         Duration age = Duration.between(verifiedAt, clock.now());
-        if (age.compareTo(Duration.ofHours(clock.siegFreshHours())) > 0) {
+        if (age.compareTo(limit(basis, clock)) > 0) {
             return new Reason("capture.reason.verification.late", age.toHours());
         }
+        return sweepLate(facts, clock);
+    }
+
+    /** ATR-RN-04: the ceiling of the SIEG total's check when the notes come by NSU; null = no ceiling or not reached. */
+    private static Reason countCeiling(LocalDateTime verifiedAt, CaptureBasis basis, Clock clock) {
+        Duration ceiling = basis.verificationLimit(clock.siegFreshHours());
+        if (ceiling == null) {
+            return null;
+        }
+        if (verifiedAt == null) {
+            return new Reason("capture.reason.count.never");
+        }
+        Duration age = Duration.between(verifiedAt, clock.now());
+        return age.compareTo(ceiling) > 0 ? new Reason("capture.reason.count.late", age.toHours()) : null;
+    }
+
+    /** The age a verification may reach: the basis' limit, or the configured window without one. Null = no limit (NSU, count not expected). */
+    private static Duration limit(CaptureBasis basis, Clock clock) {
+        return basis == null ? Duration.ofHours(clock.siegFreshHours()) : basis.verificationLimit(clock.siegFreshHours());
+    }
+
+    private static Reason sweepLate(SiegFacts facts, Clock clock) {
         LocalDate yesterday = clock.today().minusDays(1);
         LocalDate oldest = null;
         boolean never = false;
@@ -486,15 +582,21 @@ public final class CaptureSituationRules {
 
     /** NF-e recebidas ou emitidas: a etapa do lado com falha, ou o lado pendente ou atrasado. */
     public static boolean sideNeedsAttention(SiegFacts facts, boolean issued, Clock clock) {
+        return sideNeedsAttention(facts, issued, clock, null);
+    }
+
+    /** ATR-RN-07: the same by basis - the NSU problem and the ceiling with the NSU, the queue's limit with the period. */
+    public static boolean sideNeedsAttention(SiegFacts facts, boolean issued, Clock clock, CaptureBasis basis) {
         if (!facts.firmAllowed() || !facts.entitled()) {
             return false;
         }
         StageFacts stage = facts.stages() == null ? null : facts.stages().get(CaptureStage.siegSide(issued));
-        if (stage != null && stage.failure()) {
+        if (stage != null && stage.failure() || nsuBasisProblem(basis)) {
             return true;
         }
         LocalDateTime checkedAt = issued ? facts.issuedCheckedAt() : facts.receivedCheckedAt();
-        if (checkedAt == null || Duration.between(checkedAt, clock.now()).compareTo(Duration.ofHours(clock.siegFreshHours())) > 0) {
+        Duration limit = limit(basis, clock);
+        if (limit != null && (checkedAt == null || Duration.between(checkedAt, clock.now()).compareTo(limit) > 0)) {
             return true;
         }
         return issued ? missingThisMonth(checkedAt, facts.issuedTotalSieg(), facts.issuedImported(), clock) > 0
@@ -503,18 +605,38 @@ public final class CaptureSituationRules {
 
     /** Eventos: as duas etapas de eventos - com falha, ou sem varredura desde antes de ontem. */
     public static boolean eventsNeedAttention(SiegFacts facts, Clock clock) {
+        return eventsNeedAttention(facts, clock, null);
+    }
+
+    /** ATR-RN-07: with the NSU basis there is no sweep to wait for; the NSU problem counts instead. */
+    public static boolean eventsNeedAttention(SiegFacts facts, Clock clock, CaptureBasis basis) {
         if (!facts.firmAllowed() || !facts.entitled()) {
             return false;
         }
         return stageFailed(facts, CaptureStage.SIEG_EVENTS_RECEIVED) || stageFailed(facts, CaptureStage.SIEG_EVENTS_ISSUED)
-                || stale(facts.receivedEventsOn(), clock) || stale(facts.issuedEventsOn(), clock);
+                || nsuBasisProblem(basis)
+                || sweepApplies(basis) && (stale(facts.receivedEventsOn(), clock) || stale(facts.issuedEventsOn(), clock));
     }
 
     /** NFS-e: a etapa SIEG_NFSE (falha ou sem varredura) ou o canal ADN pendente, atrasado ou com erro. */
     public static boolean serviceInvoicesNeedAttention(SiegFacts facts, Verdict adn, Clock clock) {
+        return serviceInvoicesNeedAttention(facts, adn, clock, null);
+    }
+
+    public static boolean serviceInvoicesNeedAttention(SiegFacts facts, Verdict adn, Clock clock, CaptureBasis basis) {
         boolean sieg = facts.firmAllowed() && facts.entitled()
-                && (stageFailed(facts, CaptureStage.SIEG_NFSE) || stale(facts.serviceInvoicesOn(), clock));
+                && (stageFailed(facts, CaptureStage.SIEG_NFSE) || nsuBasisProblem(basis)
+                || sweepApplies(basis) && stale(facts.serviceInvoicesOn(), clock));
         return sieg || (adn != null && adn.situation().needsAttention());
+    }
+
+    private static boolean nsuBasisProblem(CaptureBasis basis) {
+        return basis != null && basis.hasNsuProblem();
+    }
+
+    /** The sweep of events and NFS-e only matters outside the NSU basis (ATR-RN-07). */
+    private static boolean sweepApplies(CaptureBasis basis) {
+        return basis == null || !basis.isNsu();
     }
 
     private static boolean stageFailed(SiegFacts facts, CaptureStage stage) {
