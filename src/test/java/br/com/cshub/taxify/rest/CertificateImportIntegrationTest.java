@@ -77,6 +77,8 @@ class CertificateImportIntegrationTest {
     private PasswordEncoder passwordEncoder;
     @MockitoSpyBean
     private FiscalXmlFileStorage storage;
+    @MockitoSpyBean
+    private br.com.cshub.taxify.service.certificate.CertificateImportItemWriter writer;
 
     private ReformItSupport it;
     private String adminA;
@@ -382,6 +384,31 @@ class CertificateImportIntegrationTest {
         assertThat(result.get("items").get(2).get("result").asText()).isEqualTo("BATCH_LIMIT");
         assertThat(certificates()).isEqualTo(1);
         assertThat(count("SELECT processed_files FROM certificate_import_batches WHERE id = ?", batch)).isEqualTo(500);
+    }
+
+
+    /**
+     * CI-RN-12 with open-in-view on: the second item of the block must read what another ADMIN stored after the first item
+     * read the company's certificate - not the copy the request's EntityManager would have kept.
+     */
+    @Test
+    void ci_rn_12_theCertificateIsReadAgainAfterTheLockEvenWithOpenInView() throws Exception {
+        importItems(startBatch(1, adminA), adminA, item(1, pfx(ALFA, 3, PASSWORD), PASSWORD));
+        java.util.concurrent.atomic.AtomicInteger locks = new java.util.concurrent.atomic.AtomicInteger();
+        org.mockito.Mockito.doAnswer(call -> {
+            if (locks.incrementAndGet() == 2) {
+                // another ADMIN stores a certificate that expires much later, between the two items
+                jdbc.update("UPDATE company_certificates SET valid_until = ?, fingerprint_sha256 = ? WHERE company_id = ?",
+                        LocalDateTime.now().plusMonths(36), "f".repeat(64), alfa);
+            }
+            return call.callRealMethod();
+        }).when(writer).apply(any(), any(), any(), any(), any(), any(), any());
+
+        JsonNode result = importItems(startBatch(2, adminA), adminA, item(1, pfx(ALFA, 1, PASSWORD), PASSWORD),
+                item(2, pfx(ALFA, 12, PASSWORD), PASSWORD));
+
+        assertThat(result.get("items").get(0).get("result").asText()).isEqualTo("KEPT_CURRENT");
+        assertThat(result.get("items").get(1).get("result").asText()).as("the stale copy would say REPLACED").isEqualTo("KEPT_CURRENT");
     }
 
     // ------------------------------------------------------------------ failures

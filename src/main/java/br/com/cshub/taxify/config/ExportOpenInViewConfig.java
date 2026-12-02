@@ -18,6 +18,11 @@ import java.util.regex.Pattern;
 public class ExportOpenInViewConfig {
 
     private static final Pattern EXPORT_ROUTES = Pattern.compile(".*/(integrations/xmls|transport-documents|notas-servico)/zip");
+    /**
+     * CI-RN-12: the bulk certificate import writes file by file, each in its own transaction after locking the company;
+     * with open-in-view they would share the request's EntityManager and read a stale certificate from its cache.
+     */
+    private static final Pattern CERTIFICATE_IMPORT_ROUTES = Pattern.compile(".*/certificate-imports(/.*)?");
 
     @Bean
     public OpenEntityManagerInViewInterceptor openEntityManagerInViewInterceptor() {
@@ -36,8 +41,12 @@ public class ExportOpenInViewConfig {
                 }
             }
 
+            private boolean matches(String uri) {
+                return EXPORT_ROUTES.matcher(uri).matches() || CERTIFICATE_IMPORT_ROUTES.matcher(uri).matches();
+            }
+
             private boolean skipped(WebRequest request) {
-                return request instanceof ServletWebRequest servlet && EXPORT_ROUTES.matcher(servlet.getRequest().getRequestURI()).matches();
+                return request instanceof ServletWebRequest servlet && matches(servlet.getRequest().getRequestURI());
             }
         };
     }
