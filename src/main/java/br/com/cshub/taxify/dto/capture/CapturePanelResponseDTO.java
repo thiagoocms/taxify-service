@@ -42,10 +42,13 @@ public record CapturePanelResponseDTO(Summary summary, Queue queue, Page page) {
      * @param batchSize             empresas por rodada
      * @param prioritySlotsInUse    vagas da rodada tomadas por pedidos de "Sincronizar agora"
      * @param openPriorityRequests  pedidos abertos na plataforma (só na visão da plataforma; null no escritório)
+     * @param slow                  true when the theoretical lap is above the SIEG meta (ATR-RN-06); null with the key off
+     * @param slowMessage           the text of the slow lap, resolved ("cerca de 25 h" on the platform, "mais de 24 h" for the firm);
+     *                              null when not slow
      */
     public record Queue(String health, OffsetDateTime stalledSince, Long observedLapMinutes, int neverAttempted,
                         Long theoreticalLapMinutes, OffsetDateTime nextTickAt, Long intervalMinutes, int batchSize,
-                        int prioritySlotsInUse, Integer openPriorityRequests) {
+                        int prioritySlotsInUse, Integer openPriorityRequests, Boolean slow, String slowMessage) {
     }
 
     public record Page(List<CaptureCompanyDTO> content, long totalElements, int totalPages, int number, int size) {

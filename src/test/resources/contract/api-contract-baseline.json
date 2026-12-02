@@ -920,6 +920,12 @@
                   "issued" : "LocalDate",
                   "received" : "LocalDate"
                 },
+                "freshness" : {
+                  "basis" : "String",
+                  "countedAgoHours" : "Integer",
+                  "info" : "String",
+                  "limitHours" : "Integer"
+                },
                 "issued" : {
                   "checkedAt" : "OffsetDateTime",
                   "from" : "LocalDate",
@@ -1125,6 +1131,8 @@
         "observedLapMinutes" : "Long",
         "openPriorityRequests" : "Integer",
         "prioritySlotsInUse" : "int",
+        "slow" : "Boolean",
+        "slowMessage" : "String",
         "stalledSince" : "OffsetDateTime",
         "theoreticalLapMinutes" : "Long"
       },
@@ -1212,6 +1220,12 @@
           "eventsCheckedOn" : {
             "issued" : "LocalDate",
             "received" : "LocalDate"
+          },
+          "freshness" : {
+            "basis" : "String",
+            "countedAgoHours" : "Integer",
+            "info" : "String",
+            "limitHours" : "Integer"
           },
           "issued" : {
             "checkedAt" : "OffsetDateTime",
@@ -3811,6 +3825,12 @@
                   "issued" : "LocalDate",
                   "received" : "LocalDate"
                 },
+                "freshness" : {
+                  "basis" : "String",
+                  "countedAgoHours" : "Integer",
+                  "info" : "String",
+                  "limitHours" : "Integer"
+                },
                 "issued" : {
                   "checkedAt" : "OffsetDateTime",
                   "from" : "LocalDate",
@@ -4016,6 +4036,8 @@
         "observedLapMinutes" : "Long",
         "openPriorityRequests" : "Integer",
         "prioritySlotsInUse" : "int",
+        "slow" : "Boolean",
+        "slowMessage" : "String",
         "stalledSince" : "OffsetDateTime",
         "theoreticalLapMinutes" : "Long"
       },
@@ -4103,6 +4125,12 @@
           "eventsCheckedOn" : {
             "issued" : "LocalDate",
             "received" : "LocalDate"
+          },
+          "freshness" : {
+            "basis" : "String",
+            "countedAgoHours" : "Integer",
+            "info" : "String",
+            "limitHours" : "Integer"
           },
           "issued" : {
             "checkedAt" : "OffsetDateTime",

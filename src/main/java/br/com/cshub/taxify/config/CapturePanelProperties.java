@@ -72,6 +72,41 @@ public class CapturePanelProperties {
      */
     private long completenessCountersDelayMs = 300_000;
 
+    /**
+     * TAXIFY_CAPTURE_PANEL_LATE_BY_CAPTURE_ENABLED - the SIEG "late" follows the capture that really brings the notes (spec
+     * 2026-12-02, ATR-RN-01 to 08): the NSU health when the firm captures by NSU, a limit that follows the queue's lap
+     * otherwise. Off: the old rule (24 h fixed, only the period's verification).
+     */
+    private boolean lateByCaptureEnabled = false;
+    /** TAXIFY_CAPTURE_PANEL_SIEG_COUNT_MAX_HOURS - with the NSU, the SIEG total checked longer ago than this is late (ATR-RN-04). */
+    private int siegCountMaxHours = 48;
+    /** TAXIFY_CAPTURE_PANEL_SIEG_LAP_FACTOR_PERCENT - the period base's limit is this percent of the theoretical lap (ATR-RN-05). */
+    private int siegLapFactorPercent = 125;
+
+    public boolean isLateByCaptureEnabled() {
+        return lateByCaptureEnabled;
+    }
+
+    public void setLateByCaptureEnabled(boolean lateByCaptureEnabled) {
+        this.lateByCaptureEnabled = lateByCaptureEnabled;
+    }
+
+    public int getSiegCountMaxHours() {
+        return siegCountMaxHours;
+    }
+
+    public void setSiegCountMaxHours(int siegCountMaxHours) {
+        this.siegCountMaxHours = siegCountMaxHours;
+    }
+
+    public int getSiegLapFactorPercent() {
+        return siegLapFactorPercent;
+    }
+
+    public void setSiegLapFactorPercent(int siegLapFactorPercent) {
+        this.siegLapFactorPercent = siegLapFactorPercent;
+    }
+
     public boolean isCompletenessCountersEnabled() {
         return completenessCountersEnabled;
     }
