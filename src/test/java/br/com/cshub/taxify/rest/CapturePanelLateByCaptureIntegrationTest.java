@@ -330,6 +330,17 @@ class CapturePanelLateByCaptureIntegrationTest {
                 .isEqualTo("capture.panel.late.nsu.unavailable error=IllegalStateException"));
     }
 
+    /** The new read fails once: the basis is PERIOD but the NSU block still reads its health the old way (the strip stays). */
+    @Test
+    void theNsuBlockKeepsItsHealthWhenTheSharedReadFails() throws Exception {
+        upToDate(streamA, NOW.minusMinutes(150));
+        Mockito.doThrow(new IllegalStateException("boom")).doCallRealMethod().when(healthService).evaluateFirms(anyCollection());
+        JsonNode row = row(ok(get(BASE + "/capture-panel"), token("carla.admin")), company);
+        assertThat(row.at("/channels/SIEG/freshness/basis").asText()).isEqualTo("PERIOD");
+        assertThat(row.at("/channels/SIEG/nsu/health").asText()).isEqualTo("CRITICAL");
+        assertThat(row.at("/channels/SIEG/nsu/reasons").toString()).contains("STALE_CRITICAL");
+    }
+
     /** The health is read once per request, the log has only counts and ids. */
     @Test
     void healthIsReadOnceAndTheLogHasOnlyIdsAndCounts() throws Exception {

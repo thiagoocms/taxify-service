@@ -241,6 +241,10 @@ public final class CaptureSituationRules {
         return Verdict.of(CaptureSituation.EM_DIA, null);
     }
 
+    /*
+     * B-ATR-04 (checked): NsuLotWriter stores events and NFS-e (ingestCaptured) in every mode, PARALLEL included, so the NSU
+     * basis never waits for the period's event/NFS-e sweep.
+     */
     /** ATR-RN-02: the NSU stream stopped or failing is the capture of every company of the firm; null = none (or not the NSU basis). */
     static Verdict nsuProblem(CaptureBasis basis) {
         if (basis == null || !basis.hasNsuProblem()) {

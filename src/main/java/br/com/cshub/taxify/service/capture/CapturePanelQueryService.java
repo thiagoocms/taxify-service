@@ -780,7 +780,8 @@ public class CapturePanelQueryService {
         });
         if (nsuModeService != null && !firms.isEmpty()) {
             try {
-                // the key on: the modes and the health were read once for the request (ATR-RN-08), not again for the page
+                // the key on: the modes and the health were read once for the request, not again for the page; if that read failed,
+                // the block reads them the old way
                 boolean shared = context.lateByCapture && context.nsuModes != null && context.nsuHealth != null;
                 nsuModes.putAll(shared ? onlyFirms(context.nsuModes, firms) : nsuModeService.modes(firms));
                 if (!nsuModes.isEmpty()) {
@@ -789,7 +790,8 @@ public class CapturePanelQueryService {
                     }
                     if (shared) {
                         nsuHealth.putAll(onlyFirms(context.nsuHealth, firms));
-                    } else if (nsuHealthService != null && !context.lateByCapture) {
+                    } else if (nsuHealthService != null) {
+                        // the key off, or the shared read failed (ATR-RN-08): the old read, so the NSU block keeps its health
                         nsuHealth.putAll(nsuHealthService.evaluateFirms(nsuModes.keySet()));
                     }
                 }
