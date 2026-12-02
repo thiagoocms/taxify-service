@@ -10,6 +10,7 @@ import br.com.cshub.taxify.exception.UnprocessableEntityException;
 import br.com.cshub.taxify.exception.ConflictException;
 import br.com.cshub.taxify.exception.ContaAzulIntegrationException;
 import br.com.cshub.taxify.exception.ForbiddenException;
+import br.com.cshub.taxify.exception.PayloadTooLargeException;
 import br.com.cshub.taxify.exception.ResourceNotFoundException;
 import br.com.cshub.taxify.exception.ServiceUnavailableException;
 import br.com.cshub.taxify.exception.SiegIntegrationException;
@@ -100,6 +101,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<ErrorDetailsDTO> handleTooManyRequestsException(TooManyRequestsException exception,
                                                                           WebRequest webRequest) {
         return error(HttpStatus.TOO_MANY_REQUESTS, exception, webRequest);
+    }
+
+    @ExceptionHandler(PayloadTooLargeException.class)
+    public ResponseEntity<ErrorDetailsDTO> handlePayloadTooLargeException(PayloadTooLargeException exception,
+                                                                          WebRequest webRequest) {
+        return error(HttpStatus.CONTENT_TOO_LARGE, exception, webRequest);
     }
 
     @ExceptionHandler(ServiceUnavailableException.class)

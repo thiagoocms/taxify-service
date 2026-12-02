@@ -198,6 +198,19 @@ class PermissionAuthorizationManagerTest {
         assertThat(allowed).as("writes allowed for a read-only firm").containsExactlyInAnyOrderElementsOf(WRITES_ALLOWED_WHEN_BLOCKED);
     }
 
+    /** CI-RN-02: every route of the bulk certificate import is the firm's ADMIN only; none is allowed to a read-only firm. */
+    @Test
+    void certificateImportRoutesAreAdminOnly() {
+        for (String endpoint : java.util.List.of("settings", "preview", "start", "importItems", "finish", "history")) {
+            assertThat(rule(br.com.cshub.taxify.rest.CertificateImportResource.class, endpoint)).contains(Requirement.admin());
+        }
+        for (String endpoint : java.util.List.of("preview", "start", "importItems", "finish")) {
+            java.lang.reflect.Method method = Arrays.stream(br.com.cshub.taxify.rest.CertificateImportResource.class.getMethods())
+                    .filter(m -> m.getName().equals(endpoint)).findFirst().orElseThrow();
+            assertThat(FirmAccessInterceptor.isAlwaysAllowed("POST", method, br.com.cshub.taxify.rest.CertificateImportResource.class)).isFalse();
+        }
+    }
+
     /** FM-RN-16: reading the board needs TAX_ASSESSMENT_VIEW, marking TAX_ASSESSMENT_CLOSE, the setting is the ADMIN's. */
     @Test
     void monthClosingRoutesDeclareTheirRule() {

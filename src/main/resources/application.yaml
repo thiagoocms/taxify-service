@@ -362,6 +362,13 @@ taxify:
     enabled: ${TAXIFY_MONTH_CLOSING_ENABLED:false}
     # "Perto do prazo": dias úteis até o vencimento (FM-RN-07).
     due-soon-business-days: ${TAXIFY_MONTH_CLOSING_DUE_SOON_BUSINESS_DAYS:3}
+  # Importação de certificados A1 em lote (spec 2026-12-02-importacao-certificados-a1-em-lote, CI-RN-01 e CI-RN-03).
+  # Nasce desligada: com false toda rota de /certificate-imports (menos /settings) responde 404. Ligar na EC2 só com a
+  # CERT_ENCRYPTION_KEY presente e com aprovação do Tony.
+  certificate-import:
+    enabled: ${TAXIFY_CERTIFICATE_IMPORT_ENABLED:false}
+    max-files-per-request: ${TAXIFY_CERTIFICATE_IMPORT_MAX_FILES_PER_REQUEST:25}
+    max-files-per-batch: ${TAXIFY_CERTIFICATE_IMPORT_MAX_FILES_PER_BATCH:500}
   # Reforma Tributária (specs 2026-11-27, Onda 1).
   reform:
     # Levantamento do crédito presumido de CBS sobre o estoque (F5a). Nasce desligado: com false a rotina não roda e

@@ -49,6 +49,15 @@ public class CompanyCertificate extends AbstractAuditingEntity {
     @Column(name = "valid_until", nullable = false)
     private LocalDateTime validUntil;
 
+    /** SHA-256 of the X.509 in DER, lowercase hexadecimal; null on the records stored before the bulk import. */
+    @Column(name = "fingerprint_sha256", length = 64)
+    private String fingerprintSha256;
+
+    /** The bulk import that stored this certificate; null for the single upload. */
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "import_batch_id", length = 36)
+    private UUID importBatchId;
+
     public UUID getId() {
         return id;
     }
@@ -111,5 +120,21 @@ public class CompanyCertificate extends AbstractAuditingEntity {
 
     public void setValidUntil(LocalDateTime validUntil) {
         this.validUntil = validUntil;
+    }
+
+    public String getFingerprintSha256() {
+        return fingerprintSha256;
+    }
+
+    public void setFingerprintSha256(String fingerprintSha256) {
+        this.fingerprintSha256 = fingerprintSha256;
+    }
+
+    public UUID getImportBatchId() {
+        return importBatchId;
+    }
+
+    public void setImportBatchId(UUID importBatchId) {
+        this.importBatchId = importBatchId;
     }
 }

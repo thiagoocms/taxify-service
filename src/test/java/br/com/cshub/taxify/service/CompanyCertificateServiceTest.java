@@ -193,4 +193,60 @@ class CompanyCertificateServiceTest {
         certificate.setValidUntil(validUntil);
         return certificate;
     }
+
+    @Test
+    void ct41_theSingleUploadStoresTheFingerprintAndDeletesTheOldFileAfterwards() throws Exception {
+        Company company = company("11222333000181");
+        CompanyCertificate previous = new CompanyCertificate();
+        previous.setFilePath("s3://bucket/old.pfx.enc");
+        when(repository.findByCompany_Id(company.getId())).thenReturn(Optional.of(previous));
+        when(storage.storeCertificate(eq(company.getId()), any(), eq(".pfx.enc"))).thenReturn("s3://bucket/new.pfx.enc");
+
+        service.upload(company.getId(), testPfx(), "teste123");
+
+        assertThat(previous.getFingerprintSha256()).matches("[0-9a-f]{64}");
+        assertThat(previous.getImportBatchId()).isNull();
+        assertThat(previous.getFilePath()).isEqualTo("s3://bucket/new.pfx.enc");
+        verify(storage).delete("s3://bucket/old.pfx.enc");
+    }
+
+    @Test
+    void ct30_aDatabaseFailureDeletesTheNewFileAndKeepsTheOldOne() throws Exception {
+        Company company = company("11222333000181");
+        CompanyCertificate previous = new CompanyCertificate();
+        previous.setFilePath("s3://bucket/old.pfx.enc");
+        when(repository.findByCompany_Id(company.getId())).thenReturn(Optional.of(previous));
+        when(storage.storeCertificate(eq(company.getId()), any(), eq(".pfx.enc"))).thenReturn("s3://bucket/new.pfx.enc");
+        when(repository.save(any())).thenThrow(new IllegalStateException("db down"));
+
+        assertThatThrownBy(() -> service.upload(company.getId(), testPfx(), "teste123")).isInstanceOf(IllegalStateException.class);
+
+        verify(storage).delete("s3://bucket/new.pfx.enc");
+        verify(storage, never()).delete("s3://bucket/old.pfx.enc");
+    }
+
+    @Test
+    void theOldFileIsOnlyDeletedAfterTheCommitAndTheNewOneAfterARollback() throws Exception {
+        for (boolean commit : new boolean[]{true, false}) {
+            org.mockito.Mockito.clearInvocations(storage);
+            Company company = company("11222333000181");
+            CompanyCertificate previous = new CompanyCertificate();
+            previous.setFilePath("s3://bucket/old.pfx.enc");
+            when(repository.findByCompany_Id(company.getId())).thenReturn(Optional.of(previous));
+            when(storage.storeCertificate(eq(company.getId()), any(), eq(".pfx.enc"))).thenReturn("s3://bucket/new.pfx.enc");
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            try {
+                service.upload(company.getId(), testPfx(), "teste123");
+                verify(storage, never()).delete(anyString());
+                for (var synchronization : org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations()) {
+                    synchronization.afterCompletion(commit
+                            ? org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED
+                            : org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK);
+                }
+            } finally {
+                org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+            }
+            verify(storage).delete(commit ? "s3://bucket/old.pfx.enc" : "s3://bucket/new.pfx.enc");
+        }
+    }
 }

@@ -1,8 +1,10 @@
 package br.com.cshub.taxify.repository;
 
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
 import org.hibernate.jpa.HibernateHints;
 import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
@@ -77,4 +79,12 @@ public interface CompanyRepository extends AbstractJpaRepository<Company, UUID> 
     /** Every company of a UF, all firms - the weekly certidão SEFAZ-PE job goes through them. */
     @Query("select c from Company c join fetch c.document where c.deleted = false and upper(trim(c.uf)) = upper(:uf)")
     List<Company> findAllOfUf(@org.springframework.data.repository.query.Param("uf") String uf);
+
+    /**
+     * The company row locked ({@code SELECT ... FOR UPDATE}) - the bulk certificate import serializes the writers of
+     * one company here before reading its certificate (CI-RN-12). Not deleted, of this firm: another firm's id finds none.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from Company c where c.id = :id and c.accountingFirm.id = :firmId and c.deleted = false")
+    java.util.Optional<Company> lockOfFirm(@Param("id") UUID id, @Param("firmId") UUID firmId);
 }

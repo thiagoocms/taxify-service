@@ -205,6 +205,12 @@ endpoint sem regra de acesso (teste-guarda `PermissionAuthorizationManagerTest#n
   escritório** com a mesma raiz de CNPJ. Os válidos vêm primeiro, e entre eles o de maior validade. O status mostra
   `inherited = true` e qual é a empresa dona. Fonte: `service/CompanyCertificateService.java:152-169`,
   `dto/company/CompanyCertificateDTO.java`.
+- **RN-38a Importação em lote (2026-12-02).** O ADMIN pode importar vários .pfx de uma vez
+  (`/certificate-imports`, spec `2026-12-02-importacao-certificados-a1-em-lote`), atrás de
+  `TAXIFY_CERTIFICATE_IMPORT_ENABLED` (padrão `false`). Casa pelo CNPJ **completo**, só substitui por um que vence
+  **depois** e exige `CERT_ENCRYPTION_KEY`; o upload unitário continua aceitando a mesma raiz e sempre substituindo.
+  Todo certificado novo (unitário ou em lote) grava `company_certificates.fingerprint_sha256` (SHA-256 do X.509) e, no
+  lote, `import_batch_id`. O arquivo antigo agora é apagado **depois do commit**, e o novo se o banco falhar.
 - **RN-39 e-CPF do contador.** É um por escritório (`/integrations/efisco/certificado`), com as mesmas validações de
   senha e validade e com a exigência de ser e-CPF (400 `error.certificate.not.ecpf`). O status traz o titular (CN sem o
   CPF), o CPF mascarado (`123.***.***-01`) e a última sincronização com o e-Fisco. GET aberto a qualquer logado;

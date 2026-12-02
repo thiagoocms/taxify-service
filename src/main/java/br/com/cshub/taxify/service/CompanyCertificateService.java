@@ -31,6 +31,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
@@ -122,9 +124,21 @@ public class CompanyCertificateService {
             throw new BadRequestException("error.certificate.other.company", messageService.getMessage("error.certificate.other.company", certificate.cnpj()));
         }
 
+        store(company, certificate, pfx, password, null);
+        return status(companyId);
+    }
+
+    /**
+     * The one way a certificate is written - the single upload and the bulk import (CI-RN-13): the file goes to the
+     * storage (encrypted when {@code CERT_ENCRYPTION_KEY} is set), then the record. If the database fails, the new
+     * file is deleted; the old one is only deleted <b>after the commit</b>, so a rollback never loses it. Joins the
+     * caller's transaction. Does not validate the certificate (expiry, CNPJ): each caller has its own rules.
+     */
+    @Transactional
+    public CompanyCertificate store(Company company, A1Certificate certificate, byte[] pfx, String password, UUID importBatchId) {
         boolean encrypt = cipher.isConfigured();
         if (!encrypt) {
-            log.warn("Storing the A1 certificate of company {} WITHOUT encryption - CERT_ENCRYPTION_KEY is not set", companyId);
+            log.warn("Storing the A1 certificate of company {} WITHOUT encryption - CERT_ENCRYPTION_KEY is not set", company.getId());
         }
         String location;
         try {
@@ -134,7 +148,7 @@ public class CompanyCertificateService {
         } catch (IOException e) {
             throw new IllegalStateException("Could not store the certificate", e);
         }
-        CompanyCertificate entity = repository.findByCompany_Id(companyId).orElseGet(CompanyCertificate::new);
+        CompanyCertificate entity = repository.findByCompany_Id(company.getId()).orElseGet(CompanyCertificate::new);
         String previous = entity.getFilePath();
         entity.setCompany(company);
         entity.setDeleted(false);
@@ -144,9 +158,30 @@ public class CompanyCertificateService {
         entity.setSubjectName(truncate(certificate.subjectName(), 300));
         entity.setValidFrom(certificate.validFrom());
         entity.setValidUntil(certificate.validUntil());
-        repository.save(entity);
-        deleteQuietly(previous);
-        return status(companyId);
+        entity.setFingerprintSha256(certificate.fingerprintSha256());
+        entity.setImportBatchId(importBatchId);
+        try {
+            repository.save(entity);
+        } catch (RuntimeException e) {
+            deleteQuietly(location);
+            throw e;
+        }
+        afterTransaction(location, previous);
+        return entity;
+    }
+
+    /** The new file goes away if the transaction does not commit; the previous one only after it commits. */
+    private void afterTransaction(String newLocation, String previousLocation) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deleteQuietly(previousLocation);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                deleteQuietly(status == STATUS_COMMITTED ? previousLocation : newLocation);
+            }
+        });
     }
 
     @Transactional
@@ -298,7 +333,7 @@ public class CompanyCertificateService {
         try {
             storage.delete(location);
         } catch (IOException e) {
-            log.warn("Could not delete the old certificate file {}", location, e);
+            log.warn("Could not delete the certificate file {} ({})", location, e.getClass().getSimpleName());
         }
     }
 

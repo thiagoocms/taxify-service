@@ -109,6 +109,14 @@
 			<version>3.0.3</version>
 		</dependency>
 
+		<!-- Gera os .pfx fictícios dos testes da importação em lote (certificados A1) - só teste -->
+		<dependency>
+			<groupId>org.bouncycastle</groupId>
+			<artifactId>bcpkix-jdk18on</artifactId>
+			<version>1.81</version>
+			<scope>test</scope>
+		</dependency>
+
 	</dependencies>
 
 	<dependencyManagement>

@@ -234,6 +234,9 @@ services:
       TAXIFY_IBSCBS_SIMULATION_ENABLED: ${TAXIFY_IBSCBS_SIMULATION_ENABLED:-false}
       # Fechamento do mês (F1): painel de obrigações, prazos e ficha de digitação. Nasce desligado: ligar na EC2 só depois do
       # catálogo confirmado pelo Fiscal e do ok do Tony nos feriados (P-FM-02).
+      TAXIFY_CERTIFICATE_IMPORT_ENABLED: ${TAXIFY_CERTIFICATE_IMPORT_ENABLED:-false}
+      TAXIFY_CERTIFICATE_IMPORT_MAX_FILES_PER_REQUEST: ${TAXIFY_CERTIFICATE_IMPORT_MAX_FILES_PER_REQUEST:-25}
+      TAXIFY_CERTIFICATE_IMPORT_MAX_FILES_PER_BATCH: ${TAXIFY_CERTIFICATE_IMPORT_MAX_FILES_PER_BATCH:-500}
       TAXIFY_MONTH_CLOSING_ENABLED: ${TAXIFY_MONTH_CLOSING_ENABLED:-false}
       TAXIFY_MONTH_CLOSING_DUE_SOON_BUSINESS_DAYS: ${TAXIFY_MONTH_CLOSING_DUE_SOON_BUSINESS_DAYS:-3}
       # Economia de chamadas ao SIEG (2 req/min para a conta inteira): recontagem do lado com total 0, NFS-e só com
