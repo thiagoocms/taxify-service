@@ -1,11 +1,14 @@
 package br.com.cshub.taxify.integration.nfse;
 
 import br.com.cshub.taxify.integration.sefaz.A1Certificate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLHandshakeException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -30,6 +33,8 @@ import java.util.zip.GZIPInputStream;
 @Component
 public class AdnClient {
 
+    private static final Logger log = LoggerFactory.getLogger(AdnClient.class);
+
     private final AdnProperties properties;
     private final ObjectMapper objectMapper;
 
@@ -48,6 +53,10 @@ public class AdnClient {
                     .build();
             HttpResponse<byte[]> response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
             return parse(response.statusCode(), response.body());
+        } catch (SSLHandshakeException e) {
+            // no holder data: chain length, the end certificate's issuer (an AC name) and whether the root is in it
+            log.warn("ADN TLS handshake failed: {}", certificate.handshakeDiagnostics());
+            throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted while calling the Ambiente Nacional", e);

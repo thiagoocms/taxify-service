@@ -3,20 +3,25 @@ package br.com.cshub.taxify.integration.sefaz;
 import javax.naming.InvalidNameException;
 import javax.naming.ldap.LdapName;
 import javax.naming.ldap.Rdn;
-import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.KeyManager;
 import javax.net.ssl.SSLContext;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.security.PrivateKey;
 import java.security.UnrecoverableKeyException;
+import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -34,12 +39,17 @@ public final class A1Certificate {
 
     private final KeyStore keyStore;
     private final char[] password;
+    private final String alias;
     private final X509Certificate certificate;
+    private final X509Certificate[] chain;
 
-    private A1Certificate(KeyStore keyStore, char[] password, X509Certificate certificate) {
+    private A1Certificate(KeyStore keyStore, char[] password, String alias, X509Certificate certificate)
+            throws GeneralSecurityException {
         this.keyStore = keyStore;
         this.password = password;
+        this.alias = alias;
         this.certificate = certificate;
+        this.chain = presentedChain(keyStore, alias, certificate);
     }
 
     /** @throws GeneralSecurityException wrong password, not a PKCS#12 or no private key inside */
@@ -57,33 +67,76 @@ public final class A1Certificate {
         KeyStore keyStore = KeyStore.getInstance("PKCS12");
         try {
             keyStore.load(new ByteArrayInputStream(pfx), chars);
-        } catch (java.io.IOException e) {
-            throw new GeneralSecurityException("Could not open the certificate", e);
+        } catch (IOException e) {
+            throw new GeneralSecurityException("Could not open the certificate", e); // no "password" here: isWrongPassword reads the cause chain
         }
         for (String alias : Collections.list(keyStore.aliases())) {
             if (keyStore.isKeyEntry(alias) && keyStore.getCertificate(alias) instanceof X509Certificate x509) {
-                return new A1Certificate(keyStore, chars, x509);
+                return new A1Certificate(keyStore, chars, alias, x509);
             }
         }
         throw new GeneralSecurityException("The .pfx has no private key");
     }
 
+    /**
+     * Mutual TLS with the A1 always presented ({@link A1KeyManager}: whatever issuers the server lists)
+     * and its chain completed with the intermediates at hand ({@link CertificateChains}).
+     */
     public SSLContext sslContext() throws GeneralSecurityException {
-        KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        kmf.init(keyStore, password);
         SSLContext context = SSLContext.getInstance("TLS");
-        context.init(kmf.getKeyManagers(), null, null); // server trust: the JVM's default (SEFAZ AN chains to a public root)
+        context.init(new KeyManager[] {keyManager()}, null, null); // server trust: the JVM's default (SEFAZ AN chains to a public root)
         return context;
     }
 
+    A1KeyManager keyManager() throws GeneralSecurityException {
+        return new A1KeyManager(alias, privateKey(), chain);
+    }
+
     /** The holder's private key - for signing events (XMLDSig); never leaves memory. */
-    public java.security.PrivateKey privateKey() throws GeneralSecurityException {
-        for (String alias : Collections.list(keyStore.aliases())) {
-            if (keyStore.isKeyEntry(alias) && certificate.equals(keyStore.getCertificate(alias))) {
-                return (java.security.PrivateKey) keyStore.getKey(alias, password);
-            }
+    public PrivateKey privateKey() throws GeneralSecurityException {
+        if (keyStore.getKey(alias, password) instanceof PrivateKey key) {
+            return key;
         }
         throw new GeneralSecurityException("The .pfx has no private key");
+    }
+
+    /** How many certificates the TLS handshake presents (end certificate + intermediates found). */
+    public int presentedChainLength() {
+        return chain.length;
+    }
+
+    /**
+     * For a failed handshake's log - no holder data: the chain length, the end certificate's issuer (an AC
+     * name) and whether the chain reaches a self-signed root.
+     */
+    public String handshakeDiagnostics() {
+        return "chain=" + chain.length + " issuer=\"" + certificate.getIssuerX500Principal().getName()
+                + "\" rootIncluded=" + CertificateChains.isSelfSigned(chain[chain.length - 1]);
+    }
+
+    private static X509Certificate[] presentedChain(KeyStore keyStore, String alias, X509Certificate certificate)
+            throws GeneralSecurityException {
+        Certificate[] stored = keyStore.getCertificateChain(alias);
+        List<X509Certificate> chain = new ArrayList<>();
+        if (stored != null) {
+            for (Certificate item : stored) {
+                if (item instanceof X509Certificate x509) {
+                    chain.add(x509);
+                }
+            }
+        }
+        if (chain.isEmpty() || !chain.getFirst().equals(certificate)) {
+            chain.clear();
+            chain.add(certificate);
+        }
+        List<X509Certificate> authorities = new ArrayList<>();
+        for (String other : Collections.list(keyStore.aliases())) {
+            if (keyStore.getCertificate(other) instanceof X509Certificate x509 && !x509.equals(certificate)) {
+                authorities.add(x509);
+            }
+        }
+        authorities.addAll(CertificateChains.bundledAuthorities());
+        return CertificateChains.complete(chain.toArray(X509Certificate[]::new), authorities);
     }
 
     public X509Certificate x509() {

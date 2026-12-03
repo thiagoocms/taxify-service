@@ -31,8 +31,9 @@ public class SefazDistControl extends AbstractAuditingEntity {
     @JoinColumn(name = "company_id", nullable = false)
     private Company company;
 
+    /** "0" = from the start, as SEFAZ expects for a CNPJ never read - "1" got cStat 589 with an empty base. */
     @Column(name = "ult_nsu", nullable = false, length = 15)
-    private String ultNsu = "000000000000001";
+    private String ultNsu = "000000000000000";
 
     @Column(name = "max_nsu", length = 15)
     private String maxNsu;
