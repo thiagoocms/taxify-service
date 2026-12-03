@@ -32,7 +32,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 /** Who enters the SEFAZ capture: note import on the plan + SEFAZ as a source + certificate + covered UF. */
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, org.springframework.boot.test.system.OutputCaptureExtension.class})
 @MockitoSettings(strictness = Strictness.LENIENT)
 class SefazDistSchedulerTest {
 
@@ -97,6 +97,19 @@ class SefazDistSchedulerTest {
         plan(branch, PlanServiceEnum.SEFAZ_INTEGRATION);
 
         assertThat(scheduler.candidates()).isEmpty();
+    }
+
+    /** CT-SNA-10 (SNA-RN-06): a company held by the button is skipped and counted; the others run. */
+    @Test
+    void aCompanyHeldElsewhereIsSkippedAndCounted(org.springframework.boot.test.system.CapturedOutput output) {
+        when(service.attempt(headOffice)).thenReturn(new SefazDistService.Attempt(SefazDistService.Result.RAN, null));
+        when(service.attempt(branch)).thenReturn(new SefazDistService.Attempt(SefazDistService.Result.NOT_RESERVED, null));
+
+        scheduler.captureAll();
+
+        org.mockito.Mockito.verify(service).attempt(headOffice);
+        org.mockito.Mockito.verify(service).attempt(branch);
+        assertThat(output).contains("capture.lease.skipped routine=sefaz count=1");
     }
 
     /** CA1-12 / CT1-20 (F1-RN-10): a blocked firm's companies are left out; the others' run as usual. */

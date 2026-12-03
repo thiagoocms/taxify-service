@@ -145,6 +145,8 @@ sefaz:
     # Envia a Ciência da Operação (evento 210210, assinado com o A1) para as entradas que a SEFAZ
     # entrega só como resumo, e busca o XML completo pela chave na consulta seguinte.
     auto-ciencia: ${SEFAZ_AUTO_CIENCIA:true}
+    # Reserva da empresa entre instâncias (SNA-RN-06), renovada a cada lote.
+    lease-minutes: ${TAXIFY_SEFAZ_LEASE_MINUTES:15}
 
 # NFS-e pelo Ambiente Nacional (Sistema Nacional NFS-e) - API de contribuintes, com o A1 da empresa.
 nfse:
@@ -153,6 +155,8 @@ nfse:
     cron: ${NFSE_ADN_CRON:0 25 * * * *}
     # false = produção restrita (ambiente de testes nacional)
     production: ${NFSE_ADN_PRODUCTION:true}
+    # Reserva da empresa entre instâncias (SNA-RN-06), renovada a cada lote.
+    lease-minutes: ${TAXIFY_ADN_LEASE_MINUTES:15}
 
 # Auditoria tipo malha (M9): todo dia, competência anterior e atual das empresas com "Auditoria de notas fiscais" no plano.
 audit:
@@ -354,6 +358,11 @@ taxify:
     retention-days: ${TAXIFY_CAPTURE_PRIORITY_RETENTION_DAYS:90}
     purge-cron: ${TAXIFY_CAPTURE_PRIORITY_PURGE_CRON:0 45 3 * * *}
     purge-enabled: ${TAXIFY_CAPTURE_PRIORITY_PURGE_ENABLED:true}
+    # "Sincronizar agora" em todas as fontes (spec 2026-12-03): SIEG + SEFAZ NF-e/CT-e + Ambiente Nacional, respeitando
+    # as esperas de cada uma. Nasce desligado (false = só o SIEG, como antes).
+    all-sources-enabled: ${TAXIFY_SYNC_NOW_ALL_SOURCES_ENABLED:false}
+    # Execuções em segundo plano do botão ao mesmo tempo, por instância (SNA-RN-09).
+    max-concurrent: ${TAXIFY_SYNC_NOW_MAX_CONCURRENT:4}
   # Fechamento do mês, F1 (spec 2026-11-30-fechamento-mes-etapas-4-a-6, FM-RN-18). Nasce desligado: com false toda rota
   # /fiscal/month-closing e /companies/{id}/obligation-settings responde 404 error.feature.not.available e as pendências de
   # obrigação não são geradas. Ligar na EC2 só depois do catálogo confirmado pelo Fiscal (P-FM-01) e do ok do Tony nos

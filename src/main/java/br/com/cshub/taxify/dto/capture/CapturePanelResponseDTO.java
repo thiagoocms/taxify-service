@@ -8,7 +8,16 @@ import java.util.Map;
  * {@code GET /capture-panel} e {@code GET /platform/capture-panel} (seção 8 da spec 2026-11-27): o resumo do escopo, a
  * saúde da fila SIEG e a página de empresas. Datas e horas em America/Recife, ISO 8601 com o fuso.
  */
-public record CapturePanelResponseDTO(Summary summary, Queue queue, Page page) {
+public record CapturePanelResponseDTO(Summary summary, Queue queue, Page page, boolean syncNowAllSources) {
+
+    /** {@code syncNowAllSources} (spec 2026-12-03): the value of TAXIFY_SYNC_NOW_ALL_SOURCES_ENABLED, for the button. */
+    public CapturePanelResponseDTO(Summary summary, Queue queue, Page page) {
+        this(summary, queue, page, false);
+    }
+
+    public CapturePanelResponseDTO withSyncNowAllSources(boolean enabled) {
+        return new CapturePanelResponseDTO(summary, queue, page, enabled);
+    }
 
     /**
      * Contagem por situação geral (sem os filtros de situação), as empresas sem certificado A1 (CNC-RN-07) e a última

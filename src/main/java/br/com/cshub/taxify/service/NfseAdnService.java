@@ -15,6 +15,7 @@ import br.com.cshub.taxify.integration.nfse.AdnProperties;
 import br.com.cshub.taxify.integration.nfse.AdnResponse;
 import br.com.cshub.taxify.integration.sefaz.A1Certificate;
 import br.com.cshub.taxify.repository.CaptureRunRepository;
+import br.com.cshub.taxify.repository.CaptureLeaseRepository;
 import br.com.cshub.taxify.repository.NfseAdnControlRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,10 +24,14 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -34,6 +39,10 @@ import java.util.regex.Pattern;
  * Captures one company's NFS-e from the Ambiente Nacional (ADN), from the last NSU read on: provided
  * and taken notes go to {@link ServiceInvoiceService#store} (source ADN - one row per note whatever
  * the source), cancellation events mark the note canceled. The NSU is saved after each batch.
+ *
+ * <p>SNA-RN-06: every run holds the company's reservation ({@code lease_owner}/{@code lease_until} of
+ * {@code nfse_adn_control}, {@link CaptureLeaseRepository}) - the scheduler, "Capturar" of the company screen and the
+ * capture panel's button - renewed after each stored batch; once lost, the run stops after the batch already saved.
  */
 @Service
 public class NfseAdnService {
@@ -54,11 +63,39 @@ public class NfseAdnService {
     private final AdnProperties properties;
     private final CaptureRunRepository captureRunRepository;
     private CaptureStageRecorder stageRecorder = CaptureStageRecorder.noop();
+    /** Null only in unit tests built without it: every run goes through, as before SNA-RN-06. */
+    private CaptureLeaseRepository leaseRepository;
+    private Clock clock = Clock.systemUTC();
+
+    /** What {@link #attempt} came to. */
+    public enum Result {
+        /** The ADN's wait (429 or caught up, {@code next_query_at}) is not over: nothing asked, nothing reserved. */
+        WAITING,
+        /** Another run (scheduler, button or another instance) holds the company: nothing asked. */
+        NOT_RESERVED,
+        /** The run happened (it may have failed: see the control's status). */
+        RAN
+    }
+
+    public record Attempt(Result result, NfseAdnControl control) {
+    }
 
     @Autowired(required = false)
     public void setStageRecorder(CaptureStageRecorder stageRecorder) {
         if (stageRecorder != null) {
             this.stageRecorder = stageRecorder;
+        }
+    }
+
+    @Autowired(required = false)
+    public void setLeaseRepository(CaptureLeaseRepository leaseRepository) {
+        this.leaseRepository = leaseRepository;
+    }
+
+    @Autowired(required = false)
+    public void setClock(Clock clock) {
+        if (clock != null) {
+            this.clock = clock;
         }
     }
 
@@ -84,27 +121,109 @@ public class NfseAdnService {
                 control.getLastNewNotes(), control.getNextQueryAt(), control.getUltNsu());
     }
 
-    /** @return the control after the run - unchanged while the waiting time isn't over */
+    /** @return the control after the run - unchanged while the waiting time isn't over or another run holds the company */
     public NfseAdnControl capture(Company company) {
-        NfseAdnControl control = controlRepository.findByCompany_Id(company.getId()).orElseGet(() -> {
+        return attempt(company).control();
+    }
+
+    /** One run of the company with its own reservation (scheduler, "Capturar"): the wait first, then the lease. */
+    public Attempt attempt(Company company) {
+        NfseAdnControl current = findOrNew(company);
+        if (waiting(current)) {
+            return new Attempt(Result.WAITING, current);
+        }
+        String owner = tryReserve(company.getId());
+        if (owner == null) {
+            log.info("nfse.adn.not.reserved company={}", company.getId());
+            return new Attempt(Result.NOT_RESERVED, current);
+        }
+        return new Attempt(Result.RAN, capture(company, owner));
+    }
+
+    /**
+     * SNA-RN-04, 06: reserves the company (its row created first when missing). @return the owner to hand to
+     * {@link #capture(Company, String)}, or null when another run holds it
+     */
+    public String tryReserve(UUID companyId) {
+        String owner = "adn-" + UUID.randomUUID();
+        if (leaseRepository == null) {
+            return owner;
+        }
+        Instant now = clock.instant();
+        leaseRepository.ensure(CaptureLeaseRepository.Table.ADN, companyId, now);
+        return leaseRepository.reserve(CaptureLeaseRepository.Table.ADN, companyId, owner, now, leaseUntil(now)) ? owner : null;
+    }
+
+    /** Gives the reservation back (idempotent: only while {@code owner} still holds it). */
+    public void release(UUID companyId, String owner) {
+        if (leaseRepository == null || owner == null) {
+            return;
+        }
+        try {
+            leaseRepository.release(CaptureLeaseRepository.Table.ADN, companyId, owner);
+        } catch (RuntimeException e) {
+            // lease_until expires it anyway
+            log.warn("nfse.adn.release.failed company={} error={}", companyId, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * The run of a company already reserved by {@code owner} ({@link #tryReserve}); the reservation is given back at the
+     * end, whatever happens. The ADN's wait is still checked here (it may have started after the reservation).
+     */
+    public NfseAdnControl capture(Company company, String owner) {
+        try {
+            return run(company, owner);
+        } finally {
+            release(company.getId(), owner);
+        }
+    }
+
+    private NfseAdnControl findOrNew(Company company) {
+        return controlRepository.findByCompany_Id(company.getId()).orElseGet(() -> {
             NfseAdnControl created = new NfseAdnControl();
             created.setCompany(company);
             created.setDeleted(false);
             return created;
         });
+    }
+
+    private static boolean waiting(NfseAdnControl control) {
+        return control.getNextQueryAt() != null && control.getNextQueryAt().isAfter(LocalDateTime.now());
+    }
+
+    private Instant leaseUntil(Instant from) {
+        return from.plus(Duration.ofMinutes(Math.max(1, properties.getLeaseMinutes())));
+    }
+
+    /** After a stored batch: false = the reservation was lost, the run stops here. */
+    private boolean renew(UUID companyId, String owner) {
+        if (leaseRepository == null) {
+            return true;
+        }
+        return leaseRepository.renew(CaptureLeaseRepository.Table.ADN, companyId, owner, leaseUntil(clock.instant()));
+    }
+
+    private NfseAdnControl run(Company company, String owner) {
+        NfseAdnControl control = findOrNew(company);
         LocalDateTime startedAt = LocalDateTime.now();
-        if (control.getNextQueryAt() != null && control.getNextQueryAt().isAfter(startedAt)) {
+        if (waiting(control)) {
             return control;
         }
         Run run = new Run();
         try {
-            runBatches(company, control, run);
+            runBatches(company, control, run, owner);
         } catch (IOException e) {
             log.warn("ADN capture failed for company {}", company.getId(), e);
             run.fail("Falha de conexão com o Ambiente Nacional: " + e.getMessage(), CaptureFailureClassifier.adnIo(e), null);
         } catch (RuntimeException e) {
             log.warn("ADN capture failed for company {}", company.getId(), e);
             run.fail("Erro inesperado: " + e.getMessage(), CaptureFailureCode.INTERNAL_ERROR, null);
+        }
+        if (run.leaseLost) {
+            // another run holds the company now: its state is the one that counts (the batches read are saved)
+            log.info("nfse.adn.lease.lost company={} newNotes={}", company.getId(), run.newNotes);
+            return control;
         }
         control.setLastRunAt(LocalDateTime.now());
         control.setLastNewNotes(run.newNotes);
@@ -123,7 +242,7 @@ public class NfseAdnService {
         return saved;
     }
 
-    private void runBatches(Company company, NfseAdnControl control, Run run) throws IOException {
+    private void runBatches(Company company, NfseAdnControl control, Run run, String owner) throws IOException {
         String cnpj = CompanyCertificateService.cnpjOf(company);
         if (cnpj == null) {
             run.fail("A empresa não tem CNPJ.", CaptureFailureCode.COMPANY_WITHOUT_CNPJ, null);
@@ -173,6 +292,10 @@ public class NfseAdnService {
             long previous = control.getUltNsu();
             control.setUltNsu(Math.max(previous, response.lastNsu(previous)));
             controlRepository.save(control);
+            if (!renew(company.getId(), owner)) {
+                run.leaseLost = true;
+                return;
+            }
             if (response.documents().size() < FULL_BATCH || control.getUltNsu() == previous) {
                 control.setNextQueryAt(LocalDateTime.now().plusMinutes(properties.getWaitMinutesWhenCaughtUp()));
                 return;
@@ -245,6 +368,7 @@ public class NfseAdnService {
     private static final class Run {
         int newNotes;
         int canceled;
+        boolean leaseLost;
         String error;
         String note;
         /** The safe code of the error (CP-RN-11) - the text above stays only in last_detail, as before. */

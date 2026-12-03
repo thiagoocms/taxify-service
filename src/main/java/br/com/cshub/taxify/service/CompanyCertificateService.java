@@ -240,7 +240,7 @@ public class CompanyCertificateService {
     }
 
     /** Only-digits CNPJ of the company, or null when its document isn't a CNPJ. */
-    static String cnpjOf(Company company) {
+    public static String cnpjOf(Company company) {
         if (company == null || company.getDocument() == null) {
             return null;
         }

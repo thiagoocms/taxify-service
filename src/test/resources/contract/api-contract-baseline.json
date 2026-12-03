@@ -1152,7 +1152,8 @@
           "sefaz" : "long",
           "sefazCte" : "long"
         }
-      }
+      },
+      "syncNowAllSources" : "boolean"
     }
   },
   "GET /api/v1/capture-panel/companies/{companyId}" : {
@@ -4057,7 +4058,8 @@
           "sefaz" : "long",
           "sefazCte" : "long"
         }
-      }
+      },
+      "syncNowAllSources" : "boolean"
     }
   },
   "GET /api/v1/platform/capture-panel/companies/{companyId}" : {
@@ -7212,6 +7214,21 @@
           "side" : "String"
         }
       },
+      "sources" : {
+        "array" : {
+          "code" : "String",
+          "notApplicableReason" : {
+            "enum" : [ "\"SOURCE_DISABLED\"", "\"NOT_IN_PLAN\"", "\"NO_CERTIFICATE\"", "\"UF_NOT_COVERED\"", "\"NO_CREDENTIAL\"" ]
+          },
+          "retryAt" : "OffsetDateTime",
+          "source" : {
+            "enum" : [ "\"SIEG\"", "\"SEFAZ_NFE\"", "\"SEFAZ_CTE\"", "\"ADN\"" ]
+          },
+          "status" : {
+            "enum" : [ "\"STARTED\"", "\"ALREADY_RUNNING\"", "\"WAITING\"", "\"NOT_APPLICABLE\"", "\"REFUSED\"" ]
+          }
+        }
+      },
       "status" : "String"
     }
   },
@@ -9746,6 +9763,21 @@
           "missing" : "Integer",
           "providerTotal" : "Integer",
           "side" : "String"
+        }
+      },
+      "sources" : {
+        "array" : {
+          "code" : "String",
+          "notApplicableReason" : {
+            "enum" : [ "\"SOURCE_DISABLED\"", "\"NOT_IN_PLAN\"", "\"NO_CERTIFICATE\"", "\"UF_NOT_COVERED\"", "\"NO_CREDENTIAL\"" ]
+          },
+          "retryAt" : "OffsetDateTime",
+          "source" : {
+            "enum" : [ "\"SIEG\"", "\"SEFAZ_NFE\"", "\"SEFAZ_CTE\"", "\"ADN\"" ]
+          },
+          "status" : {
+            "enum" : [ "\"STARTED\"", "\"ALREADY_RUNNING\"", "\"WAITING\"", "\"NOT_APPLICABLE\"", "\"REFUSED\"" ]
+          }
         }
       },
       "status" : "String"

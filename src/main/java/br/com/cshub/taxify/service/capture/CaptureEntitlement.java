@@ -96,11 +96,20 @@ public class CaptureEntitlement {
     /** O canal SIEG de uma empresa ("Sincronizar agora", CP-RN-17 #4) - a mesma consulta do agendador. */
     @Transactional(readOnly = true)
     public boolean siegEntitled(UUID companyId) {
+        return entitled(companyId, PlanServiceEnum.SIEG_INTEGRATION);
+    }
+
+    /**
+     * O canal {@code integration} (SIEG_INTEGRATION, SEFAZ_INTEGRATION, NFSE_NATIONAL_INTEGRATION) de uma empresa, com
+     * {@code FISCAL_XML_IMPORT} - a mesma regra dos agendadores, para uma empresa ("Sincronizar agora", SNA-RN-02).
+     */
+    @Transactional(readOnly = true)
+    public boolean entitled(UUID companyId, PlanServiceEnum integration) {
         LocalDate today = schedulerToday();
         return subscriptionRepository
                 .findFirstByCompanyIdAndDeletedIsFalseAndStartDateLessThanEqualAndEndDateGreaterThanEqualOrderByStartDateDesc(
                         companyId, today, today)
-                .map(subscription -> sieg(subscription.getPlan().getServices()))
+                .map(subscription -> PlanServiceEnum.importsFrom(subscription.getPlan().getServices(), integration))
                 .orElse(false);
     }
 }

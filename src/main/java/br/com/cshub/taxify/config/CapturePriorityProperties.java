@@ -27,6 +27,29 @@ public class CapturePriorityProperties {
     private int retentionDays = 90;
     /** TAXIFY_CAPTURE_PRIORITY_PURGE_ENABLED - liga a limpeza diária. */
     private boolean purgeEnabled = true;
+    /**
+     * TAXIFY_SYNC_NOW_ALL_SOURCES_ENABLED (spec 2026-12-03, SNA-RN-13) - o botão busca também na SEFAZ (NF-e e CT-e) e no
+     * Ambiente Nacional. Desligado (padrão): só o SIEG, corpo e status de antes.
+     */
+    private boolean allSourcesEnabled = false;
+    /** TAXIFY_SYNC_NOW_MAX_CONCURRENT (SNA-RN-09) - execuções em segundo plano ao mesmo tempo, por instância. */
+    private int maxConcurrent = 4;
+
+    public boolean isAllSourcesEnabled() {
+        return allSourcesEnabled;
+    }
+
+    public void setAllSourcesEnabled(boolean allSourcesEnabled) {
+        this.allSourcesEnabled = allSourcesEnabled;
+    }
+
+    public int getMaxConcurrent() {
+        return maxConcurrent;
+    }
+
+    public void setMaxConcurrent(int maxConcurrent) {
+        this.maxConcurrent = maxConcurrent;
+    }
 
     public boolean isEnabled() {
         return enabled;

@@ -158,15 +158,52 @@ public class SefazCteDistService {
             return Outcome.skipped(Result.DISABLED);
         }
         UUID companyId = company.getId();
-        Instant now = clock.instant();
-        String owner = "cte-" + UUID.randomUUID();
+        String owner;
         try {
-            controlRepository.ensure(companyId, now);
-            if (controlRepository.reserve(companyId, owner, now, leaseUntil(now)) != 1) {
-                return Outcome.skipped(Result.NOT_RESERVED);
-            }
+            owner = tryReserve(companyId);
         } catch (RuntimeException e) {
             return failedBeforeRun(companyId, e);
+        }
+        if (owner == null) {
+            return Outcome.skipped(Result.NOT_RESERVED);
+        }
+        return capture(company, maxBatches, owner);
+    }
+
+    /**
+     * SNA-RN-04: reserves the company for a run started elsewhere (the capture panel's button), its row created first
+     * when missing. @return the owner to hand to {@link #capture(Company, int, String)}, or null when another run holds
+     * the company or SEFAZ's wait is on (CTD-RN-07, 17)
+     */
+    public String tryReserve(UUID companyId) {
+        Instant now = clock.instant();
+        String owner = "cte-" + UUID.randomUUID();
+        controlRepository.ensure(companyId, now);
+        return controlRepository.reserve(companyId, owner, now, leaseUntil(now)) == 1 ? owner : null;
+    }
+
+    /** Gives a reservation back that no run used (the run itself gives it back in {@code finish}). Idempotent. */
+    public void release(UUID companyId, String owner) {
+        if (owner == null) {
+            return;
+        }
+        try {
+            controlRepository.release(companyId, owner);
+        } catch (RuntimeException e) {
+            // lease_until expires it anyway
+            log.warn("sefaz.cte.release.failed company={} error={}", companyId, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * The run of a company already reserved by {@code owner} ({@link #tryReserve}): up to {@code maxBatches} batches,
+     * the reservation given back at the end (with the result, or on its own when the channel was switched off).
+     */
+    public Outcome capture(Company company, int maxBatches, String owner) {
+        UUID companyId = company.getId();
+        if (!properties.isEnabled()) {
+            release(companyId, owner);
+            return Outcome.skipped(Result.DISABLED);
         }
         LocalDateTime startedAt = jvmNow();
         long started = System.nanoTime();

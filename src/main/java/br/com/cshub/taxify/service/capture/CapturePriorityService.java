@@ -11,6 +11,11 @@ import br.com.cshub.taxify.domain.capture.CapturePriorityRequest;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.user.User;
 import br.com.cshub.taxify.dto.capture.CapturePriorityResponseDTO;
+import br.com.cshub.taxify.dto.capture.SyncNowSourceDTO;
+import br.com.cshub.taxify.enumerated.SyncNowNotApplicableReason;
+import br.com.cshub.taxify.enumerated.SyncNowSource;
+import br.com.cshub.taxify.exception.BusinessException;
+import br.com.cshub.taxify.exception.TooManyRequestsException;
 import br.com.cshub.taxify.enumerated.CapturePriorityStatus;
 import br.com.cshub.taxify.exception.ConflictException;
 import br.com.cshub.taxify.exception.ForbiddenException;
@@ -32,6 +37,8 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -87,8 +94,96 @@ public class CapturePriorityService {
      *                 escritório ({@code @AdminOnly}, só empresa do próprio escritório - outra responde 404)
      */
     public CapturePriorityResponseDTO request(UUID companyId, boolean platform) {
-        User user = currentUserService.getCurrentUser()
+        User user = currentUser();
+        Company company = checkCompany(companyId, platform, user);
+        if (properties.isAllSourcesEnabled() && syncNowDispatcher != null) {
+            return requestAllSources(company, platform, user);
+        }
+        // 3: captura SIEG desligada ou o botão desligado
+        if (!syncProperties.isEnabled() || !properties.isEnabled()) {
+            throw new ServiceUnavailableException("error.capture.priority.unavailable",
+                    messageService.getMessage("error.capture.priority.unavailable"));
+        }
+        // 4: sem direito ao canal SIEG (a mesma regra do agendador)
+        if (!entitlement.siegEntitled(companyId)) {
+            throw new ConflictException("error.capture.priority.not.in.plan",
+                    messageService.getMessage("error.capture.priority.not.in.plan"));
+        }
+        return queueSieg(company, platform, user).response();
+    }
+
+    /**
+     * Spec 2026-12-03 (SNA-RN-07, 08): the SIEG decided as before - its refusals 3 to 8 become its line instead of the
+     * answer - then the SEFAZ NF-e, SEFAZ CT-e and ADN checked, reserved and started in the background. 409
+     * {@code error.capture.syncnow.nothing.applicable} (with {@code sources} at the top) when no source applies.
+     */
+    private CapturePriorityResponseDTO requestAllSources(Company company, boolean platform, User user) {
+        SiegDecision sieg = decideSieg(company, platform, user);
+        List<SyncNowSourceDTO> sources = new ArrayList<>(4);
+        sources.add(sieg.line());
+        sources.addAll(syncNowDispatcher.dispatch(company));
+        log.info("capture.syncnow.requested company={} firm={} by={} scope={} sieg={} sefazNfe={} sefazCte={} adn={}",
+                company.getId(), company.getAccountingFirm().getId(), user.getId(), platform ? "platform" : "firm",
+                sources.get(0).status(), sources.get(1).status(), sources.get(2).status(), sources.get(3).status());
+        if (sources.stream().allMatch(SyncNowSourceDTO::notApplicable)) {
+            throw new ConflictException("error.capture.syncnow.nothing.applicable",
+                    messageService.getMessage("error.capture.syncnow.nothing.applicable"), Map.of("sources", sources));
+        }
+        CapturePriorityResponseDTO top = sieg.response() == null ? CapturePriorityResponseDTO.sourcesOnly(List.of())
+                : sieg.response();
+        return top.withSources(List.copyOf(sources));
+    }
+
+    /** The SIEG's line (SNA-RN-07) and, when it entered the queue or the NSU resolved it, the fields of before. */
+    private SiegDecision decideSieg(Company company, boolean platform, User user) {
+        Optional<SyncNowNotApplicableReason> reason = syncNowEligibility.sieg(company);
+        if (reason.isPresent()) {
+            return new SiegDecision(SyncNowSourceDTO.notApplicable(SyncNowSource.SIEG, reason.get(), notApplicableCode(reason.get())),
+                    null);
+        }
+        try {
+            SiegQueued queued = queueSieg(company, platform, user);
+            SyncNowSourceDTO line = queued.alreadyOpen() ? SyncNowSourceDTO.alreadyRunning(SyncNowSource.SIEG)
+                    : SyncNowSourceDTO.started(SyncNowSource.SIEG);
+            return new SiegDecision(line, queued.response());
+        } catch (TooManyRequestsException e) {
+            Object retryAt = e.getExtras().get("retryAt");
+            if ("error.capture.priority.cooldown".equals(e.getCode()) && retryAt instanceof OffsetDateTime at) {
+                return new SiegDecision(SyncNowSourceDTO.waiting(SyncNowSource.SIEG, at, e.getCode()), null);
+            }
+            return new SiegDecision(SyncNowSourceDTO.refused(SyncNowSource.SIEG, e.getCode()), null);
+        } catch (ServiceUnavailableException e) {
+            // the firm's lock did not come in time
+            return new SiegDecision(SyncNowSourceDTO.refused(SyncNowSource.SIEG, codeOf(e)), null);
+        }
+    }
+
+    private static String notApplicableCode(SyncNowNotApplicableReason reason) {
+        return switch (reason) {
+            case SOURCE_DISABLED -> "error.capture.priority.unavailable";
+            case NOT_IN_PLAN -> "error.capture.priority.not.in.plan";
+            default -> null;
+        };
+    }
+
+    private static String codeOf(BusinessException e) {
+        return e.getCode();
+    }
+
+    private record SiegDecision(SyncNowSourceDTO line, CapturePriorityResponseDTO response) {
+    }
+
+    /** The SIEG's answer of before and whether the company's open request already existed (CP-RN-17 #5). */
+    private record SiegQueued(CapturePriorityResponseDTO response, boolean alreadyOpen) {
+    }
+
+    private User currentUser() {
+        return currentUserService.getCurrentUser()
                 .orElseThrow(() -> new ForbiddenException("error.access.denied", messageService.getMessage("error.access.denied")));
+    }
+
+    /** 404 for another firm's company (firm route); 1-2: the blocked firm refuses the whole request. */
+    private Company checkCompany(UUID companyId, boolean platform, User user) {
         if (!platform && user.getAccountingFirm() == null) {
             throw new ForbiddenException("error.access.denied", messageService.getMessage("error.access.denied"));
         }
@@ -107,22 +202,19 @@ public class CapturePriorityService {
             }
             throw new ForbiddenException("error.firm.access.blocked", messageService.getMessage("error.firm.access.blocked"));
         }
-        // 3: captura SIEG desligada ou o botão desligado
-        if (!syncProperties.isEnabled() || !properties.isEnabled()) {
-            throw new ServiceUnavailableException("error.capture.priority.unavailable",
-                    messageService.getMessage("error.capture.priority.unavailable"));
-        }
-        // 4: sem direito ao canal SIEG (a mesma regra do agendador)
-        if (!entitlement.siegEntitled(companyId)) {
-            throw new ConflictException("error.capture.priority.not.in.plan",
-                    messageService.getMessage("error.capture.priority.not.in.plan"));
-        }
+        return company;
+    }
+
+    /** NSU-RN-27 and CP-RN-17 #5 to #8: the SIEG part after its switch and plan were checked. */
+    private SiegQueued queueSieg(Company company, boolean platform, User user) {
+        UUID companyId = company.getId();
+        UUID firmId = company.getAccountingFirm().getId();
         // NSU-RN-27: with the NSU on, one NSU cycle right now (outside any transaction) and the month's missing notes;
         // nothing missing = resolved, nothing queued. Without the service (tests built without it) = as before.
         NsuSyncNowService.Attempt attempt = nsuSyncNow == null ? null : nsuSyncNow.attempt(company);
         if (attempt != null && attempt.resolved()) {
             log.info("capture.priority.resolved.by.nsu company={} firm={} by={}", companyId, firmId, user.getId());
-            return CapturePriorityResponseDTO.resolved(attempt.nsu(), attempt.month(), attempt.sides());
+            return new SiegQueued(CapturePriorityResponseDTO.resolved(attempt.nsu(), attempt.month(), attempt.sides()), false);
         }
         // 5-8 and the INSERT: under the firm's named lock, in one transaction (CapturePriorityWriter)
         String scope = platform ? CapturePriorityRequest.SCOPE_PLATFORM : CapturePriorityRequest.SCOPE_FIRM;
@@ -134,14 +226,14 @@ public class CapturePriorityService {
                 throw e;
             }
             // two clicks at the same time without the lock: the other one opened it - answer with that one
-            return withAttempt(response(repository.findByOpenKey(companyId.toString()).orElseThrow(this::companyNotFound)),
-                    attempt);
+            return new SiegQueued(withAttempt(response(repository.findByOpenKey(companyId.toString())
+                    .orElseThrow(this::companyNotFound)), attempt), true);
         }
         if (opened.created()) {
             log.info("capture.priority.requested company={} firm={} by={} scope={}", companyId, firmId, user.getId(),
                     platform ? "platform" : "firm");
         }
-        return withAttempt(response(opened.request()), attempt);
+        return new SiegQueued(withAttempt(response(opened.request()), attempt), !opened.created());
     }
 
     private static CapturePriorityResponseDTO withAttempt(CapturePriorityResponseDTO queued, NsuSyncNowService.Attempt attempt) {
@@ -150,6 +242,15 @@ public class CapturePriorityService {
 
     /** "Sincronizar agora" with the NSU (NSU-RN-27); null = as before (tests built without it). */
     private NsuSyncNowService nsuSyncNow;
+    /** Spec 2026-12-03: the other sources; null = only the SIEG (tests built without them). */
+    private SyncNowDispatcher syncNowDispatcher;
+    private CaptureSourceEligibility syncNowEligibility;
+
+    @Autowired(required = false)
+    public void setSyncNowAllSources(SyncNowDispatcher syncNowDispatcher, CaptureSourceEligibility syncNowEligibility) {
+        this.syncNowDispatcher = syncNowDispatcher;
+        this.syncNowEligibility = syncNowEligibility;
+    }
 
     @Autowired(required = false)
     public void setNsuSyncNow(NsuSyncNowService nsuSyncNow) {

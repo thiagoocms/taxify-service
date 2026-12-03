@@ -9,6 +9,7 @@ import br.com.cshub.taxify.integration.sefaz.A1Certificate;
 import br.com.cshub.taxify.integration.sefaz.SefazDistClient;
 import br.com.cshub.taxify.integration.sefaz.SefazDistResponse;
 import br.com.cshub.taxify.integration.sefaz.SefazProperties;
+import br.com.cshub.taxify.repository.CaptureLeaseRepository;
 import br.com.cshub.taxify.repository.SefazDistControlRepository;
 import br.com.cshub.taxify.repository.CaptureRunRepository;
 import br.com.cshub.taxify.domain.pendency.CaptureRun;
@@ -22,8 +23,12 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Captures one company's documents from the SEFAZ distribution (NFeDistribuicaoDFe), from
@@ -36,6 +41,11 @@ import java.util.List;
  * <p>SEFAZ rules followed: once caught up ({@code ultNSU == maxNSU} or cStat 137) or told
  * to stop (656), the company isn't asked again for an hour; documents only stay available
  * for 90 days, hence the hourly schedule.
+ *
+ * <p>SNA-RN-06: every run holds the company's reservation ({@code lease_owner}/{@code lease_until} of
+ * {@code sefaz_dist_control}, {@link CaptureLeaseRepository}) - the scheduler, "Capturar agora" and the capture
+ * panel's button - so two instances never ask SEFAZ for the same company at once. The reservation is renewed after
+ * each stored batch; once lost, the run stops after the batch already saved.
  */
 @Service
 public class SefazDistService {
@@ -55,11 +65,39 @@ public class SefazDistService {
     private final SefazManifestService manifestService;
     private final CaptureRunRepository captureRunRepository;
     private CaptureStageRecorder stageRecorder = CaptureStageRecorder.noop();
+    /** Null only in unit tests built without it: every run goes through, as before SNA-RN-06. */
+    private CaptureLeaseRepository leaseRepository;
+    private Clock clock = Clock.systemUTC();
+
+    /** What {@link #attempt} came to. */
+    public enum Result {
+        /** SEFAZ's waiting hour is not over: nothing asked, nothing reserved. */
+        WAITING,
+        /** Another run (scheduler, button or another instance) holds the company: nothing asked. */
+        NOT_RESERVED,
+        /** The run happened (it may have failed: see the control's status). */
+        RAN
+    }
+
+    public record Attempt(Result result, SefazDistControl control) {
+    }
 
     @Autowired(required = false)
     public void setStageRecorder(CaptureStageRecorder stageRecorder) {
         if (stageRecorder != null) {
             this.stageRecorder = stageRecorder;
+        }
+    }
+
+    @Autowired(required = false)
+    public void setLeaseRepository(CaptureLeaseRepository leaseRepository) {
+        this.leaseRepository = leaseRepository;
+    }
+
+    @Autowired(required = false)
+    public void setClock(Clock clock) {
+        if (clock != null) {
+            this.clock = clock;
         }
     }
 
@@ -75,23 +113,103 @@ public class SefazDistService {
         this.properties = properties;
     }
 
-    /** @return the control after the run - unchanged when SEFAZ's waiting hour isn't over yet */
+    /**
+     * @return the control after the run - unchanged when SEFAZ's waiting hour isn't over yet or another run holds the
+     * company
+     */
     public SefazDistControl capture(Company company) {
-        SefazDistControl control = controlRepository.findByCompany_Id(company.getId()).orElseGet(() -> {
+        return attempt(company).control();
+    }
+
+    /** One run of the company with its own reservation (scheduler, "Capturar agora"): the wait first, then the lease. */
+    public Attempt attempt(Company company) {
+        SefazDistControl current = findOrNew(company);
+        if (waiting(current)) {
+            return new Attempt(Result.WAITING, current);
+        }
+        String owner = tryReserve(company.getId());
+        if (owner == null) {
+            log.info("sefaz.dist.not.reserved company={}", company.getId());
+            return new Attempt(Result.NOT_RESERVED, current);
+        }
+        return new Attempt(Result.RAN, capture(company, owner));
+    }
+
+    /**
+     * SNA-RN-04, 06: reserves the company (its row created first when missing). @return the owner to hand to
+     * {@link #capture(Company, String)}, or null when another run holds it
+     */
+    public String tryReserve(UUID companyId) {
+        String owner = "nfe-" + UUID.randomUUID();
+        if (leaseRepository == null) {
+            return owner;
+        }
+        Instant now = clock.instant();
+        leaseRepository.ensure(CaptureLeaseRepository.Table.SEFAZ_NFE, companyId, now);
+        return leaseRepository.reserve(CaptureLeaseRepository.Table.SEFAZ_NFE, companyId, owner, now, leaseUntil(now))
+                ? owner : null;
+    }
+
+    /** Gives the reservation back (idempotent: only while {@code owner} still holds it). */
+    public void release(UUID companyId, String owner) {
+        if (leaseRepository == null || owner == null) {
+            return;
+        }
+        try {
+            leaseRepository.release(CaptureLeaseRepository.Table.SEFAZ_NFE, companyId, owner);
+        } catch (RuntimeException e) {
+            // lease_until expires it anyway
+            log.warn("sefaz.dist.release.failed company={} error={}", companyId, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * The run of a company already reserved by {@code owner} ({@link #tryReserve}); the reservation is given back at the
+     * end, whatever happens. SEFAZ's wait is still checked here (it may have started between the reservation and now).
+     */
+    public SefazDistControl capture(Company company, String owner) {
+        try {
+            return run(company, owner);
+        } finally {
+            release(company.getId(), owner);
+        }
+    }
+
+    private SefazDistControl findOrNew(Company company) {
+        return controlRepository.findByCompany_Id(company.getId()).orElseGet(() -> {
             SefazDistControl created = new SefazDistControl();
             created.setCompany(company);
             created.setDeleted(false);
             return created;
         });
-        LocalDateTime now = LocalDateTime.now();
-        if (control.getNextQueryAt() != null && control.getNextQueryAt().isAfter(now)) {
+    }
+
+    private static boolean waiting(SefazDistControl control) {
+        return control.getNextQueryAt() != null && control.getNextQueryAt().isAfter(LocalDateTime.now());
+    }
+
+    private Instant leaseUntil(Instant from) {
+        return from.plus(Duration.ofMinutes(Math.max(1, properties.getLeaseMinutes())));
+    }
+
+    /** After a stored batch: false = the reservation was lost, the run stops here. */
+    private boolean renew(UUID companyId, String owner) {
+        if (leaseRepository == null) {
+            return true;
+        }
+        return leaseRepository.renew(CaptureLeaseRepository.Table.SEFAZ_NFE, companyId, owner, leaseUntil(clock.instant()));
+    }
+
+    private SefazDistControl run(Company company, String owner) {
+        SefazDistControl control = findOrNew(company);
+        if (waiting(control)) {
             return control;
         }
 
         Run run = new Run();
         LocalDateTime startedAt = LocalDateTime.now();
         try {
-            A1Certificate certificate = runBatches(company, control, run);
+            A1Certificate certificate = runBatches(company, control, run, owner);
             if (certificate != null) {
                 SefazManifestService.Outcome outcome = manifestService.manifestAndFetch(company, certificate,
                         CompanyCertificateService.cnpjOf(company), !run.blocked);
@@ -114,6 +232,11 @@ public class SefazDistService {
             run.error("Erro inesperado: " + e.getMessage(), CaptureFailureCode.INTERNAL_ERROR, null);
         }
 
+        if (run.leaseLost) {
+            // another run holds the company now: its state is the one that counts (the batches read are saved)
+            log.info("sefaz.dist.lease.lost company={} newNotes={}", company.getId(), run.newNotes);
+            return control;
+        }
         control.setLastRunAt(LocalDateTime.now());
         control.setLastNewNotes(run.newNotes);
         control.setLastSummaries(run.summaries);
@@ -156,7 +279,7 @@ public class SefazDistService {
     }
 
     /** @return the opened certificate when the distribution could be asked (the ciência step uses it too) */
-    private A1Certificate runBatches(Company company, SefazDistControl control, Run run) throws IOException {
+    private A1Certificate runBatches(Company company, SefazDistControl control, Run run, String owner) throws IOException {
         SefazCertificatePreconditions.Outcome ready = preconditions.check(company, LocalDateTime.now());
         if (!ready.ready()) {
             run.error(ready.message(), ready.code(), null);
@@ -213,6 +336,10 @@ public class SefazDistService {
             }
             control.setMaxNsu(response.maxNsu());
             controlRepository.save(control);
+            if (!renew(company.getId(), owner)) {
+                run.leaseLost = true;
+                return null;
+            }
             if (response.caughtUp()) {
                 control.setNextQueryAt(LocalDateTime.now().plusMinutes(WAIT_MINUTES));
                 return certificate;
@@ -277,6 +404,7 @@ public class SefazDistService {
         int ciencias;
         int cienciaErrors;
         boolean blocked;
+        boolean leaseLost;
         String error;
         String note;
         /** The safe code of the error (CP-RN-11) - the text above stays only in last_detail, as before. */

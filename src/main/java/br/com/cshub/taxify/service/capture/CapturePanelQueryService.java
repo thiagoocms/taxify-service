@@ -250,7 +250,8 @@ public class CapturePanelQueryService {
                         new CapturePanelResponseDTO.MissingCertificate(missingCompanies, missingSefaz, missingAdn, missingCte), offset(lastAttempt),
                         completenessSummary),
                 queue,
-                new CapturePanelResponseDTO.Page(content, filtered.size(), totalPages, filter.page(), filter.size()));
+                new CapturePanelResponseDTO.Page(content, filtered.size(), totalPages, filter.page(), filter.size()),
+                priorityProperties.isAllSourcesEnabled());
     }
 
     /** Spec 2026-12-02, section 9: one line per list request with the key on; only counts and ids. */

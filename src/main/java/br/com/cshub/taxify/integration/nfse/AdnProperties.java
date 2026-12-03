@@ -25,6 +25,11 @@ public class AdnProperties {
     private int timeoutSeconds = 60;
     /** Nothing new: don't ask that company again for this long. */
     private int waitMinutesWhenCaughtUp = 60;
+    /** SNA-RN-06: how long a run holds the company (renewed after each batch). */
+    private int leaseMinutes = 15;
+
+    public int getLeaseMinutes() { return leaseMinutes; }
+    public void setLeaseMinutes(int leaseMinutes) { this.leaseMinutes = leaseMinutes; }
 
     public String endpoint() {
         return production ? url : homologationUrl;

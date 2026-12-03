@@ -111,6 +111,13 @@ public class SefazCteDistControlRepository {
                         .addValue("next", utc(nextQueryAt)));
     }
 
+    /** SNA-RN-04: a reservation no run used, given back - only while {@code owner} still holds it. Auto-commit. */
+    public int release(UUID companyId, String owner) {
+        return jdbc.update("UPDATE sefaz_cte_dist_control SET lease_owner = NULL, lease_until = NULL"
+                        + " WHERE company_id = :company AND lease_owner = :owner",
+                params().addValue("company", companyId.toString()).addValue("owner", owner));
+    }
+
     private static MapSqlParameterSource params() {
         return new MapSqlParameterSource();
     }

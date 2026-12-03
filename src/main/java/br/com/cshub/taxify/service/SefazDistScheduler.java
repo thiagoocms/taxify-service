@@ -69,12 +69,20 @@ public class SefazDistScheduler {
             return;
         }
         log.info("SEFAZ capture: {} companies with certificate and the XML import service", companies.size());
+        int notReserved = 0;
         for (Company company : companies) {
             try {
-                service.capture(company);
+                SefazDistService.Attempt attempt = service.attempt(company);
+                if (attempt != null && attempt.result() == SefazDistService.Result.NOT_RESERVED) {
+                    notReserved++;
+                }
             } catch (RuntimeException e) {
                 log.warn("SEFAZ capture failed for company {}", company.getId(), e);
             }
+        }
+        if (notReserved > 0) {
+            // SNA-RN-06: held by "Capturar agora", the panel's button or another instance
+            log.info("capture.lease.skipped routine=sefaz count={}", notReserved);
         }
     }
 

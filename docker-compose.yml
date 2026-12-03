@@ -79,6 +79,9 @@ services:
       SEFAZ_DIST_UFS: ${SEFAZ_DIST_UFS:-}
       # Ciência da Operação automática (só para planos com "Manifestação do destinatário").
       SEFAZ_AUTO_CIENCIA: ${SEFAZ_AUTO_CIENCIA:-true}
+      # Reserva da empresa entre instâncias (minutos, renovada a cada lote) - SEFAZ NF-e e Ambiente Nacional.
+      TAXIFY_SEFAZ_LEASE_MINUTES: ${TAXIFY_SEFAZ_LEASE_MINUTES:-15}
+      TAXIFY_ADN_LEASE_MINUTES: ${TAXIFY_ADN_LEASE_MINUTES:-15}
       # NFS-e pelo Ambiente Nacional (só para planos com "Integração NFS-e Nacional").
       NFSE_ADN_ENABLED: ${NFSE_ADN_ENABLED:-true}
       NFSE_ADN_CRON: ${NFSE_ADN_CRON:-0 25 * * * *}
@@ -221,6 +224,10 @@ services:
       TAXIFY_CAPTURE_PRIORITY_EXPIRE_HOURS: ${TAXIFY_CAPTURE_PRIORITY_EXPIRE_HOURS:-24}
       TAXIFY_CAPTURE_PRIORITY_RETENTION_DAYS: ${TAXIFY_CAPTURE_PRIORITY_RETENTION_DAYS:-90}
       TAXIFY_CAPTURE_PRIORITY_PURGE_ENABLED: ${TAXIFY_CAPTURE_PRIORITY_PURGE_ENABLED:-true}
+      # "Sincronizar agora" em todas as fontes (SIEG + SEFAZ NF-e/CT-e + Ambiente Nacional). Nasce desligado; ligar só
+      # depois do QA, com ok do Tony. Teto de execuções em segundo plano por instância.
+      TAXIFY_SYNC_NOW_ALL_SOURCES_ENABLED: ${TAXIFY_SYNC_NOW_ALL_SOURCES_ENABLED:-false}
+      TAXIFY_SYNC_NOW_MAX_CONCURRENT: ${TAXIFY_SYNC_NOW_MAX_CONCURRENT:-4}
       # Reforma Tributária: levantamento do crédito de estoque (F5a). Nasce desligado: ligar na EC2 só depois do QA e do
       # paralelo V-5a-2, com aprovação do Tony. Rotina diária às 06:15 de Recife, uma instância por dia.
       TAXIFY_STOCK_SURVEY_ENABLED: ${TAXIFY_STOCK_SURVEY_ENABLED:-false}

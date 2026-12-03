@@ -65,19 +65,31 @@ public class NfseAdnScheduler {
         }
         Thread.ofVirtual().name("nfse-adn").start(() -> {
             try {
-                for (Company company : candidates()) {
-                    try {
-                        service.capture(company);
-                    } catch (RuntimeException e) {
-                        log.warn("ADN capture failed for company {}", company.getId(), e);
-                    }
-                }
+                captureAll();
             } catch (RuntimeException e) {
                 log.warn("ADN capture run failed", e);
             } finally {
                 running.set(false);
             }
         });
+    }
+
+    /** One round: each company with its own reservation (SNA-RN-06); the ones held elsewhere are counted. */
+    void captureAll() {
+        int notReserved = 0;
+        for (Company company : candidates()) {
+            try {
+                NfseAdnService.Attempt attempt = service.attempt(company);
+                if (attempt != null && attempt.result() == NfseAdnService.Result.NOT_RESERVED) {
+                    notReserved++;
+                }
+            } catch (RuntimeException e) {
+                log.warn("ADN capture failed for company {}", company.getId(), e);
+            }
+        }
+        if (notReserved > 0) {
+            log.info("capture.lease.skipped routine=nfse-adn count={}", notReserved);
+        }
     }
 
     /**

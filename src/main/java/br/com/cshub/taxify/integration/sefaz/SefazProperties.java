@@ -36,6 +36,16 @@ public class SefazProperties {
     private int fetchPerRun = 20;
     /** UFs whose companies are captured automatically; empty (the default) = every UF. */
     private java.util.List<String> ufs = java.util.List.of();
+    /** SNA-RN-06: how long a run holds the company (renewed after each batch). */
+    private int leaseMinutes = 15;
+
+    public int getLeaseMinutes() {
+        return leaseMinutes;
+    }
+
+    public void setLeaseMinutes(int leaseMinutes) {
+        this.leaseMinutes = leaseMinutes;
+    }
 
     /**
      * Whether a company of this UF is in the automatic capture. A company without a valid UF never
