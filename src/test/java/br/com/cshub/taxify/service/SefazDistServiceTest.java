@@ -198,6 +198,39 @@ class SefazDistServiceTest {
     }
 
     @Test
+    void nsuAboveTheMaximumRestartsFromZeroAndCapturesInTheSameRun() throws Exception {
+        SefazDistControl ahead = new SefazDistControl();
+        ahead.setUltNsu("000000000009999");
+        when(controlRepository.findByCompany_Id(company.getId())).thenReturn(Optional.of(ahead));
+        when(client.fetch(certificate, "PE", CNPJ, "000000000009999")).thenReturn(new SefazDistResponse("589",
+                "Rejeicao: Numero do NSU informado superior ao maior NSU da base de dados", "000000000009999",
+                "000000000000007", List.of()));
+        when(client.fetch(certificate, "PE", CNPJ, "000000000000000")).thenReturn(new SefazDistResponse("138", "ok",
+                "000000000000007", "000000000000007", List.of(doc("7", "procNFe_v4.00.xsd"))));
+
+        SefazDistControl control = service.capture(company);
+
+        assertThat(control.getUltNsu()).isEqualTo("000000000000007");
+        assertThat(control.getMaxNsu()).isEqualTo("000000000000007");
+        assertThat(control.getLastStatus()).isEqualTo(SefazDistControl.Status.OK);
+        assertThat(control.getLastNewNotes()).isEqualTo(1);
+        assertThat(control.getLastDetail()).contains("NSU reiniciado de 000000000009999 para 0");
+    }
+
+    @Test
+    void nsuAboveTheMaximumTwiceIsAnErrorWithoutLooping() throws Exception {
+        when(client.fetch(any(), anyString(), anyString(), anyString()))
+                .thenReturn(new SefazDistResponse("589", "NSU superior ao maior", null, null, List.of()));
+
+        SefazDistControl control = service.capture(company);
+
+        assertThat(control.getLastStatus()).isEqualTo(SefazDistControl.Status.ERRO);
+        assertThat(control.getLastDetail()).startsWith("589 ");
+        verify(client, org.mockito.Mockito.times(2)).fetch(any(), anyString(), anyString(), anyString());
+        verify(integrationService, never()).importFromSefaz(any(), any());
+    }
+
+    @Test
     void nsuComparison() {
         assertThat(SefazDistService.isAhead("000000000000010", "000000000000009")).isTrue();
         assertThat(SefazDistService.isAhead("000000000000009", "000000000000010")).isFalse();

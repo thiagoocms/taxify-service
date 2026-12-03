@@ -43,6 +43,9 @@ public class SefazDistService {
     private static final Logger log = LoggerFactory.getLogger(SefazDistService.class);
     /** SEFAZ asks for one hour; a few minutes more so the next query never lands early. */
     static final long WAIT_MINUTES = 65;
+    /** cStat 589: the NSU asked is above the highest NSU in SEFAZ's base. */
+    static final String NSU_ABOVE_MAXIMUM = "589";
+    private static final String RESTART_NSU = "000000000000000";
 
     private final SefazDistControlRepository controlRepository;
     private final SefazCertificatePreconditions preconditions;
@@ -162,6 +165,7 @@ public class SefazDistService {
         A1Certificate certificate = ready.certificate();
         String cnpj = ready.cnpj();
 
+        boolean restarted = false;
         for (int batch = 0; batch < properties.getMaxBatchesPerCompany(); batch++) {
             SefazDistResponse response;
             try {
@@ -169,6 +173,13 @@ public class SefazDistService {
             } catch (GeneralSecurityException e) {
                 run.error("Certificado recusado na conexão: " + e.getMessage(), CaptureFailureCode.CERT_INVALID, null);
                 return null;
+            }
+            if (NSU_ABOVE_MAXIMUM.equals(response.cStat()) && !restarted) {
+                // 589: the saved NSU is above SEFAZ's last one - start over (known keys are skipped) and ask again now
+                restarted = true;
+                restartNsu(company, control, response, run);
+                batch--; // the retry does not use up a batch
+                continue;
             }
             if ("656".equals(response.cStat())) {
                 run.blocked = true;
@@ -209,6 +220,19 @@ public class SefazDistService {
             pause();
         }
         return certificate;
+    }
+
+    private void restartNsu(Company company, SefazDistControl control, SefazDistResponse response, Run run) {
+        String previous = control.getUltNsu();
+        log.info("SEFAZ {} for company {}: NSU restarted from {} to {}", NSU_ABOVE_MAXIMUM, company.getId(), previous,
+                RESTART_NSU);
+        run.note("SEFAZ informou NSU acima do máximo (" + NSU_ABOVE_MAXIMUM + "): NSU reiniciado de " + previous
+                + " para 0.");
+        control.setUltNsu(RESTART_NSU);
+        if (response.maxNsu() != null && !response.maxNsu().isBlank()) {
+            control.setMaxNsu(response.maxNsu());
+        }
+        controlRepository.save(control);
     }
 
     private void store(Company company, SefazDistResponse response, Run run) {
