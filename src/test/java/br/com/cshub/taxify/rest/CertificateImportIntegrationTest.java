@@ -57,6 +57,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  */
 @TaxifySpringBootTest
 @TestPropertySource(properties = {"taxify.certificate-import.enabled=true",
+        "taxify.certificate.import.allow-without-encryption-key=true", // with the key present it must still encrypt
         "taxify.secrets.key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="})
 class CertificateImportIntegrationTest {
 

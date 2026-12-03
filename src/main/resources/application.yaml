@@ -369,6 +369,11 @@ taxify:
     enabled: ${TAXIFY_CERTIFICATE_IMPORT_ENABLED:false}
     max-files-per-request: ${TAXIFY_CERTIFICATE_IMPORT_MAX_FILES_PER_REQUEST:25}
     max-files-per-batch: ${TAXIFY_CERTIFICATE_IMPORT_MAX_FILES_PER_BATCH:500}
+  # Temporário (decisão do Tony 02/12): sem a CERT_ENCRYPTION_KEY, true deixa o lote gravar sem criptografia, como o cadastro
+  # avulso (arquivo .pfx, senha plain:). Com a chave, sempre criptografa. Padrão false: sem chave, o lote responde 409.
+  certificate:
+    import:
+      allow-without-encryption-key: ${TAXIFY_CERTIFICATE_IMPORT_ALLOW_WITHOUT_ENCRYPTION_KEY:false}
   # Reforma Tributária (specs 2026-11-27, Onda 1).
   reform:
     # Levantamento do crédito presumido de CBS sobre o estoque (F5a). Nasce desligado: com false a rotina não roda e

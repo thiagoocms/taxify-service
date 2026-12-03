@@ -19,7 +19,7 @@ public final class CertificateImportDTOs {
 
     /** {@code GET /certificate-imports/settings}: answers even with the feature off. */
     public record Settings(boolean enabled, boolean encryptionConfigured, int maxFilesPerRequest, int maxFilesPerBatch,
-                           int maxFileSizeBytes, int expiringWarningDays) {
+                           int maxFileSizeBytes, int expiringWarningDays, boolean allowWithoutEncryptionKey) {
     }
 
     /** One file: {@code ref} is the position on the screen, chosen by the front. */

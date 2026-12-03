@@ -122,7 +122,7 @@ public class CertificateImportService {
     public Settings settings() {
         return new Settings(properties.isEnabled(), cipher.isConfigured(), properties.getMaxFilesPerRequest(),
                 properties.getMaxFilesPerBatch(), CertificateImportProperties.MAX_FILE_BYTES,
-                CertificateImportClassifier.EXPIRING_WARNING_DAYS);
+                CertificateImportClassifier.EXPIRING_WARNING_DAYS, properties.isAllowWithoutEncryptionKey());
     }
 
     /** 6.2 - checks what would happen; writes nothing (no batch, no file, no certificate). */
@@ -147,8 +147,11 @@ public class CertificateImportService {
                 messageService.getMessage("error.auth.session.expired")));
         CertificateImportBatch batch = batchRepository.save(
                 new CertificateImportBatch(currentFirm.require(), user, clock.instant(), expected));
-        log.info("certificate.import.batch.started firm={} user={} batch={} expectedFiles={}", batch.getAccountingFirm().getId(),
-                user.getId(), batch.getId(), expected);
+        log.info("certificate.import.batch.started firm={} user={} batch={} expectedFiles={} encrypted={}",
+                batch.getAccountingFirm().getId(), user.getId(), batch.getId(), expected, cipher.isConfigured());
+        if (!cipher.isConfigured()) {
+            log.warn("certificate.import.batch.without.encryption firm={} batch={}", batch.getAccountingFirm().getId(), batch.getId());
+        }
         return new StartResponse(batch.getId(), recife(batch.startedAt()));
     }
 
@@ -207,9 +210,9 @@ public class CertificateImportService {
         }
     }
 
-    /** CI-RN-14: the bulk import never stores a certificate without the key. */
+    /** CI-RN-14: the bulk import never stores a certificate without the key, unless the temporary flag allows it. */
     private void requireEncryptionKey() {
-        if (!cipher.isConfigured()) {
+        if (!cipher.isConfigured() && !properties.isAllowWithoutEncryptionKey()) {
             throw new ConflictException("error.certificate.import.encryption.key.missing",
                     messageService.getMessage("error.certificate.import.encryption.key.missing"));
         }

@@ -86,6 +86,18 @@ class CertificateImportGuardsTest {
     }
 
     @Test
+    void withTheFlagOnAndNoKeyTheGuardLetsTheRequestThrough() {
+        properties.setAllowWithoutEncryptionKey(true);
+        CertificateImportService service = service(new SecretCipher(""));
+
+        assertThat(service.settings().encryptionConfigured()).isFalse();
+        assertThat(service.settings().allowWithoutEncryptionKey()).isTrue();
+        assertThatThrownBy(() -> service.preview(new Request(List.of()))).isNotInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> service.start(new br.com.cshub.taxify.dto.certificate.CertificateImportDTOs.StartRequest(0)))
+                .isNotInstanceOf(ConflictException.class);
+    }
+
+    @Test
     void ct22_theThirdSimultaneousRequestOnTheInstanceIsBusy() throws Exception {
         CertificateImportGate gate = new CertificateImportGate(messages);
         CountDownLatch inside = new CountDownLatch(2);

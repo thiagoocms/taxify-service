@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +28,22 @@ public class CertificateImportProperties {
     private int maxFilesPerRequest = 25;
     /** TAXIFY_CERTIFICATE_IMPORT_MAX_FILES_PER_BATCH. */
     private int maxFilesPerBatch = 500;
+
+    /**
+     * TAXIFY_CERTIFICATE_IMPORT_ALLOW_WITHOUT_ENCRYPTION_KEY (temporary, decision of 02/12). With true and no
+     * CERT_ENCRYPTION_KEY the import stores the certificate the way the single upload does without the key
+     * (file ".pfx", password "plain:"). With the key set it always encrypts, whatever this says.
+     */
+    @Value("${taxify.certificate.import.allow-without-encryption-key:false}")
+    private boolean allowWithoutEncryptionKey = false;
+
+    public boolean isAllowWithoutEncryptionKey() {
+        return allowWithoutEncryptionKey;
+    }
+
+    public void setAllowWithoutEncryptionKey(boolean allowWithoutEncryptionKey) {
+        this.allowWithoutEncryptionKey = allowWithoutEncryptionKey;
+    }
 
     public boolean isEnabled() {
         return enabled;
