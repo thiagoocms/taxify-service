@@ -30,6 +30,11 @@ public final class StatePortalRouter {
         this.providerUf = providerUf;
     }
 
+    /** The companies of the map (for the names of the answer). */
+    public java.util.Collection<Candidate> candidates() {
+        return byCnpj.values();
+    }
+
     /** PES-RN-09 (a) to (f), in this order. */
     public Route route(String model, String issuerCnpj) {
         if (model == null || !MODELS.contains(model)) {

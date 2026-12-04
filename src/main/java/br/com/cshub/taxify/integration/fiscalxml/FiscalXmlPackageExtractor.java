@@ -95,6 +95,93 @@ public class FiscalXmlPackageExtractor {
         return count;
     }
 
+    /**
+     * The limits of a package read for the state portal import (spec 2026-12-04, PES-RN-06): the zip-bomb guard.
+     *
+     * @param maxEntries    XML entries of one file
+     * @param maxTotalBytes uncompressed bytes of the whole request (shared by the files: pass the same instance)
+     */
+    public static final class Limits {
+        private final int maxEntries;
+        private final long maxTotalBytes;
+        private long totalBytes;
+
+        public Limits(int maxEntries, long maxTotalBytes) {
+            this.maxEntries = maxEntries;
+            this.maxTotalBytes = maxTotalBytes;
+        }
+
+        long remaining() {
+            return maxTotalBytes - totalBytes;
+        }
+
+        void consumed(long bytes) {
+            totalBytes += bytes;
+        }
+    }
+
+    /** The package passed a {@link Limits}: the whole request is refused (nothing of it was a valid package). */
+    public static final class LimitExceededException extends IOException {
+        public LimitExceededException() {
+            super("package limit exceeded");
+        }
+    }
+
+    /**
+     * Like {@link #forEachNamedXml(InputStream, BiConsumer)}, bounded by {@code limits} and silent (an entry's name carries
+     * the access key, so nothing is logged): an entry above {@link #MAX_XML_BYTES} is handed over with {@code null}
+     * bytes (the caller counts it as a read failure) and is never read to its end; too many entries or too many
+     * uncompressed bytes in the request stop with {@link LimitExceededException}. Non-XML entries are skipped.
+     */
+    public int forEachNamedXml(InputStream input, Limits limits, BiConsumer<String, byte[]> consumer) throws IOException {
+        BufferedInputStream in = new BufferedInputStream(input);
+        in.mark(2);
+        byte[] head = in.readNBytes(2);
+        in.reset();
+        if (head.length == 0) {
+            return 0;
+        }
+        if (head.length < 2 || head[0] != ZIP_SIGNATURE[0] || head[1] != ZIP_SIGNATURE[1]) {
+            consumer.accept(null, readBounded(in, limits));
+            return 1;
+        }
+        int count = 0;
+        try (ZipInputStream zis = new ZipInputStream(in)) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                if (entry.isDirectory() || !entry.getName().toLowerCase().endsWith(".xml")) {
+                    continue;
+                }
+                if (++count > limits.maxEntries) {
+                    throw new LimitExceededException();
+                }
+                consumer.accept(entry.getName(), readBounded(zis, limits));
+            }
+        } catch (IllegalArgumentException e) {
+            // a malformed entry name: the zip does not open
+            throw new IOException("malformed zip");
+        }
+        return count;
+    }
+
+    /** The entry, or null above {@link #MAX_XML_BYTES} (not read further); the request's total is checked as it goes. */
+    private static byte[] readBounded(InputStream in, Limits limits) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        int read;
+        while ((read = in.read(chunk)) != -1) {
+            limits.consumed(read);
+            if (limits.remaining() < 0) {
+                throw new LimitExceededException();
+            }
+            if (buffer.size() + read > MAX_XML_BYTES) {
+                return null;
+            }
+            buffer.write(chunk, 0, read);
+        }
+        return buffer.toByteArray();
+    }
+
     /** The rest of the stream, or null when it passes {@link #MAX_XML_BYTES}. */
     private static byte[] readLimited(InputStream in) throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();

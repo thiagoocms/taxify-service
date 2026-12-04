@@ -46,4 +46,14 @@ public interface SubscriptionRepository extends AbstractJpaRepository<Subscripti
             + " from Subscription s left join s.plan p left join p.services ps"
             + " where s.deleted = false and s.startDate <= :day and s.endDate >= :day")
     List<CurrentPlanServiceRow> findCurrentPlanServices(@Param("day") LocalDate day);
+
+    /**
+     * {@link #findCurrentPlanServices} of one firm's companies only - the map of a state portal import (spec 2026-12-04,
+     * PES-RN-07): one query per request, whatever the number of companies.
+     */
+    @Query("select new br.com.cshub.taxify.domain.subscription.CurrentPlanServiceRow(s.company.id, s.startDate, s.id, ps)"
+            + " from Subscription s left join s.plan p left join p.services ps"
+            + " where s.deleted = false and s.startDate <= :day and s.endDate >= :day"
+            + " and s.company.accountingFirm.id = :firmId")
+    List<CurrentPlanServiceRow> findCurrentPlanServicesOfFirm(@Param("day") LocalDate day, @Param("firmId") UUID firmId);
 }

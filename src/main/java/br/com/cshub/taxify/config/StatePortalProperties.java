@@ -69,6 +69,12 @@ public class StatePortalProperties {
         private String intradayFrom = "00:00";
         private String intradayTo = "23:59";
         private int staleHours = 24;
+        /**
+         * TAXIFY_STATE_PORTAL_COLLECTOR_REQUIRE_LINKED_LIST (PES-RN-21): only the companies of the linked list enter the
+         * plan, and without a read list the plan answers 409. {@code false} only for the CS Hub test while the list's
+         * navigation is not mapped (LEV-PE-3): then every PE company of the firm (scope rules kept) enters the plan.
+         */
+        private boolean requireLinkedList = true;
 
         /** The extension never goes below this, whatever the plan says (PES-RN-19). */
         public static final int MIN_PAUSE_MS = 2500;
@@ -201,6 +207,14 @@ public class StatePortalProperties {
 
         public void setIntradayTo(String intradayTo) {
             this.intradayTo = intradayTo;
+        }
+
+        public boolean isRequireLinkedList() {
+            return requireLinkedList;
+        }
+
+        public void setRequireLinkedList(boolean requireLinkedList) {
+            this.requireLinkedList = requireLinkedList;
         }
 
         public int getStaleHours() {

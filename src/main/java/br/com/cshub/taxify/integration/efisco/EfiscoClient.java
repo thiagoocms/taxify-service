@@ -181,6 +181,32 @@ public final class EfiscoClient {
         return new MemoryPage(detail.html(), null);
     }
 
+    /** A CNPJ as the pages show it ("12.345.678/0001-95") or bare (14 digits not inside a longer number). */
+    private static final Pattern CNPJ = Pattern.compile("(?<![\\d./-])(\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2})(?![\\d./-])");
+
+    /**
+     * "Empresas sob Responsabilidade" of the logged accountant (spec 2026-12-04, PES-RN-22; no captcha): the service is
+     * opened as the menu does ({@code cd_menu}) and the CNPJs on the page are read, only digits. {@code path} and
+     * {@code menu} come from the setting until the LEV-PE-3 maps the navigation (pagination included); the page is never
+     * logged. A page without any CNPJ stops with {@link EfiscoException}.
+     */
+    public java.util.Set<String> responsibleCompanyDocuments(String path, String menu) throws IOException, InterruptedException {
+        Map<String, String> open = new LinkedHashMap<>(form);
+        open.put("cd_menu", menu);
+        open.put("evento", "");
+        Page page = post(HOST + path, open);
+        form = page.form().isEmpty() ? form : page.form();
+        java.util.Set<String> documents = new java.util.LinkedHashSet<>();
+        Matcher matcher = CNPJ.matcher(page.html());
+        while (matcher.find()) {
+            documents.add(matcher.group(1).replaceAll("\\D", ""));
+        }
+        if (documents.isEmpty()) {
+            throw new EfiscoException(EfiscoException.Reason.PAGINA_INESPERADA, "O e-Fisco não listou empresas sob responsabilidade.");
+        }
+        return documents;
+    }
+
     /** The detail itself: items "Cálculo Mercadoria: ..." with the variables (accent written or as an entity). */
     private static boolean isMemoryDetail(String html) {
         return html.contains("lculo Mercadoria") || html.contains("ICMSAntecipadoItem[");

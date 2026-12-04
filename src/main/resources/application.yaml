@@ -487,6 +487,40 @@ taxify:
     tick-budget-minutes: ${TAXIFY_SEFAZ_CTE_TICK_BUDGET_MINUTES:50}
     lease-minutes: ${TAXIFY_SEFAZ_CTE_LEASE_MINUTES:30}
     timeout-seconds: ${TAXIFY_SEFAZ_CTE_TIMEOUT_SECONDS:90}
+  # Captura das saídas (NF-e 55 e NFC-e 65) nos portais estaduais (spec 2026-12-04-captura-saidas-por-uf, seção 8).
+  # Tudo nasce DESLIGADO. ufs vazio = nenhuma UF; firms = escritórios liberados com o catálogo de funcionalidades
+  # desligado (vazio = nenhum). O coletor (extensão do Chrome) e a lista de vinculadas só com aprovação do Tony; teste
+  # só na CS Hub. Sem teto por sessão por padrão (0); a cota diária por escritório (3.000) é a trava de segurança.
+  state-portal:
+    import-enabled: ${TAXIFY_STATE_PORTAL_IMPORT_ENABLED:false}
+    ufs: ${TAXIFY_STATE_PORTAL_UFS:}
+    firms: ${TAXIFY_STATE_PORTAL_FIRMS:}
+    import-max-files: ${TAXIFY_STATE_PORTAL_IMPORT_MAX_FILES:50}
+    import-max-mb: ${TAXIFY_STATE_PORTAL_IMPORT_MAX_MB:50}
+    reminder-days: ${TAXIFY_STATE_PORTAL_REMINDER_DAYS:7}
+    maintenance-enabled: ${TAXIFY_STATE_PORTAL_MAINTENANCE_ENABLED:true}
+    collector:
+      enabled: ${TAXIFY_STATE_PORTAL_COLLECTOR_ENABLED:false}
+      pause-min-ms: ${TAXIFY_STATE_PORTAL_COLLECTOR_PAUSE_MIN_MS:2500}
+      pause-max-ms: ${TAXIFY_STATE_PORTAL_COLLECTOR_PAUSE_MAX_MS:3000}
+      max-requests-per-session: ${TAXIFY_STATE_PORTAL_COLLECTOR_MAX_REQUESTS_PER_SESSION:0}
+      max-requests-per-day: ${TAXIFY_STATE_PORTAL_COLLECTOR_MAX_REQUESTS_PER_DAY:3000}
+      firm-daily-limits: ${TAXIFY_STATE_PORTAL_COLLECTOR_FIRM_DAILY_LIMITS:}
+      catchup-every-minutes: ${TAXIFY_STATE_PORTAL_COLLECTOR_CATCHUP_EVERY_MINUTES:10}
+      quota-block: ${TAXIFY_STATE_PORTAL_COLLECTOR_QUOTA_BLOCK:25}
+      initial-load-days: ${TAXIFY_STATE_PORTAL_COLLECTOR_INITIAL_LOAD_DAYS:56}
+      reread-days: ${TAXIFY_STATE_PORTAL_COLLECTOR_REREAD_DAYS:2}
+      main-run-at: ${TAXIFY_STATE_PORTAL_COLLECTOR_MAIN_RUN_AT:08:00}
+      intraday-every-minutes: ${TAXIFY_STATE_PORTAL_COLLECTOR_INTRADAY_EVERY_MINUTES:120}
+      intraday-from: ${TAXIFY_STATE_PORTAL_COLLECTOR_INTRADAY_FROM:00:00}
+      intraday-to: ${TAXIFY_STATE_PORTAL_COLLECTOR_INTRADAY_TO:23:59}
+      stale-hours: ${TAXIFY_STATE_PORTAL_COLLECTOR_STALE_HOURS:24}
+      require-linked-list: ${TAXIFY_STATE_PORTAL_COLLECTOR_REQUIRE_LINKED_LIST:true}
+    linked:
+      enabled: ${TAXIFY_STATE_PORTAL_LINKED_ENABLED:false}
+      cron: ${TAXIFY_STATE_PORTAL_LINKED_CRON:0 40 6 * * *}
+      path: ${TAXIFY_STATE_PORTAL_LINKED_PATH:}
+      menu: ${TAXIFY_STATE_PORTAL_LINKED_MENU:}
 
 # The SQL error lines of Hibernate quote the values of a duplicated key (access key, CNPJ): never logged. The callers
 # handle the error (a duplicate is "already stored") and log the class, the SQL code, the SQLState and the constraint

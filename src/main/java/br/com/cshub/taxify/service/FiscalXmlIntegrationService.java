@@ -652,6 +652,18 @@ public class FiscalXmlIntegrationService {
         return persistAll(company, xmlContents, source, mode, false);
     }
 
+    /**
+     * The notes and events of one company from a state portal package (spec 2026-12-04, PES-RN-10, 11), in the caller's
+     * transaction (the one that also updates the coverage): the same persistence as every other source, with
+     * {@code source}/{@code mode}; a note already stored only gains the origin. {@code names} name the files in the
+     * package for the rejections. Counts only.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public XmlDownloadResultDTO ingestFromPackage(Company company, List<byte[]> xmlContents, List<String> names,
+                                                  DocumentSourceKey source, RetrievalMode mode) {
+        return persistAll(company, xmlContents, names, source, mode, false);
+    }
+
     private XmlDownloadResultDTO persistAll(Company company, List<byte[]> xmlContents, DocumentSourceKey source,
                                             RetrievalMode mode, boolean withItems) {
         return persistAll(company, xmlContents, null, source, mode, withItems);
