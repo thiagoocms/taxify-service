@@ -93,8 +93,8 @@ class MonthClosingMigrationsQaTest {
 
         // old data untouched
         assertThat(jdbc.queryForObject("SELECT name FROM companies WHERE id = ?", String.class, company)).isEqualTo("Empresa Exemplo Ltda");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feature_flags", Integer.class)).isEqualTo(flagsBefore + 1);
-        assertThat(jdbc.queryForObject("SELECT revision FROM feature_flag_revision WHERE id = 1", Long.class)).isEqualTo(revisionBefore + 1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feature_flags", Integer.class)).isEqualTo(flagsBefore + 3); // + the 2 of the state portal (V91_77)
+        assertThat(jdbc.queryForObject("SELECT revision FROM feature_flag_revision WHERE id = 1", Long.class)).isEqualTo(revisionBefore + 2);
         Map<String, Object> flag = jdbc.queryForMap("SELECT stage, kill_switch, requires_owner, version FROM feature_flags WHERE flag_key = 'taxify.fiscal.month-closing-board'");
         assertThat(flag.get("stage")).isEqualTo("DEVELOPMENT");
         assertThat(String.valueOf(flag.get("kill_switch"))).isIn("false", "0");

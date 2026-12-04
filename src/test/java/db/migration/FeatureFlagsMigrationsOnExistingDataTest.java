@@ -78,10 +78,12 @@ class FeatureFlagsMigrationsOnExistingDataTest {
 
         List<Map<String, Object>> flags = jdbc.queryForList("SELECT flag_key, application, stage, kill_switch, requires_owner,"
                 + " version, created_by FROM feature_flags ORDER BY flag_key");
-        assertThat(flags).extracting(row -> row.get("flag_key")).containsExactly("taxify.fiscal.month-closing-board", "taxify.menu.cte",
+        assertThat(flags).extracting(row -> row.get("flag_key")).containsExactly("taxify.capture.state-portal-collector",
+                "taxify.capture.state-portal-import", "taxify.fiscal.month-closing-board", "taxify.menu.cte",
                 "taxify.menu.nfce", "taxify.reform.ibs-cbs-calculator", "taxify.reform.stock-credit");
-        assertThat(flags).extracting(row -> row.get("stage")).containsExactly("DEVELOPMENT", "GENERAL", "GENERAL", "DEVELOPMENT", "DEVELOPMENT");
-        assertThat(flags).extracting(row -> bool(row.get("requires_owner"))).containsExactly(true, false, false, true, true);
+        assertThat(flags).extracting(row -> row.get("stage")).containsExactly("DEVELOPMENT", "DEVELOPMENT", "DEVELOPMENT", "GENERAL", "GENERAL",
+                "DEVELOPMENT", "DEVELOPMENT");
+        assertThat(flags).extracting(row -> bool(row.get("requires_owner"))).containsExactly(true, true, true, false, false, true, true);
         assertThat(flags).allSatisfy(row -> {
             assertThat(bool(row.get("kill_switch"))).isFalse();
             assertThat(((Number) row.get("version")).longValue()).isZero();
@@ -90,7 +92,7 @@ class FeatureFlagsMigrationsOnExistingDataTest {
         });
         List<Map<String, Object>> events = jdbc.queryForList("SELECT event_type, actor_login, actor_owner, actor_user_id,"
                 + " before_value, after_value, reason FROM feature_flag_events");
-        assertThat(events).hasSize(5).allSatisfy(event -> {
+        assertThat(events).hasSize(7).allSatisfy(event -> {
             assertThat(event.get("event_type")).isEqualTo("SEEDED");
             assertThat(event.get("actor_login")).isEqualTo("system");
             assertThat(bool(event.get("actor_owner"))).isFalse();
@@ -99,8 +101,8 @@ class FeatureFlagsMigrationsOnExistingDataTest {
             assertThat((String) event.get("after_value")).startsWith("{\"stage\":");
             assertThat((String) event.get("reason")).hasSizeBetween(10, 500);
         });
-        // V91_19 seeds the revision at 1 and V91_31 (a new row in the catalog) moves it once
-        assertThat(jdbc.queryForObject("SELECT revision FROM feature_flag_revision WHERE id = 1", Long.class)).isEqualTo(2L);
+        // V91_19 seeds the revision at 1; V91_31 and V91_77 (new rows in the catalog) move it once each
+        assertThat(jdbc.queryForObject("SELECT revision FROM feature_flag_revision WHERE id = 1", Long.class)).isEqualTo(3L);
         assertThat(jdbc.queryForObject("SELECT name FROM accounting_firms WHERE id = ?", String.class, firmId))
                 .isEqualTo("Escritorio Exemplo");
 
@@ -110,8 +112,9 @@ class FeatureFlagsMigrationsOnExistingDataTest {
         V91_19__FeatureFlagSeed.seed(jdbc, LocalDateTime.of(2026, 12, 1, 9, 0));
         V91_19__FeatureFlagSeed.seed(jdbc, LocalDateTime.of(2026, 12, 1, 9, 0));
         db.migration.V91_31__MonthClosingFeatureSeed.seed(jdbc, LocalDateTime.of(2026, 12, 1, 9, 0));
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feature_flags", Integer.class)).isEqualTo(5);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feature_flag_events", Integer.class)).isEqualTo(5);
+        db.migration.V91_77__StatePortalFeatureSeed.seed(jdbc, LocalDateTime.of(2026, 12, 1, 9, 0));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feature_flags", Integer.class)).isEqualTo(7);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feature_flag_events", Integer.class)).isEqualTo(7);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM feature_flag_revision", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT stage FROM feature_flags WHERE flag_key = 'taxify.reform.ibs-cbs-calculator'",
                 String.class)).isEqualTo("PILOT");

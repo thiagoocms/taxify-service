@@ -100,7 +100,8 @@ class FeatureMapIntegrationTest {
         assertThat(result.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
         JsonNode body = it.body(result);
         assertThat(body.propertyNames()).containsExactlyInAnyOrder("application", "revision", "evaluatedAt", "features");
-        assertThat(body.get("features").propertyNames()).containsExactly(FeatureKeys.MONTH_CLOSING_BOARD, FeatureKeys.MENU_CTE,
+        assertThat(body.get("features").propertyNames()).containsExactly(FeatureKeys.STATE_PORTAL_COLLECTOR, FeatureKeys.STATE_PORTAL_IMPORT,
+                FeatureKeys.MONTH_CLOSING_BOARD, FeatureKeys.MENU_CTE,
                 FeatureKeys.MENU_NFCE, FeatureKeys.IBS_CBS_CALCULATOR, FeatureKeys.STOCK_CREDIT);
         return body;
     }
