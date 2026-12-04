@@ -91,9 +91,13 @@ public final class StatePortalDTOs {
     public record PlanRange(LocalDate from, LocalDate to) {
     }
 
-    /** One company and model to collect; {@code stateRegistration} only digits (the NFC-e requires it). */
+    /**
+     * One company and model to collect; {@code stateRegistration} only digits (the NFC-e requires it). {@code discovery}:
+     * the model has no history (PES-RN-21) - weekly ranges at the end of the queue; it never makes the mode CATCH_UP.
+     */
     public record PlanItem(UUID companyId, String companyName, String cnpj, String stateRegistration, String model,
-                           String preferredGranularity, List<PlanRange> ranges, int pendingDays, String channelStatus) {
+                           String preferredGranularity, List<PlanRange> ranges, int pendingDays, String channelStatus,
+                           boolean discovery) {
     }
 
     public record PlanTotals(int pendingDays, int estimatedRequests) {

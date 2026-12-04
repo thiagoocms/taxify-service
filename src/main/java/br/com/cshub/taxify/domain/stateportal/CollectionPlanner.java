@@ -81,6 +81,31 @@ public final class CollectionPlanner {
         return new Plan(group(days, preferred), pending.size(), pendingRanges, preferred);
     }
 
+    /**
+     * PES-RN-21 (correção do QA, 04/12): a model of an eligible company without any history (no outgoing note in 90 days
+     * from any origin, no import) still enters the plan, so notes that exist only in the e-Fisco are found - but weekly:
+     * only the PENDING days of the window, grouped by week, and only once a week has piled up (7 pending days, or a
+     * pending day older than 7 days). No re-reading, never in the smaller round (INTRADAY). The first note found gives the
+     * model a coverage, and from then on it follows {@link #plan} (the normal rhythm).
+     */
+    public static Plan discovery(Map<LocalDate, DayRow> rows, LocalDate today, int initialLoadDays, CollectionRunType runType) {
+        LocalDate yesterday = today.minusDays(1);
+        TreeSet<LocalDate> pending = new TreeSet<>();
+        for (LocalDate day = today.minusDays(initialLoadDays); !day.isAfter(yesterday); day = day.plusDays(1)) {
+            DayRow row = rows.get(day);
+            if (row == null || row.status() == CollectionDayStatus.PENDING) {
+                pending.add(day);
+            }
+        }
+        List<Range> pendingRanges = group(pending, CollectionGranularity.WEEK);
+        boolean weekPiledUp = pending.size() >= WEEK_DAYS
+                || (!pending.isEmpty() && pending.first().isBefore(today.minusDays(WEEK_DAYS)));
+        if (runType == CollectionRunType.INTRADAY || !weekPiledUp) {
+            return new Plan(List.of(), pending.size(), pendingRanges, CollectionGranularity.WEEK);
+        }
+        return new Plan(pendingRanges, pending.size(), pendingRanges, CollectionGranularity.WEEK);
+    }
+
     /** PES-RN-20a: a company that had to go down starts at the level that worked (DAY or HALF_DAY → by day). */
     static CollectionGranularity preferred(Map<LocalDate, DayRow> rows) {
         CollectionGranularity finest = CollectionGranularity.WEEK;

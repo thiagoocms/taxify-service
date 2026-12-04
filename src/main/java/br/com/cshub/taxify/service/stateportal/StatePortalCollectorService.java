@@ -149,7 +149,7 @@ public class StatePortalCollectorService implements StatePortalRunLink {
                     messageService.getMessage("error.stateportal.collector.linked.list.missing"));
         }
         Built built = build(firmId, snapshot, today, runType, requireLinked);
-        boolean catchUp = built.items.stream().anyMatch(item -> item.pendingDays() > 0);
+        boolean catchUp = built.items.stream().anyMatch(item -> !item.discovery() && item.pendingDays() > 0);
         CollectionPhase phase = catchUp ? CollectionPhase.INITIAL_LOAD : CollectionPhase.ROUTINE;
         CollectionScheduleMode mode = catchUp ? CollectionScheduleMode.CATCH_UP : CollectionScheduleMode.NORMAL;
         UUID runId = UUID.randomUUID();
@@ -157,7 +157,7 @@ public class StatePortalCollectorService implements StatePortalRunLink {
                 runType.name(), planItems(built.items), now)) {
             throw runActive(repository.activeRun(firmId).orElse(null));
         }
-        int pendingDays = built.items.stream().mapToInt(PlanItem::pendingDays).sum();
+        int pendingDays = built.items.stream().filter(item -> !item.discovery()).mapToInt(PlanItem::pendingDays).sum();
         log.info("stateportal.collector.plan run={} firm={} user={} runType={} mode={} items={} pendingDays={}"
                 + " estimatedRequests={}", runId, firmId, user.getId(), runType, mode, built.items.size(), pendingDays,
                 built.estimatedRequests);
@@ -191,7 +191,7 @@ public class StatePortalCollectorService implements StatePortalRunLink {
         StatePortalScope.Snapshot snapshot = scope.load(firmId, null, null);
         boolean requireLinked = properties.getCollector().isRequireLinkedList();
         Built built = build(firmId, snapshot, today, CollectionRunType.MAIN, requireLinked && snapshot.linkedReadAt() != null);
-        int pendingDays = built.items.stream().mapToInt(PlanItem::pendingDays).sum();
+        int pendingDays = built.items.stream().filter(item -> !item.discovery()).mapToInt(PlanItem::pendingDays).sum();
         if (pendingDays == 0) {
             return new CollectorStatus(offset(last.orElse(null)), hours, hours != null && hours > staleHours, staleHours,
                     CollectionScheduleMode.NORMAL.name(), null);
@@ -233,27 +233,32 @@ public class StatePortalCollectorService implements StatePortalRunLink {
             for (StatePortalScope.ModelView model : company.models()) {
                 Map<LocalDate, CollectionPlanner.DayRow> companyRows =
                         rows.getOrDefault(StatePortalCompanyRepository.key(company.row().companyId(), model.model()), Map.of());
-                // a model the company does not issue has nothing to collect (no outgoing note in 90 days, no import yet)
-                if (model.outbound() == null && model.coverage() == null && companyRows.isEmpty()) {
-                    skipped.merge("NO_RECENT_EMISSION", 1, Integer::sum);
-                    continue;
-                }
                 if ("65".equals(model.model()) && company.stateRegistration() == null) {
                     skipped.merge("NO_STATE_REGISTRATION", 1, Integer::sum);
                     continue;
                 }
-                CollectionPlanner.Plan plan = CollectionPlanner.plan(companyRows, today,
-                        properties.getCollector().getInitialLoadDays(), properties.getCollector().getRereadDays(), runType);
+                // PES-RN-21: a model without any history (no outgoing note in 90 days, no import) is still searched, so
+                // the notes that exist only in the e-Fisco are found - weekly and at the end of the queue (discovery)
+                boolean discovery = model.outbound() == null && model.coverage() == null;
+                CollectionPlanner.Plan plan = discovery
+                        ? CollectionPlanner.discovery(companyRows, today, properties.getCollector().getInitialLoadDays(), runType)
+                        : CollectionPlanner.plan(companyRows, today, properties.getCollector().getInitialLoadDays(),
+                        properties.getCollector().getRereadDays(), runType);
                 if (plan.empty()) {
+                    if (discovery) {
+                        skipped.merge("NO_RECENT_EMISSION", 1, Integer::sum);
+                    }
                     continue;
                 }
-                estimated += CollectionPlanner.estimateRequests(plan.pendingRanges(),
-                        model.outbound() == null ? 0 : model.outbound().recentNotes());
+                if (!discovery) {
+                    estimated += CollectionPlanner.estimateRequests(plan.pendingRanges(),
+                            model.outbound() == null ? 0 : model.outbound().recentNotes());
+                }
                 PlanItem item = new PlanItem(company.row().companyId(), company.row().name(), company.row().cnpj(),
                         company.stateRegistration(), model.model(), plan.preferred().name(),
                         plan.ranges().stream().map(r -> new PlanRange(r.from(), r.to())).toList(), plan.pendingDays(),
-                        model.status().name());
-                int rank = model.status() == StatePortalChannelStatus.NEVER_IMPORTED ? 0
+                        model.status().name(), discovery);
+                int rank = discovery ? 3 : model.status() == StatePortalChannelStatus.NEVER_IMPORTED ? 0
                         : model.status() == StatePortalChannelStatus.STALE ? 1 : 2;
                 ("65".equals(model.model()) ? nfce : nfe).add(new Candidate(item, rank, company.row().name()));
             }
@@ -264,15 +269,23 @@ public class StatePortalCollectorService implements StatePortalRunLink {
         nfe.sort(order);
         nfce.sort(order);
         List<PlanItem> items = new ArrayList<>(nfe.size() + nfce.size());
+        // the models with history first (NF-e and NFC-e interleaved), the discovery ones (rank 3) only at the end
+        interleave(items, nfe.stream().filter(c -> c.rank() < 3).map(Candidate::item).toList(),
+                nfce.stream().filter(c -> c.rank() < 3).map(Candidate::item).toList());
+        interleave(items, nfe.stream().filter(c -> c.rank() == 3).map(Candidate::item).toList(),
+                nfce.stream().filter(c -> c.rank() == 3).map(Candidate::item).toList());
+        return new Built(items, estimated, skipped);
+    }
+
+    private static void interleave(List<PlanItem> target, List<PlanItem> nfe, List<PlanItem> nfce) {
         for (int i = 0; i < Math.max(nfe.size(), nfce.size()); i++) {
             if (i < nfe.size()) {
-                items.add(nfe.get(i).item());
+                target.add(nfe.get(i));
             }
             if (i < nfce.size()) {
-                items.add(nfce.get(i).item());
+                target.add(nfce.get(i));
             }
         }
-        return new Built(items, estimated, skipped);
     }
 
     private Schedule schedule(CollectionScheduleMode mode, CollectionRunType runType) {

@@ -226,7 +226,26 @@ class StatePortalIntegrationTest {
         assertThat(plan.get("items")).anySatisfy(item -> {
             assertThat(item.get("companyId").asText()).isEqualTo(alfa);
             assertThat(item.get("model").asText()).isEqualTo("55");
+            assertThat(item.get("discovery").asBoolean()).isFalse();
         });
+        // PES-RN-21 (QA 04/12): Beta has no history and still enters, weekly and after every model with history
+        List<JsonNode> items = new ArrayList<>();
+        plan.get("items").forEach(items::add);
+        assertThat(items).anySatisfy(item -> {
+            assertThat(item.get("companyId").asText()).isEqualTo(beta);
+            assertThat(item.get("discovery").asBoolean()).isTrue();
+            assertThat(item.get("preferredGranularity").asText()).isEqualTo("WEEK");
+        });
+        int lastWithHistory = -1;
+        int firstDiscovery = items.size();
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).get("discovery").asBoolean()) {
+                firstDiscovery = Math.min(firstDiscovery, i);
+            } else {
+                lastWithHistory = i;
+            }
+        }
+        assertThat(lastWithHistory).isLessThan(firstDiscovery);
         MvcResult second = call(auth(get(SP + "/PE/collection-plan"), admin));
         assertThat(status(second)).isEqualTo(409);
         assertThat(code(second)).isEqualTo("error.stateportal.collector.run.active");

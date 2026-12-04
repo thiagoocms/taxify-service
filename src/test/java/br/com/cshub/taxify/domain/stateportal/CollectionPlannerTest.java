@@ -88,6 +88,25 @@ class CollectionPlannerTest {
         assertThat(CollectionPlanner.estimatedFinish(TODAY, 10, 0, 0)).isNull();
     }
 
+    @Test
+    void pes21AModelWithoutHistoryIsSearchedWeeklyNeverDaily() {
+        // never searched: the whole window, by week
+        CollectionPlanner.Plan first = CollectionPlanner.discovery(Map.of(), TODAY, 56, CollectionRunType.MAIN);
+        assertThat(first.ranges()).hasSize(8).allMatch(range -> range.days() == 7);
+        assertThat(first.preferred()).isEqualTo(CollectionGranularity.WEEK);
+
+        // searched until 3 days ago (nothing found): waits for a week to pile up, no daily re-reading
+        Map<LocalDate, CollectionPlanner.DayRow> rows = done(TODAY.minusDays(56), TODAY.minusDays(4), CollectionGranularity.WEEK);
+        assertThat(CollectionPlanner.discovery(rows, TODAY, 56, CollectionRunType.MAIN).empty()).isTrue();
+
+        // a week piled up: one weekly query
+        Map<LocalDate, CollectionPlanner.DayRow> week = done(TODAY.minusDays(56), TODAY.minusDays(8), CollectionGranularity.WEEK);
+        assertThat(CollectionPlanner.discovery(week, TODAY, 56, CollectionRunType.MAIN).ranges())
+                .containsExactly(new CollectionPlanner.Range(TODAY.minusDays(7), TODAY.minusDays(1)));
+        // never in the smaller round
+        assertThat(CollectionPlanner.discovery(Map.of(), TODAY, 56, CollectionRunType.INTRADAY).empty()).isTrue();
+    }
+
     private static Map<LocalDate, CollectionPlanner.DayRow> done(LocalDate from, LocalDate to, CollectionGranularity granularity) {
         Map<LocalDate, CollectionPlanner.DayRow> rows = new HashMap<>();
         for (LocalDate day = from; !day.isAfter(to); day = day.plusDays(1)) {
