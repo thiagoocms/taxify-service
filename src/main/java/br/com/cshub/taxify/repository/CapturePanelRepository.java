@@ -331,7 +331,8 @@ public class CapturePanelRepository {
                     .append(distinct("s.source = 'SIEG' AND s.retrieval_mode = 'NSU'", "sieg_nsu"))
                     .append(distinct("s.source = 'SEFAZ_DFE'", "sefaz")).append(distinct("s.source = 'NFSE_ADN'", "adn"))
                     .append(distinct("s.source = 'UPLOAD'", "upload"))
-                    .append(distinct("s.source NOT IN ('SIEG', 'SEFAZ_DFE', 'NFSE_ADN', 'UPLOAD')"
+                    .append(distinct("s.source = 'STATE_PORTAL_PE'", "state_portal_pe"))
+                    .append(distinct("s.source NOT IN ('SIEG', 'SEFAZ_DFE', 'NFSE_ADN', 'UPLOAD', 'STATE_PORTAL_PE')"
                             + " OR (s.source = 'SIEG' AND (s.retrieval_mode IS NULL OR s.retrieval_mode NOT IN ('PERIOD', 'NSU')))", "other"))
                     .append(" COUNT(DISTINCT CASE WHEN s.source = 'SIEG' THEN d.id END) AS sieg_any FROM fiscal_documents d"
                             + " LEFT JOIN fiscal_document_sources s ON s.document_id = d.id WHERE d.company_id = :companyId"
@@ -347,6 +348,7 @@ public class CapturePanelRepository {
             by.put(CaptureCompletenessRules.Origin.SEFAZ, rs.getInt("sefaz"));
             by.put(CaptureCompletenessRules.Origin.ADN, rs.getInt("adn"));
             by.put(CaptureCompletenessRules.Origin.UPLOAD, rs.getInt("upload"));
+            by.put(CaptureCompletenessRules.Origin.STATE_PORTAL_PE, rs.getInt("state_portal_pe"));
             by.put(CaptureCompletenessRules.Origin.OTHER, rs.getInt("other"));
             return new WindowOrigins(rs.getInt("w"), CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")),
                     roleOf(rs.getString("company_role")), by, rs.getInt("sieg_any"));

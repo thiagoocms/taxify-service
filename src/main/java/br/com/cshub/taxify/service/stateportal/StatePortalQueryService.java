@@ -228,11 +228,11 @@ public class StatePortalQueryService {
 
     /**
      * The panel channel of the page's companies of one firm (never on the platform view, F1-RN-15); empty when the import
-     * is off for the firm.
+     * is off for the firm. {@code companyIds} null = every company of the firm.
      */
     public Map<UUID, ChannelView> channels(UUID firmId, Set<UUID> companyIds) {
         Map<UUID, ChannelView> result = new HashMap<>();
-        if (firmId == null || companyIds.isEmpty() || !access.importEnabledFor(firmId)) {
+        if (firmId == null || (companyIds != null && companyIds.isEmpty()) || !access.importEnabledFor(firmId)) {
             return result;
         }
         for (StatePortalScope.CompanyView company : scope.load(firmId, null, companyIds).companies()) {

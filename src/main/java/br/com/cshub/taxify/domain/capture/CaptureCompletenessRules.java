@@ -39,7 +39,7 @@ public final class CaptureCompletenessRules {
     /** Why a line has no reference (a closed list: the front and the memory choose the text from it). */
     public enum ReasonCode { NOT_USING_SIEG, NO_COUNT, OTHER_VERIFICATION, INCOMPLETE_SUM, DIFFERENT_WINDOWS }
 
-    public enum Origin { SIEG_PERIOD, SIEG_NSU, SEFAZ, ADN, UPLOAD, OTHER }
+    public enum Origin { SIEG_PERIOD, SIEG_NSU, SEFAZ, ADN, UPLOAD, STATE_PORTAL_PE, OTHER }
 
     public enum SignalChannel { SIEG_NSU, SEFAZ, SEFAZ_CTE }
 

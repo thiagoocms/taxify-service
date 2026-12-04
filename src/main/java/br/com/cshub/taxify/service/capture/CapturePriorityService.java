@@ -42,6 +42,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import br.com.cshub.taxify.service.stateportal.StatePortalSyncNowLine;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -119,12 +120,16 @@ public class CapturePriorityService {
      */
     private CapturePriorityResponseDTO requestAllSources(Company company, boolean platform, User user) {
         SiegDecision sieg = decideSieg(company, platform, user);
-        List<SyncNowSourceDTO> sources = new ArrayList<>(4);
+        List<SyncNowSourceDTO> sources = new ArrayList<>(5);
         sources.add(sieg.line());
         sources.addAll(syncNowDispatcher.dispatch(company));
-        log.info("capture.syncnow.requested company={} firm={} by={} scope={} sieg={} sefazNfe={} sefazCte={} adn={}",
+        // spec 2026-12-04: the state portal line (always NOT_APPLICABLE), only with the import on for the firm
+        Optional<SyncNowSourceDTO> statePortal = statePortalLine == null ? Optional.empty() : statePortalLine.line(company);
+        statePortal.ifPresent(sources::add);
+        log.info("capture.syncnow.requested company={} firm={} by={} scope={} sieg={} sefazNfe={} sefazCte={} adn={} statePortal={}",
                 company.getId(), company.getAccountingFirm().getId(), user.getId(), platform ? "platform" : "firm",
-                sources.get(0).status(), sources.get(1).status(), sources.get(2).status(), sources.get(3).status());
+                sources.get(0).status(), sources.get(1).status(), sources.get(2).status(), sources.get(3).status(),
+                statePortal.map(SyncNowSourceDTO::status).orElse(null));
         if (sources.stream().allMatch(SyncNowSourceDTO::notApplicable)) {
             throw new ConflictException("error.capture.syncnow.nothing.applicable",
                     messageService.getMessage("error.capture.syncnow.nothing.applicable"), Map.of("sources", sources));
@@ -250,6 +255,14 @@ public class CapturePriorityService {
     public void setSyncNowAllSources(SyncNowDispatcher syncNowDispatcher, CaptureSourceEligibility syncNowEligibility) {
         this.syncNowDispatcher = syncNowDispatcher;
         this.syncNowEligibility = syncNowEligibility;
+    }
+
+    /** Spec 2026-12-04: the state portal line; null = none (tests built without it). */
+    private StatePortalSyncNowLine statePortalLine;
+
+    @Autowired(required = false)
+    public void setStatePortalSyncNowLine(StatePortalSyncNowLine statePortalLine) {
+        this.statePortalLine = statePortalLine;
     }
 
     @Autowired(required = false)

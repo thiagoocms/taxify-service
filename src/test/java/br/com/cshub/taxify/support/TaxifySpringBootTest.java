@@ -39,7 +39,7 @@ import java.lang.annotation.Target;
         "taxify.saas.purge-enabled=false", "taxify.saas.trial-notice-enabled=false", "taxify.saas.access-enabled=false",
         "taxify.pendency-alerts.enabled=false", "taxify.password.reset-purge-enabled=false",
         "taxify.capture-priority.purge-enabled=false", "taxify.sieg-nsu.parallel-check.enabled=false",
-        "taxify.assessment-summary.maintenance-enabled=false",
+        "taxify.assessment-summary.maintenance-enabled=false", "taxify.state-portal.maintenance-enabled=false",
         // the XML files written by the tests stay inside target/
         "fiscal-xml.sync.storage-path=target/qa-fiscal-xml"
 })

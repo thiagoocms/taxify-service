@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.dto.capture;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.LocalDate;
@@ -25,7 +26,20 @@ public record CaptureCompanyDTO(UUID companyId, String companyName, String estab
 
     /** {@code SEFAZ_CTE}: the CT-e of the SEFAZ (CTD-RN-21, additive) - the same {@link Direct}. */
     public record Channels(@JsonProperty("SIEG") Sieg sieg, @JsonProperty("SEFAZ") Direct sefaz,
-                           @JsonProperty("ADN") Direct adn, @JsonProperty("SEFAZ_CTE") Direct sefazCte) {
+                           @JsonProperty("ADN") Direct adn, @JsonProperty("SEFAZ_CTE") Direct sefazCte,
+                           @JsonProperty("STATE_PORTAL") @JsonInclude(JsonInclude.Include.NON_NULL) StatePortal statePortal) {
+
+        public Channels(Sieg sieg, Direct sefaz, Direct adn, Direct sefazCte) {
+            this(sieg, sefaz, adn, sefazCte, null);
+        }
+    }
+
+    /**
+     * The state portal channel (spec 2026-12-04, 6.4), only with the import on for the firm: {@code status} NEVER_IMPORTED,
+     * STALE, COVERED, NO_RECENT_EMISSION, NOT_LINKED or NOT_APPLICABLE (then {@code reason}); {@code mode} ASSISTED.
+     */
+    public record StatePortal(String status, String reason, String providerKey, String mode, LocalDate coveredUntil,
+                              Long daysWithoutImport) {
     }
 
     /**

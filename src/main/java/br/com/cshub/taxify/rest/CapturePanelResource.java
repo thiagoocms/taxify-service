@@ -54,6 +54,8 @@ public class CapturePanelResource {
      * @param busca              parte do nome da empresa (sem diferenciar maiúsculas e acentos)
      * @param missingCertificate só as empresas com SEFAZ ou ADN sem certificado A1 (NOT_CONFIGURED); com {@code canal},
      *                           só aquele canal. Com {@code canal=SIEG} ou com {@code situacao}: 400 (CNC-RN-08)
+     * @param statePortalStatus  spec 2026-12-04: situações do canal STATE_PORTAL (NEVER_IMPORTED, STALE, COVERED,
+     *                           NO_RECENT_EMISSION, NOT_LINKED, NOT_APPLICABLE); ignorado com a importação desligada
      * @param sort               status (padrão), name ou nextAttempt
      */
     @GetMapping
@@ -64,11 +66,13 @@ public class CapturePanelResource {
                                                          @RequestParam(defaultValue = "false") boolean incluirInativas,
                                                          @RequestParam(defaultValue = "false") boolean missingCertificate,
                                                          @RequestParam(required = false) List<String> completude,
+                                                         @RequestParam(required = false) List<String> statePortalStatus,
                                                          @RequestParam(required = false) String sort,
                                                          @RequestParam(defaultValue = "0") int page,
                                                          @RequestParam(defaultValue = "50") int size) {
         return ResponseEntity.ok(queryService.firmPanel(
-                validation.check(situacao, canal, tipo, busca, incluirInativas, sort, page, size, missingCertificate, completude)));
+                validation.check(situacao, canal, tipo, busca, incluirInativas, sort, page, size, missingCertificate, completude,
+                        statePortalStatus)));
     }
 
     /** O detalhe da empresa (CP-RN-09); empresa de outro escritório ou fora da carteira: 404. */

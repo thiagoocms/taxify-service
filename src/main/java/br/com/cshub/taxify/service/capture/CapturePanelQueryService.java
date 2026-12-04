@@ -46,6 +46,8 @@ import br.com.cshub.taxify.service.capture.CaptureSituationRules.StageFacts;
 import br.com.cshub.taxify.service.capture.CaptureSituationRules.Verdict;
 import br.com.cshub.taxify.service.firmaccess.FirmAccess;
 import br.com.cshub.taxify.service.firmaccess.FirmAccessService;
+import br.com.cshub.taxify.service.stateportal.StatePortalQueryService;
+import br.com.cshub.taxify.enumerated.StatePortalChannelStatus;
 import br.com.cshub.taxify.validation.CapturePanelValidation.Filter;
 import br.com.cshub.taxify.validation.CapturePanelValidation.ItemType;
 import org.slf4j.Logger;
@@ -113,13 +115,14 @@ public class CapturePanelQueryService {
     private final MessageService messageService;
     private final Clock clock;
     private final CapturePanelCompleteness completeness;
+    private final StatePortalQueryService statePortal;
 
     public CapturePanelQueryService(CapturePanelRepository panelRepository, CapturePriorityRequestRepository priorityRepository,
                                     CaptureEntitlement entitlement, FirmAccessService firmAccessService,
                                     CurrentUserService currentUserService, CapturePanelProperties panelProperties,
                                     CapturePriorityProperties priorityProperties, FiscalXmlSyncProperties syncProperties,
                                     SefazProperties sefazProperties, MessageService messageService, Clock clock,
-                                    CapturePanelCompleteness completeness) {
+                                    CapturePanelCompleteness completeness, StatePortalQueryService statePortal) {
         this.panelRepository = panelRepository;
         this.priorityRepository = priorityRepository;
         this.entitlement = entitlement;
@@ -132,6 +135,7 @@ public class CapturePanelQueryService {
         this.messageService = messageService;
         this.clock = clock;
         this.completeness = completeness;
+        this.statePortal = statePortal;
     }
 
     /** Quem consulta: o escritório (null = plataforma, todos), a carteira (null = sem) e se é a visão da plataforma. */
@@ -233,6 +237,8 @@ public class CapturePanelQueryService {
         // spec 2026-11-30: the completeness cards, on the same base as the situation ones (null with the key off)
         Map<String, Long> completenessSummary = context.completenessLoaded == null ? null
                 : CapturePanelCompleteness.summary(inScope.stream().map(Evaluated::completenessStatus).filter(Objects::nonNull).toList());
+        Long statePortalStale = context.statePortal == null ? null : inScope.stream()
+                .filter(item -> statePortalStatus(item, context) == StatePortalChannelStatus.STALE).count();
 
         CapturePanelResponseDTO.Queue queue = queueDto(context, scope, neverAttempted);
         logLate(context, scope, inScope, queue);
@@ -248,7 +254,7 @@ public class CapturePanelQueryService {
         return new CapturePanelResponseDTO(
                 new CapturePanelResponseDTO.Summary(byStatus,
                         new CapturePanelResponseDTO.MissingCertificate(missingCompanies, missingSefaz, missingAdn, missingCte), offset(lastAttempt),
-                        completenessSummary),
+                        completenessSummary, statePortalStale),
                 queue,
                 new CapturePanelResponseDTO.Page(content, filtered.size(), totalPages, filter.page(), filter.size()),
                 priorityProperties.isAllSourcesEnabled());
@@ -357,6 +363,10 @@ public class CapturePanelQueryService {
             Set<UUID> rowFirms = new HashSet<>();
             rows.forEach(row -> rowFirms.add(row.firmId()));
             context.completenessLoaded = completeness.load(scope.firmId(), scope.portfolioUserId(), onlyCompany, rowFirms, now);
+        }
+        // spec 2026-12-04 (6.4): the state portal channel, of one firm only (never on the platform view)
+        if (!scope.platform() && statePortal.channelShown(scope.firmId())) {
+            context.statePortal = statePortal.channels(scope.firmId(), onlyCompany == null ? null : Set.of(onlyCompany));
         }
 
         // certificates of the root (own or head office) and the stages
@@ -655,7 +665,23 @@ public class CapturePanelQueryService {
         if (filter.search() != null && !item.normalizedName.contains(normalize(filter.search()))) {
             return false;
         }
+        // spec 2026-12-04: ignored with the import off
+        if (context.statePortal != null && !filter.statePortalStatuses().isEmpty()
+                && !filter.statePortalStatuses().contains(statePortalStatus(item, context))) {
+            return false;
+        }
         return true;
+    }
+
+    private static StatePortalChannelStatus statePortalStatus(Evaluated item, Context context) {
+        StatePortalQueryService.ChannelView view = context.statePortal == null ? null : context.statePortal.get(item.row.companyId());
+        return view == null ? null : view.status();
+    }
+
+    private static CaptureCompanyDTO.StatePortal statePortalDto(Evaluated item, Context context) {
+        StatePortalQueryService.ChannelView view = context.statePortal == null ? null : context.statePortal.get(item.row.companyId());
+        return view == null ? null : new CaptureCompanyDTO.StatePortal(view.status().name(), view.reason(), view.providerKey(),
+                view.mode(), view.coveredUntil(), view.daysWithoutImport());
     }
 
     /** SEFAZ, ADN or SEFAZ_CTE without the A1 of the company or of the head office (CNC-RN-07, 08; CTD-RN-21); SIEG never. */
@@ -835,7 +861,7 @@ public class CapturePanelQueryService {
                 directDto(item.adnVerdict, item.adnFacts, item.certificate, row, offset(jvmToRecife(row.adnLastRunAt())),
                         row.adnLastStatus(), offset(jvmToRecife(row.adnNextQueryAt())), context),
                 directDto(item.cteVerdict, item.cteFacts, item.certificate, row, offset(row.cteLastRunAt()), row.cteLastStatus(),
-                        offset(row.cteNextQueryAt()), context));
+                        offset(row.cteNextQueryAt()), context), statePortalDto(item, context));
         String statusReason = text(item.overall.reason());
         return new CaptureCompanyDTO(row.companyId(), row.name(), establishment(row.document()), row.active(),
                 scope.platform() ? row.firmId() : null, scope.platform() ? row.firmName() : null,
@@ -1312,6 +1338,8 @@ public class CapturePanelQueryService {
         final List<Evaluated> evaluated = new ArrayList<>();
         /** The completeness data of the scope; null when off or when its queries failed. */
         CapturePanelCompleteness.Loaded completenessLoaded;
+        /** Spec 2026-12-04: the state portal channel per company; null when the import is off for the firm or platform view. */
+        Map<UUID, StatePortalQueryService.ChannelView> statePortal;
 
         Context(LocalDateTime now, CaptureSituationRules.Clock rulesClock, Scope scope, List<QueueRow> eligible,
                 Map<UUID, CapturePriorityRequest> openByCompany, Map<UUID, Integer> priorityPosition,

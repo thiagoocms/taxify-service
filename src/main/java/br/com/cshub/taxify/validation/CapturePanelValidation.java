@@ -8,6 +8,7 @@ import br.com.cshub.taxify.enumerated.CaptureSituation;
 import br.com.cshub.taxify.exception.BadRequestException;
 import org.springframework.stereotype.Component;
 
+import br.com.cshub.taxify.enumerated.StatePortalChannelStatus;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -39,7 +40,14 @@ public class CapturePanelValidation {
      */
     public record Filter(Set<CaptureSituation> situations, CaptureChannel channel, ItemType type, String search,
                          boolean includeInactive, Sort sort, int page, int size, boolean missingCertificate,
-                         Set<CaptureCompletenessRules.Status> completeness) {
+                         Set<CaptureCompletenessRules.Status> completeness, Set<StatePortalChannelStatus> statePortalStatuses) {
+
+        public Filter(Set<CaptureSituation> situations, CaptureChannel channel, ItemType type, String search,
+                      boolean includeInactive, Sort sort, int page, int size, boolean missingCertificate,
+                      Set<CaptureCompletenessRules.Status> completeness) {
+            this(situations, channel, type, search, includeInactive, sort, page, size, missingCertificate, completeness,
+                    EnumSet.noneOf(StatePortalChannelStatus.class));
+        }
     }
 
     /** Bigger than any real scope (thousands of companies): a nonsense page is a 400, never a 500. */
@@ -60,6 +68,16 @@ public class CapturePanelValidation {
 
     public Filter check(List<String> situations, String channel, String type, String search, boolean includeInactive,
                         String sort, int page, int size, boolean missingCertificate, List<String> completeness) {
+        return check(situations, channel, type, search, includeInactive, sort, page, size, missingCertificate, completeness, null);
+    }
+
+    /**
+     * @param statePortalStatus spec 2026-12-04 (6.4): the state portal channel's statuses ({@code ?statePortalStatus=});
+     *                          with {@code canal=STATE_PORTAL}, {@code situacao} and {@code missingCertificate} are 400
+     */
+    public Filter check(List<String> situations, String channel, String type, String search, boolean includeInactive,
+                        String sort, int page, int size, boolean missingCertificate, List<String> completeness,
+                        List<String> statePortalStatus) {
         if (page < 0 || page > MAX_PAGE || size < 1 || size > properties.getMaxPageSize()) {
             throw badRequest();
         }
@@ -73,11 +91,16 @@ public class CapturePanelValidation {
         if (missingCertificate && (!parsed.isEmpty() || parsedChannel == CaptureChannel.SIEG)) {
             throw badRequest();
         }
+        // spec 2026-12-04: the state portal channel has its own statuses and needs no certificate
+        if (parsedChannel == CaptureChannel.STATE_PORTAL && (!parsed.isEmpty() || missingCertificate)) {
+            throw badRequest();
+        }
         return new Filter(parsed, parsedChannel, blank(type) ? null : parse(ItemType.class, type), term, includeInactive,
                 blank(sort) ? Sort.STATUS : parseSort(sort), page, size, missingCertificate,
                 // spec 2026-11-30: with the key off the parameter is ignored, whatever it holds
                 properties.isCompletenessEnabled() ? parseAll(CaptureCompletenessRules.Status.class, completeness)
-                        : EnumSet.noneOf(CaptureCompletenessRules.Status.class));
+                        : EnumSet.noneOf(CaptureCompletenessRules.Status.class),
+                parseAll(StatePortalChannelStatus.class, statePortalStatus));
     }
 
     /** ?x=A,B or ?x=A&x=B: every value must be of the enum, else 400. */

@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.dto.capture;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -24,8 +25,15 @@ public record CapturePanelResponseDTO(Summary summary, Queue queue, Page page, b
      * empresa atendida do escopo (CP-RN-12). {@code completeness} (spec 2026-11-30): COMPLETE, MISSING, NOT_GUARANTEED and
      * NO_REFERENCE on the same base as {@code byStatus}; null with the completeness off.
      */
+    /** {@code statePortalStale} (spec 2026-12-04, 6.4): companies with the state portal channel STALE; absent when off. */
     public record Summary(Map<String, Long> byStatus, MissingCertificate missingCertificate, OffsetDateTime lastAttemptAt,
-                          Map<String, Long> completeness) {
+                          Map<String, Long> completeness,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) Long statePortalStale) {
+
+        public Summary(Map<String, Long> byStatus, MissingCertificate missingCertificate, OffsetDateTime lastAttemptAt,
+                       Map<String, Long> completeness) {
+            this(byStatus, missingCertificate, lastAttemptAt, completeness, null);
+        }
     }
 
     /**
