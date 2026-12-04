@@ -121,9 +121,23 @@ public class StatePortalCollectorRepository {
     /** 6.6: the block granted and the requests used since the last call. */
     public void addQuota(UUID runId, int granted, int used, LocalDateTime now) {
         jdbc.update("UPDATE state_portal_collection_runs SET granted = granted + :granted, requests = requests + :used,"
+                        + " quota_day_granted = CASE WHEN :granted = 0 THEN quota_day_granted"
+                        + " WHEN quota_day = :day THEN quota_day_granted + :granted ELSE :granted END,"
+                        + " quota_day = CASE WHEN :granted = 0 THEN quota_day ELSE :day END,"
                         + " heartbeat_at = :now WHERE id = :id",
                 new MapSqlParameterSource("id", runId.toString()).addValue("granted", granted).addValue("used", used)
-                        .addValue("now", Timestamp.valueOf(now)));
+                        .addValue("now", Timestamp.valueOf(now)).addValue("day", Date.valueOf(now.toLocalDate())));
+    }
+
+    /** The day of the run's last granted block and how much was granted on it (null day = nothing granted). */
+    public record QuotaDay(LocalDate day, int granted) {
+    }
+
+    public QuotaDay quotaDay(UUID runId) {
+        return jdbc.query("SELECT quota_day, quota_day_granted FROM state_portal_collection_runs WHERE id = :id",
+                new MapSqlParameterSource("id", runId.toString()), (rs, i) -> new QuotaDay(
+                        rs.getDate("quota_day") == null ? null : rs.getDate("quota_day").toLocalDate(),
+                        rs.getInt("quota_day_granted"))).stream().findFirst().orElse(new QuotaDay(null, 0));
     }
 
     public void addDaysDone(UUID runId, int days) {

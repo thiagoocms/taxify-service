@@ -24,6 +24,10 @@ public class V91_74__StatePortalCollectionRuns extends TableMigration {
         column("http_status", "int");
         column("requests", "int not null default 0");
         column("granted", "int not null default 0");
+        // the day (Recife) of the last block granted and how much of the run's quota was granted on it: the finish gives
+        // the unused quota back to that day, never to the day the run ends (a run across midnight)
+        column("quota_day", "date");
+        column("quota_day_granted", "int not null default 0");
         column("captchas", "int not null default 0");
         column("queries", "int not null default 0");
         column("pages", "int not null default 0");

@@ -361,6 +361,63 @@ class StatePortalIntegrationTest {
         assertThat(status(call(auth(get(SP + "/coverage"), admin)))).as("the user's token is untouched").isEqualTo(200);
     }
 
+    @Test
+    void theHeartbeatTheOwnerAndTheQuotaGivenBackToItsDay() throws Exception {
+        String admin = token("admin.a");
+        body(call(auth(upload("PE", zip(Map.of(key(ALFA, 51) + ".xml", note("55", ALFA, 51)))), admin)), 200);
+        user(firmA, "admin2.a", "ADMIN", null);
+        String run = body(call(auth(get(SP + "/PE/collection-plan"), admin)), 200).get("collectionRunId").asText();
+
+        // the extension waits for the captcha: requested=0 only moves the heartbeat, no quota is taken
+        jdbc.update("UPDATE state_portal_collection_runs SET heartbeat_at = ? WHERE id = ?",
+                Timestamp.valueOf(LocalDateTime.now(RECIFE).minusMinutes(4)), run);
+        JsonNode beat = body(call(auth(post(SP + "/collection-runs/" + run + "/quota").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"requested\":0}"), admin)), 200);
+        assertThat(beat.get("granted").asInt()).isZero();
+        assertThat(beat.get("requestsUsedToday").asInt()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM state_portal_collector_daily WHERE accounting_firm_id = ?",
+                Integer.class, firmA)).isZero();
+        // a new plan (another tab) does not abandon a run with a recent heartbeat
+        assertThat(code(call(auth(get(SP + "/PE/collection-plan"), admin)))).isEqualTo("error.stateportal.collector.run.active");
+        assertThat(jdbc.queryForObject("SELECT status FROM state_portal_collection_runs WHERE id = ?", String.class, run))
+                .isEqualTo("STARTED");
+
+        // another user of the same firm never reaches the run
+        String other = token("admin2.a");
+        assertThat(status(call(auth(post(SP + "/collection-runs/" + run + "/quota").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"requested\":5}"), other)))).isEqualTo(404);
+        assertThat(status(call(auth(post(SP + "/collection-runs/" + run + "/finish").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stopReason\":\"COMPLETED\"}"), other)))).isEqualTo(404);
+
+        // the quota granted "yesterday" goes back to yesterday, never to today
+        body(call(auth(post(SP + "/collection-runs/" + run + "/quota").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"requested\":20}"), admin)), 200);
+        LocalDate today = LocalDate.now(RECIFE);
+        jdbc.update("UPDATE state_portal_collector_daily SET day = ? WHERE accounting_firm_id = ?", Date.valueOf(today.minusDays(1)), firmA);
+        jdbc.update("UPDATE state_portal_collection_runs SET quota_day = ? WHERE id = ?", Date.valueOf(today.minusDays(1)), run);
+        jdbc.update("INSERT INTO state_portal_collector_daily (accounting_firm_id, day, requests) VALUES (?, ?, 7)", firmA,
+                Date.valueOf(today));
+        body(call(auth(post(SP + "/collection-runs/" + run + "/finish").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stopReason\":\"LOGGED_OUT\",\"requests\":5,\"unusedQuota\":15}"), admin)), 200);
+        assertThat(jdbc.queryForObject("SELECT requests FROM state_portal_collector_daily WHERE accounting_firm_id = ? AND day = ?",
+                Integer.class, firmA, Date.valueOf(today.minusDays(1)))).isEqualTo(5);
+        assertThat(jdbc.queryForObject("SELECT requests FROM state_portal_collector_daily WHERE accounting_firm_id = ? AND day = ?",
+                Integer.class, firmA, Date.valueOf(today))).isEqualTo(7);
+    }
+
+    @Test
+    void theFiscalOnlyAsksKeysOfHisPortfolio() throws Exception {
+        String fiscalToken = token("fiscal.a");
+        body(call(auth(upload("PE", zip(Map.of(key(ALFA, 61) + ".xml", note("55", ALFA, 61)))), fiscalToken)), 200);
+        String run = body(call(auth(get(SP + "/PE/collection-plan"), fiscalToken)), 200).get("collectionRunId").asText();
+        jdbc.update("DELETE FROM users_companies WHERE user_id = ?", fiscal);
+
+        MvcResult result = call(auth(post(SP + "/collection-runs/" + run + "/missing-keys").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"companyId\":\"" + alfa + "\",\"model\":\"55\",\"keys\":[\"" + key(ALFA, 61) + "\"]}"), fiscalToken));
+
+        assertThat(status(result)).as("out of the portfolio since the plan").isEqualTo(404);
+    }
+
     // ================================================================== fixtures
 
     private byte[] note(String model, String issuer, int number) {

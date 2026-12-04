@@ -294,7 +294,16 @@ public class StatePortalCollectorService implements StatePortalRunLink {
         int block = properties.getCollector().getQuotaBlock();
         int requested = request == null || request.requested() == null ? block : Math.max(0, Math.min(block, request.requested()));
         int usedSinceLast = request == null || request.usedSinceLast() == null ? 0 : Math.max(0, request.usedSinceLast());
+        int dailyLimit = properties.getCollector().dailyLimitOf(firmId);
         int perSession = properties.getCollector().getMaxRequestsPerSession();
+        if (requested == 0) {
+            // heartbeat only (the extension waits for the Fiscal's captcha or login, ~every 2 min): no quota is taken
+            repository.addQuota(runId, 0, usedSinceLast, now);
+            int usedToday = repository.usedOn(firmId, today);
+            return new QuotaResponse(0, Math.max(0, dailyLimit - usedToday),
+                    perSession > 0 ? Math.max(0, perSession - run.granted()) : null, usedToday, dailyLimit,
+                    run.requests() + usedSinceLast);
+        }
         Integer leftSession = perSession > 0 ? Math.max(0, perSession - run.granted()) : null;
         if (leftSession != null && leftSession == 0) {
             repository.addQuota(runId, 0, usedSinceLast, now);
@@ -302,7 +311,6 @@ public class StatePortalCollectorService implements StatePortalRunLink {
                     messageService.getMessage("error.stateportal.collector.session.limit"), Map.of("limit", perSession));
         }
         int wanted = leftSession == null ? requested : Math.min(requested, leftSession);
-        int dailyLimit = properties.getCollector().dailyLimitOf(firmId);
         int granted = repository.reserve(firmId, today, wanted, dailyLimit);
         repository.addQuota(runId, granted, usedSinceLast, now);
         int usedToday = repository.usedOn(firmId, today);
@@ -323,6 +331,7 @@ public class StatePortalCollectorService implements StatePortalRunLink {
             throw badRequest();
         }
         requireInPlan(run, request.companyId(), request.model());
+        requireInPortfolio(firmId, request.companyId());
         List<String> keys = request.keys() == null ? List.of() : request.keys();
         if (keys.size() > MAX_KEYS || keys.stream().anyMatch(key -> key == null || !key.matches("\\d{44}"))) {
             throw badRequest();
@@ -349,6 +358,7 @@ public class StatePortalCollectorService implements StatePortalRunLink {
             throw badRequest();
         }
         requireInPlan(run, request.companyId(), request.model());
+        requireInPortfolio(firmId, request.companyId());
         CollectionDayStatus status = parse(CollectionDayStatus.class, request.status(), null);
         if (status == null || status == CollectionDayStatus.PENDING) {
             throw badRequest();
@@ -391,7 +401,7 @@ public class StatePortalCollectorService implements StatePortalRunLink {
     public CollectionRun finish(UUID runId, FinishRequest request) {
         UUID firmId = firm();
         access.requireCollector(firmId);
-        RunRow run = repository.findRun(firmId, runId).orElseThrow(this::runNotFound);
+        RunRow run = ownRun(firmId, runId);
         if (!"STARTED".equals(run.status())) {
             return toDto(run);
         }
@@ -405,7 +415,11 @@ public class StatePortalCollectorService implements StatePortalRunLink {
                 nn(request.pages()), nn(request.downloads()), nn(request.skippedTooMany()), version(request.extensionVersion()));
         if (repository.finish(runId, counts, now)) {
             int unused = Math.min(nn(request.unusedQuota()), Math.max(0, run.granted() - Math.max(run.requests(), counts.requests())));
-            repository.giveBack(firmId, now.toLocalDate(), unused);
+            // back to the day the quota was granted (a run across midnight never inflates the new day), at most what it got
+            StatePortalCollectorRepository.QuotaDay quotaDay = repository.quotaDay(runId);
+            if (quotaDay.day() != null) {
+                repository.giveBack(firmId, quotaDay.day(), Math.min(unused, quotaDay.granted()));
+            }
         }
         RunRow finished = repository.findRun(firmId, runId).orElseThrow(this::runNotFound);
         log.info("stateportal.collector.run run={} firm={} user={} version={} mode={} status={} stopReason={} httpStatus={}"
@@ -463,8 +477,34 @@ public class StatePortalCollectorService implements StatePortalRunLink {
 
     // ------------------------------------------------------------------ helpers
 
-    private RunRow activeRunOf(UUID firmId, UUID runId) {
+    /**
+     * The run of the firm AND of the calling user (the collector token is issued to the same user): another user's run
+     * answers 404, as another firm's.
+     */
+    private RunRow ownRun(UUID firmId, UUID runId) {
         RunRow run = repository.findRun(firmId, runId).orElseThrow(this::runNotFound);
+        UUID userId = currentUserService.getCurrentUser().map(User::getId).orElse(null);
+        if (userId == null || !userId.equals(run.userId())) {
+            throw runNotFound();
+        }
+        return run;
+    }
+
+    /** 6.10/6.11: the FISCAL only reaches the companies of his portfolio today (the ADMIN, the whole firm). */
+    private void requireInPortfolio(UUID firmId, UUID companyId) {
+        UUID restricted = tenantAccess.getRestrictedUserId().orElse(null);
+        if (restricted == null) {
+            return;
+        }
+        boolean inPortfolio = companyRepository.companies(firmId, restricted).stream()
+                .anyMatch(row -> row.companyId().equals(companyId) && row.inPortfolio());
+        if (!inPortfolio) {
+            throw new ResourceNotFoundException("error.Company.not.found", messageService.getMessage("error.Company.not.found"));
+        }
+    }
+
+    private RunRow activeRunOf(UUID firmId, UUID runId) {
+        RunRow run = ownRun(firmId, runId);
         if (!"STARTED".equals(run.status())) {
             throw new ConflictException("error.stateportal.collector.run.finished",
                     messageService.getMessage("error.stateportal.collector.run.finished"));
