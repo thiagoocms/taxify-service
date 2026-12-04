@@ -343,12 +343,9 @@ class StatePortalQaHttpTest {
     }
 
     /**
-     * CA-PES-11 por HTTP real. BUG (QA 04/12): o Tomcat do Spring Boot 4 recusa mais de 50 partes multipart
-     * ({@code server.tomcat.max-part-count}, padrao 50) antes da rota, e a resposta e 413
-     * {@code error.generic.payload.too.large}, nao 400 {@code too.many.files} com {@code maxFiles}. O teste com MockMvc
-     * nao passa pelo Tomcat. Religar depois da correcao.
+     * CA-PES-11 por HTTP real (passa pelo Tomcat): com {@code server.tomcat.max-part-count=60} o 51o arquivo chega a
+     * rota e volta 400 {@code too.many.files} com {@code maxFiles} (antes, 413 generico do Tomcat com o padrao de 50).
      */
-    @org.junit.jupiter.api.Disabled("BUG CA-PES-11: 51 partes => 413 generico do Tomcat (max-part-count=50), nao 400 too.many.files")
     @Test
     void ca11FiftyOneFilesAnswer400TooManyFiles() throws Exception {
         String admin = qa.token("admin.a");

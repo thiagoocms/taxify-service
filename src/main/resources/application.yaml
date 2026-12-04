@@ -4,6 +4,11 @@ server:
   forward-headers-strategy: framework
   servlet:
     context-path: /taxify-service
+  tomcat:
+    # Partes de um multipart (o padrao do Tomcat e 50): a importacao do portal estadual aceita ate
+    # TAXIFY_STATE_PORTAL_IMPORT_MAX_FILES (50) arquivos; com folga de 10, o 51o arquivo chega a rota e volta
+    # 400 error.stateportal.import.too.many.files com maxFiles, nunca o 413 generico do Tomcat (CA-PES-11).
+    max-part-count: ${TAXIFY_TOMCAT_MAX_PART_COUNT:60}
 spring:
   config:
     import: optional:file:.env[.properties]
@@ -49,8 +54,10 @@ spring:
 
   servlet:
     multipart:
+      # um arquivo ate o teto da importacao (TAXIFY_STATE_PORTAL_IMPORT_MAX_MB = 50); o pedido com folga para os
+      # cabecalhos das partes, para o total acima de 50 MB voltar o 413 da rota (too.large com maxMb)
       max-file-size: 50MB
-      max-request-size: 50MB
+      max-request-size: 55MB
   task:
     scheduling:
       pool:
