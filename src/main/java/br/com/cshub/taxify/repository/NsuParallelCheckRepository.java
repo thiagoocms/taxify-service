@@ -65,15 +65,18 @@ public class NsuParallelCheckRepository {
         if (companyIds.isEmpty()) {
             return result;
         }
-        jdbc.query("SELECT d.document_type, COUNT(*) AS total FROM fiscal_documents d JOIN companies c ON c.id = d.company_id"
-                        + " WHERE d.company_id IN (:ids) AND d.document_type IN ('NFE', 'NFCE', 'NFSE') AND d.deleted = 0"
-                        + " AND d.issue_date >= :from AND d.issue_date < :to"
-                        + " AND NOT (c.created_date IS NOT NULL AND DATE(c.created_date) > :since AND d.issue_date < DATE(c.created_date))"
-                        + " AND " + PERIOD_OLD + " AND NOT " + NSU + " GROUP BY d.document_type",
-                window(companyIds, from, to).addValue("cut", Timestamp.valueOf(cut)).addValue("since", Date.valueOf(nsuOnSince)),
-                rs -> {
-                    result.put(rs.getString("document_type"), rs.getInt("total"));
-                });
+        // groups of at most 40 companies (incident of 04/12, FiscalDocumentReads), the counts summed by type
+        for (List<UUID> batch : FiscalDocumentReads.batches(companyIds)) {
+            jdbc.query("SELECT d.document_type, COUNT(*) AS total FROM fiscal_documents d JOIN companies c ON c.id = d.company_id"
+                            + " WHERE d.company_id IN (:ids) AND d.document_type IN ('NFE', 'NFCE', 'NFSE') AND d.deleted = 0"
+                            + " AND d.issue_date >= :from AND d.issue_date < :to"
+                            + " AND NOT (c.created_date IS NOT NULL AND DATE(c.created_date) > :since AND d.issue_date < DATE(c.created_date))"
+                            + " AND " + PERIOD_OLD + " AND NOT " + NSU + " GROUP BY d.document_type",
+                    window(batch, from, to).addValue("cut", Timestamp.valueOf(cut)).addValue("since", Date.valueOf(nsuOnSince)),
+                    rs -> {
+                        result.merge(rs.getString("document_type"), rs.getInt("total"), Integer::sum);
+                    });
+        }
         return result;
     }
 
@@ -84,15 +87,17 @@ public class NsuParallelCheckRepository {
         if (companyIds.isEmpty()) {
             return result;
         }
-        jdbc.query("SELECT d.company_id, d.document_type, " + SIDE + " AS side, DATE_FORMAT(d.issue_date, '%Y-%m') AS month,"
-                        + " COUNT(*) AS total FROM fiscal_documents d WHERE d.company_id IN (:ids)"
-                        + " AND d.document_type IN ('NFE', 'NFCE', 'CTE') AND d.deleted = 0 AND d.issue_date >= :from"
-                        + " AND d.issue_date < :to AND " + NSU + " GROUP BY d.company_id, d.document_type, " + SIDE + ", month",
-                window(companyIds, from, to), rs -> {
-                    result.put(new ParallelCountCheck.DeliveredKey(UUID.fromString(rs.getString("company_id")),
-                            rs.getString("document_type"), rs.getString("side"), YearMonth.parse(rs.getString("month"))),
-                            rs.getInt("total"));
-                });
+        for (List<UUID> batch : FiscalDocumentReads.batches(companyIds)) {
+            jdbc.query("SELECT d.company_id, d.document_type, " + SIDE + " AS side, DATE_FORMAT(d.issue_date, '%Y-%m') AS month,"
+                            + " COUNT(*) AS total FROM fiscal_documents d WHERE d.company_id IN (:ids)"
+                            + " AND d.document_type IN ('NFE', 'NFCE', 'CTE') AND d.deleted = 0 AND d.issue_date >= :from"
+                            + " AND d.issue_date < :to AND " + NSU + " GROUP BY d.company_id, d.document_type, " + SIDE + ", month",
+                    window(batch, from, to), rs -> {
+                        result.put(new ParallelCountCheck.DeliveredKey(UUID.fromString(rs.getString("company_id")),
+                                rs.getString("document_type"), rs.getString("side"), YearMonth.parse(rs.getString("month"))),
+                                rs.getInt("total"));
+                    });
+        }
         return result;
     }
 

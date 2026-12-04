@@ -338,6 +338,9 @@ taxify:
     # Fila SIEG "parada": maior que o intervalo do cron mais a duração de uma rodada.
     stalled-minutes: ${TAXIFY_CAPTURE_PANEL_STALLED_MINUTES:30}
     max-page-size: ${TAXIFY_CAPTURE_PANEL_MAX_PAGE_SIZE:100}
+    # incidente de 04/12: tempo maximo de cada leitura agrupada de fiscal_documents do painel, da completude e da
+    # cobertura do portal estadual; o driver cancela a consulta (nunca prende o banco)
+    query-timeout-seconds: ${TAXIFY_CAPTURE_PANEL_QUERY_TIMEOUT_SECONDS:15}
     # Visão da plataforma (/platform/capture-panel, 404 quando false). Nasce desligada: ligar na EC2 só depois de a
     # política de privacidade e o acordo de operador citarem a exceção à F1-RN-15, e com aprovação do Tony.
     platform-enabled: ${TAXIFY_CAPTURE_PANEL_PLATFORM_ENABLED:false}
@@ -505,6 +508,9 @@ taxify:
     import-max-files: ${TAXIFY_STATE_PORTAL_IMPORT_MAX_FILES:50}
     import-max-mb: ${TAXIFY_STATE_PORTAL_IMPORT_MAX_MB:50}
     reminder-days: ${TAXIFY_STATE_PORTAL_REMINDER_DAYS:7}
+    # incidente de 04/12: as notas de saida de 90 dias de um escritorio sao lidas no maximo 1 vez neste intervalo pela
+    # cobertura, pelo painel e pelo plano (recargas nao empilham consultas); 0 = sem cache
+    coverage-cache-seconds: ${TAXIFY_STATE_PORTAL_COVERAGE_CACHE_SECONDS:60}
     maintenance-enabled: ${TAXIFY_STATE_PORTAL_MAINTENANCE_ENABLED:true}
     collector:
       enabled: ${TAXIFY_STATE_PORTAL_COLLECTOR_ENABLED:false}

@@ -37,8 +37,11 @@ public class CapturePanelRepository {
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    public CapturePanelRepository(DataSource dataSource) {
+    private final FiscalDocumentReads reads;
+
+    public CapturePanelRepository(DataSource dataSource, FiscalDocumentReads reads) {
         this.jdbc = new NamedParameterJdbcTemplate(dataSource);
+        this.reads = reads;
     }
 
     /** Uma empresa do escopo com o controle da SIEG, da SEFAZ (NF-e e CT-e; o do CT-e em UTC) e do ADN (passo 1). */
@@ -205,6 +208,8 @@ public class CapturePanelRepository {
     private static final String WINDOW_END = "COALESCE(p.window_end, CASE WHEN p.closed_at IS NOT NULL"
             + " THEN LAST_DAY(STR_TO_DATE(CONCAT(p.period_month, '-01'), '%Y-%m-%d')) END)";
     private static final String TYPES = "('NFE', 'NFCE', 'CTE', 'NFSE')";
+    /** V91_23: (company_id, document_type, issue_date, company_role, deleted) - the completeness counts. */
+    private static final String COMPLETENESS_INDEX = "idx_fd_company_type_issue_role";
 
     /**
      * The SIEG counts of the types NF-e, NFC-e, CT-e and NFS-e of the given months of the scope's companies (one query):
@@ -283,31 +288,32 @@ public class CapturePanelRepository {
 
     /**
      * What Taxify holds (CMP-RN-01, 02, 12): per window of SIEG days - from SIEG's day start to the end of the covered day, in
-     * the notes' own local time ({@link IssuePeriod}) - and company, the documents counted by type and role. One statement for
-     * all the windows (a {@code UNION ALL} of one grouped count per window, which in practice are the one of the month and
-     * the closed month's), each over {@code idx_fd_company_type_issue_role} with the whole window as a range: the cost follows
-     * the notes of the months, never the history of each company, and the number of statements does not grow with the
-     * companies.
+     * the notes' own local time ({@link IssuePeriod}) - and company, the documents counted by type and role. One grouped count
+     * per window (in practice the month's and the closed month's) and group of at most 40 companies, each over
+     * {@code idx_fd_company_type_issue_role} (forced) with the whole window as a range: the cost follows the notes of the
+     * months, never the history of each company (incident of 04/12: the whole portfolio in one IN made the optimizer pick
+     * the unique key and read every company's history).
      */
     public List<WindowCount> presents(List<WindowCompanies> windows) {
-        if (windows.isEmpty()) {
-            return List.of();
-        }
-        StringBuilder sql = new StringBuilder();
-        MapSqlParameterSource params = new MapSqlParameterSource();
+        // incident of 04/12: one statement per window and group of at most 40 companies (FiscalDocumentReads), with the
+        // index forced when it exists and the statement timeout - never the whole portfolio in one IN
+        String hint = reads.forceIndex(COMPLETENESS_INDEX);
+        List<WindowCount> result = new ArrayList<>();
         for (int i = 0; i < windows.size(); i++) {
             CaptureCompletenessRules.Span span = windows.get(i).span();
-            sql.append(i == 0 ? "" : " UNION ALL ").append("(SELECT ").append(i).append(" AS w, company_id, document_type,"
-                    + " company_role, COUNT(*) AS n FROM fiscal_documents WHERE company_id IN (:ids").append(i)
-                    .append(") AND document_type IN ").append(TYPES).append(" AND deleted = 0 AND issue_date >= :from").append(i)
-                    .append(" AND issue_date < :to").append(i).append(" GROUP BY company_id, document_type, company_role)");
-            params.addValue("ids" + i, ids(windows.get(i).companyIds()));
-            params.addValue("from" + i, IssuePeriod.siegStart(span.from()));
-            params.addValue("to" + i, IssuePeriod.siegEndExclusive(span.to()));
+            int window = i;
+            for (List<UUID> batch : FiscalDocumentReads.batches(windows.get(i).companyIds())) {
+                result.addAll(reads.jdbc().query("SELECT company_id, document_type, company_role, COUNT(*) AS n FROM fiscal_documents"
+                                + hint + " WHERE company_id IN (:ids) AND document_type IN " + TYPES + " AND deleted = 0"
+                                + " AND issue_date >= :from AND issue_date < :to GROUP BY company_id, document_type, company_role",
+                        new MapSqlParameterSource("ids", ids(batch)).addValue("from", IssuePeriod.siegStart(span.from()))
+                                .addValue("to", IssuePeriod.siegEndExclusive(span.to())),
+                        (rs, row) -> new WindowCount(window, uuid(rs, "company_id"),
+                                CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")),
+                                roleOf(rs.getString("company_role")), rs.getLong("n"))));
+            }
         }
-        return jdbc.query(sql.toString(), params, (rs, i) -> new WindowCount(rs.getInt("w"), uuid(rs, "company_id"),
-                CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), roleOf(rs.getString("company_role")),
-                rs.getLong("n")));
+        return result;
     }
 
     /** What the detail knows of one window: the distinct documents of each origin and those SIEG delivered in any mode. */
@@ -325,6 +331,7 @@ public class CapturePanelRepository {
         }
         StringBuilder sql = new StringBuilder();
         MapSqlParameterSource params = new MapSqlParameterSource().addValue("companyId", companyId.toString());
+        String hint = reads.forceIndex(COMPLETENESS_INDEX);
         for (int i = 0; i < windows.size(); i++) {
             sql.append(i == 0 ? "" : " UNION ALL ").append("(SELECT ").append(i).append(" AS w, d.document_type, d.company_role,")
                     .append(distinct("s.source = 'SIEG' AND s.retrieval_mode = 'PERIOD'", "sieg_period"))
@@ -334,14 +341,14 @@ public class CapturePanelRepository {
                     .append(distinct("s.source = 'STATE_PORTAL_PE'", "state_portal_pe"))
                     .append(distinct("s.source NOT IN ('SIEG', 'SEFAZ_DFE', 'NFSE_ADN', 'UPLOAD', 'STATE_PORTAL_PE')"
                             + " OR (s.source = 'SIEG' AND (s.retrieval_mode IS NULL OR s.retrieval_mode NOT IN ('PERIOD', 'NSU')))", "other"))
-                    .append(" COUNT(DISTINCT CASE WHEN s.source = 'SIEG' THEN d.id END) AS sieg_any FROM fiscal_documents d"
-                            + " LEFT JOIN fiscal_document_sources s ON s.document_id = d.id WHERE d.company_id = :companyId"
+                    .append(" COUNT(DISTINCT CASE WHEN s.source = 'SIEG' THEN d.id END) AS sieg_any FROM fiscal_documents d")
+                    .append(hint).append(" LEFT JOIN fiscal_document_sources s ON s.document_id = d.id WHERE d.company_id = :companyId"
                             + " AND d.document_type IN ").append(TYPES).append(" AND d.deleted = 0 AND d.issue_date >= :from").append(i)
                     .append(" AND d.issue_date < :to").append(i).append(" GROUP BY d.document_type, d.company_role)");
             params.addValue("from" + i, IssuePeriod.siegStart(windows.get(i).from()));
             params.addValue("to" + i, IssuePeriod.siegEndExclusive(windows.get(i).to()));
         }
-        return jdbc.query(sql.toString(), params, (rs, i) -> {
+        return reads.jdbc().query(sql.toString(), params, (rs, i) -> {
             Map<CaptureCompletenessRules.Origin, Integer> by = new EnumMap<>(CaptureCompletenessRules.Origin.class);
             by.put(CaptureCompletenessRules.Origin.SIEG_PERIOD, rs.getInt("sieg_period"));
             by.put(CaptureCompletenessRules.Origin.SIEG_NSU, rs.getInt("sieg_nsu"));
@@ -359,8 +366,8 @@ public class CapturePanelRepository {
     public List<CaptureCompletenessRules.Present> civilMonthPresents(UUID companyId, Collection<YearMonth> months) {
         YearMonth first = months.stream().min(Comparator.naturalOrder()).orElseThrow();
         YearMonth last = months.stream().max(Comparator.naturalOrder()).orElseThrow();
-        return jdbc.query("SELECT DATE_FORMAT(issue_date, '%Y-%m') AS month, document_type, company_role, COUNT(*) AS n"
-                        + " FROM fiscal_documents WHERE company_id = :companyId AND document_type IN " + TYPES
+        return reads.jdbc().query("SELECT DATE_FORMAT(issue_date, '%Y-%m') AS month, document_type, company_role, COUNT(*) AS n"
+                        + " FROM fiscal_documents" + reads.forceIndex(COMPLETENESS_INDEX) + " WHERE company_id = :companyId AND document_type IN " + TYPES
                         + " AND deleted = 0 AND issue_date >= :from AND issue_date < :to"
                         + " GROUP BY DATE_FORMAT(issue_date, '%Y-%m'), document_type, company_role",
                 new MapSqlParameterSource().addValue("companyId", companyId.toString())
@@ -463,13 +470,17 @@ public class CapturePanelRepository {
         if (companyIds.isEmpty()) {
             return List.of();
         }
-        return jdbc.query("SELECT company_id, document_type, source_system, MAX(created_date) AS at FROM fiscal_documents"
-                        + " WHERE company_id IN (:ids) AND document_type IN ('NFE', 'NFCE', 'CTE', 'NFSE')"
-                        + " GROUP BY company_id, document_type, source_system",
-                new MapSqlParameterSource("ids", ids(companyIds)),
-                (rs, i) -> new LastNoteRow(uuid(rs, "company_id"), "NFSE".equals(rs.getString("document_type")),
-                        LegacySourceNames.toLegacyName(DocumentSourceKey.of(rs.getString("source_system"))), time(rs, "at"),
-                        "CTE".equals(rs.getString("document_type")), rs.getString("source_system")));
+        List<LastNoteRow> result = new ArrayList<>();
+        for (List<UUID> batch : FiscalDocumentReads.batches(companyIds)) {
+            result.addAll(reads.jdbc().query("SELECT company_id, document_type, source_system, MAX(created_date) AS at FROM fiscal_documents"
+                            + " WHERE company_id IN (:ids) AND document_type IN ('NFE', 'NFCE', 'CTE', 'NFSE')"
+                            + " GROUP BY company_id, document_type, source_system",
+                    new MapSqlParameterSource("ids", ids(batch)),
+                    (rs, i) -> new LastNoteRow(uuid(rs, "company_id"), "NFSE".equals(rs.getString("document_type")),
+                            LegacySourceNames.toLegacyName(DocumentSourceKey.of(rs.getString("source_system"))), time(rs, "at"),
+                            "CTE".equals(rs.getString("document_type")), rs.getString("source_system"))));
+        }
+        return result;
     }
 
     /** Meses bloqueados ainda em recuperação (tarefas PENDING) das empresas da página. */

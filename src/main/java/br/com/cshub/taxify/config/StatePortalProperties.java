@@ -34,6 +34,11 @@ public class StatePortalProperties {
     private int importMaxMb = 50;
     /** TAXIFY_STATE_PORTAL_REMINDER_DAYS (PES-RN-14). */
     private int reminderDays = 7;
+    /**
+     * TAXIFY_STATE_PORTAL_COVERAGE_CACHE_SECONDS (incident of 04/12): the outgoing notes of a firm are read at most once
+     * in this interval by the coverage, the panel and the plan; 0 = every request reads.
+     */
+    private int coverageCacheSeconds = 60;
 
     private final Collector collector = new Collector();
     private final Linked linked = new Linked();
@@ -381,6 +386,14 @@ public class StatePortalProperties {
 
     public void setImportMaxMb(int importMaxMb) {
         this.importMaxMb = importMaxMb;
+    }
+
+    public int getCoverageCacheSeconds() {
+        return Math.max(0, coverageCacheSeconds);
+    }
+
+    public void setCoverageCacheSeconds(int coverageCacheSeconds) {
+        this.coverageCacheSeconds = coverageCacheSeconds;
     }
 
     public int getReminderDays() {

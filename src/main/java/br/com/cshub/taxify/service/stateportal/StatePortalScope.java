@@ -67,16 +67,19 @@ public class StatePortalScope {
     private final StatePortalCompanyRepository companyRepository;
     private final StatePortalLinkedRepository linkedRepository;
     private final SubscriptionRepository subscriptionRepository;
+    private final StatePortalOutboundCache outboundCache;
     private final Clock clock;
 
     public StatePortalScope(StateOutboundProviderRegistry registry, StatePortalProperties properties,
                             StatePortalCompanyRepository companyRepository, StatePortalLinkedRepository linkedRepository,
-                            SubscriptionRepository subscriptionRepository, Clock clock) {
+                            SubscriptionRepository subscriptionRepository, StatePortalOutboundCache outboundCache,
+                            Clock clock) {
         this.registry = registry;
         this.properties = properties;
         this.companyRepository = companyRepository;
         this.linkedRepository = linkedRepository;
         this.subscriptionRepository = subscriptionRepository;
+        this.outboundCache = outboundCache;
         this.clock = clock;
     }
 
@@ -96,9 +99,8 @@ public class StatePortalScope {
         List<UUID> ids = rows.stream().map(CompanyRow::companyId).toList();
         CurrentPlans plans = CurrentPlans.of(subscriptionRepository.findCurrentPlanServicesOfFirm(today, firmId));
         Map<String, CoverageRow> coverage = companyRepository.coverage(ids);
-        Map<String, OutboundRow> outbound = companyRepository.outbound(ids,
-                today.minusDays(StatePortalChannelRules.RECENT_EMISSION_DAYS).atStartOfDay(),
-                today.minusDays(56).atStartOfDay());
+        Map<String, OutboundRow> outbound = outboundCache.outbound(firmId, ids, today,
+                StatePortalChannelRules.RECENT_EMISSION_DAYS);
         Optional<StatePortalLinkedRepository.SyncRow> sync = linkedRepository.sync(firmId);
         LocalDateTime readAt = sync.map(StatePortalLinkedRepository.SyncRow::readAt).orElse(null);
         boolean fresh = readAt != null && readAt.isAfter(now.minusHours(properties.getLinked().getValidHours()));

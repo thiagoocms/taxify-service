@@ -86,13 +86,15 @@ public class StatePortalImportService {
     private final ObjectMapper json;
     private final Clock clock;
     private final StatePortalRunLink runLink;
+    private final StatePortalOutboundCache outboundCache;
 
     public StatePortalImportService(StatePortalAccess access, StateOutboundProviderRegistry registry,
                                     StatePortalProperties properties, StatePortalCompanyRepository companyRepository,
                                     StatePortalImportRepository importRepository, SubscriptionRepository subscriptionRepository,
                                     StatePortalBatchWriter writer, FiscalXmlPackageExtractor extractor,
                                     CurrentUserService currentUserService, TenantAccessService tenantAccess,
-                                    MessageService messageService, ObjectMapper json, Clock clock, StatePortalRunLink runLink) {
+                                    MessageService messageService, ObjectMapper json, Clock clock, StatePortalRunLink runLink,
+                                    StatePortalOutboundCache outboundCache) {
         this.access = access;
         this.registry = registry;
         this.properties = properties;
@@ -107,6 +109,7 @@ public class StatePortalImportService {
         this.json = json;
         this.clock = clock;
         this.runLink = runLink;
+        this.outboundCache = outboundCache;
     }
 
     /** 6.1 and 6.9: {@code collectionRunId} not null = sent by the collector extension (its counts add to the run). */
@@ -149,6 +152,9 @@ public class StatePortalImportService {
                 collectionRunId, LocalDateTime.now(clock));
         if (collectionRunId != null) {
             runLink.recordImport(firmId, collectionRunId, totals, true);
+        }
+        if (totals.stored() > 0) {
+            outboundCache.evict(firmId);
         }
         log.info("stateportal.import firm={} user={} provider={} files={} xmlRead={} stored={} alreadyPresent={}"
                         + " ignoredCteAuthorized={} ignoredPassageRecord={} notRegistered={} notInPortfolio={} parseErrors={}"

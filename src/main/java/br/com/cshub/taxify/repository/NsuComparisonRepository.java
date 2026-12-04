@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -47,14 +48,19 @@ public class NsuComparisonRepository {
         if (companyIds.isEmpty()) {
             return List.of();
         }
-        return jdbc.query("SELECT d.company_id, d.document_type, " + SIDE + " AS side,"
-                        + " SUM(CASE WHEN " + PERIOD_OLD + " AND NOT " + NSU + " THEN 1 ELSE 0 END) AS only_period,"
-                        + " SUM(CASE WHEN " + NSU + " AND NOT " + PERIOD + " THEN 1 ELSE 0 END) AS only_nsu,"
-                        + " SUM(CASE WHEN " + NSU + " THEN 1 ELSE 0 END) AS nsu_delivered"
-                        + WHERE + " GROUP BY d.company_id, d.document_type, " + SIDE,
-                params(companyIds, types, from, to).addValue("cut", Timestamp.valueOf(cut)),
-                (rs, i) -> new Row(UUID.fromString(rs.getString("company_id")), rs.getString("document_type"), rs.getString("side"),
-                        rs.getLong("only_period"), rs.getLong("only_nsu"), rs.getLong("nsu_delivered")));
+        // groups of at most 40 companies (incident of 04/12, FiscalDocumentReads): the rows are per company
+        List<Row> result = new ArrayList<>();
+        for (List<UUID> batch : FiscalDocumentReads.batches(companyIds)) {
+            result.addAll(jdbc.query("SELECT d.company_id, d.document_type, " + SIDE + " AS side,"
+                            + " SUM(CASE WHEN " + PERIOD_OLD + " AND NOT " + NSU + " THEN 1 ELSE 0 END) AS only_period,"
+                            + " SUM(CASE WHEN " + NSU + " AND NOT " + PERIOD + " THEN 1 ELSE 0 END) AS only_nsu,"
+                            + " SUM(CASE WHEN " + NSU + " THEN 1 ELSE 0 END) AS nsu_delivered"
+                            + WHERE + " GROUP BY d.company_id, d.document_type, " + SIDE,
+                    params(batch, types, from, to).addValue("cut", Timestamp.valueOf(cut)),
+                    (rs, i) -> new Row(UUID.fromString(rs.getString("company_id")), rs.getString("document_type"), rs.getString("side"),
+                            rs.getLong("only_period"), rs.getLong("only_nsu"), rs.getLong("nsu_delivered"))));
+        }
+        return result;
     }
 
     /** The keys only the period mode ({@code onlyPeriod}) or only the NSU delivered, by issue date, a page. */
