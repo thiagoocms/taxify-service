@@ -215,7 +215,9 @@ class FiscalDocumentMappingTest {
                 // V91_21_5 (perf/apuracao-resumo-mensal)
                 Map.entry("idx_fd_last_modified_company", List.of("last_modified_date", "company_id")),
                 // V91_23 (painel da captura, completude)
-                Map.entry("idx_fd_company_type_issue_role", List.of("company_id", "document_type", "issue_date", "company_role", "deleted")));
+                Map.entry("idx_fd_company_type_issue_role", List.of("company_id", "document_type", "issue_date", "company_role", "deleted")),
+                // V91_80 (captura das saidas por UF, incidente de 04/12)
+                Map.entry("idx_fd_outbound", List.of("company_id", "document_type", "company_role", "direction", "deleted", "issue_date")));
         assertThat(indexes("fiscal_document_items"))
                 .containsOnly(Map.entry("idx_fdi_document_cfop_amount", List.of("document_id", "cfop", "total_amount")),
                         Map.entry("idx_fdi_document_effective_cfop", List.of("document_id", "effective_cfop")));

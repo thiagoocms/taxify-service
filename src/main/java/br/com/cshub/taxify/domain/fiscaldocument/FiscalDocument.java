@@ -83,7 +83,9 @@ import java.util.stream.Stream;
                 // V91_21_5: the notes written since the monthly summary's last heartbeat (MonthlySummaryWatch)
                 @Index(name = "idx_fd_last_modified_company", columnList = "last_modified_date, company_id"),
                 // V91_23: the capture panel's completeness count by type, issue date and role, from the index alone
-                @Index(name = "idx_fd_company_type_issue_role", columnList = "company_id, document_type, issue_date, company_role, deleted")
+                @Index(name = "idx_fd_company_type_issue_role", columnList = "company_id, document_type, issue_date, company_role, deleted"),
+                // V91_80 (captura das saidas por UF, incidente de 04/12)
+                @Index(name = "idx_fd_outbound", columnList = "company_id, document_type, company_role, direction, deleted, issue_date")
         })
 @Inheritance(strategy = InheritanceType.SINGLE_TABLE)
 @DiscriminatorColumn(name = "document_type", length = 10, discriminatorType = DiscriminatorType.STRING)
