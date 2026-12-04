@@ -637,6 +637,8 @@ public class CapturePanelQueryService {
                 case SEFAZ -> item.sefazVerdict.situation();
                 case ADN -> item.adnVerdict.situation();
                 case SEFAZ_CTE -> item.cteVerdict.situation();
+                // spec 2026-12-04: the state portal has its own statuses; the validation refuses situacao with it
+                case STATE_PORTAL -> item.overall.situation();
             };
             if (!filter.situations().contains(situation)) {
                 return false;
@@ -663,6 +665,7 @@ public class CapturePanelQueryService {
             case SEFAZ -> item.sefazVerdict;
             case ADN -> item.adnVerdict;
             case SEFAZ_CTE -> item.cteVerdict;
+            case STATE_PORTAL -> null;
         };
         return verdict != null && verdict.situation() == CaptureSituation.NOT_CONFIGURED;
     }

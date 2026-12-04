@@ -19,6 +19,8 @@ public record ProviderKey(String value) {
     public static final ProviderKey SEFAZ_DFE = new ProviderKey("SEFAZ_DFE");
     /** Ambiente Nacional da NFS-e (was {@code ADN}). */
     public static final ProviderKey NFSE_ADN = new ProviderKey("NFSE_ADN");
+    /** The outgoing NF-e/NFC-e of PE's e-Fisco, imported from its ZIP (spec 2026-12-04, PES-RN-10). */
+    public static final ProviderKey STATE_PORTAL_PE = new ProviderKey("STATE_PORTAL_PE");
 
     public ProviderKey {
         Objects.requireNonNull(value, "value");

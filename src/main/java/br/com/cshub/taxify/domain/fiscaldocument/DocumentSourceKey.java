@@ -19,6 +19,8 @@ public record DocumentSourceKey(String value) {
     public static final DocumentSourceKey SIEG = ProviderKey.SIEG.asSource();
     public static final DocumentSourceKey SEFAZ_DFE = ProviderKey.SEFAZ_DFE.asSource();
     public static final DocumentSourceKey NFSE_ADN = ProviderKey.NFSE_ADN.asSource();
+    /** The ZIP of PE's e-Fisco (spec 2026-12-04, PES-RN-10), stored with retrieval mode NONE. */
+    public static final DocumentSourceKey STATE_PORTAL_PE = ProviderKey.STATE_PORTAL_PE.asSource();
     /** Uploaded by hand (single XML or zip) - an internal origin, not a provider. */
     public static final DocumentSourceKey UPLOAD = new DocumentSourceKey("UPLOAD");
 
