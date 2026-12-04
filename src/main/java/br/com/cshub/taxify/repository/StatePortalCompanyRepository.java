@@ -99,22 +99,25 @@ public class StatePortalCompanyRepository {
             return result;
         }
         // incident of 04/12: groups of at most 40 companies over idx_fd_outbound (V91_80, forced when it exists), with the
-        // statement timeout - never the whole firm in one IN over the companies' whole history
+        // statement and call timeouts - never the whole firm in one IN over the companies' whole history
         String hint = reads.forceIndex(OUTBOUND_INDEX);
-        for (List<UUID> batch : FiscalDocumentReads.batches(companyIds)) {
-            reads.jdbc().query("SELECT company_id, document_type, MAX(issue_date) AS last_issue,"
-                            + " SUM(CASE WHEN issue_date >= :since56 THEN 1 ELSE 0 END) AS recent FROM fiscal_documents" + hint
-                            + " WHERE company_id IN (:ids) AND document_type IN ('NFE', 'NFCE') AND company_role = 'ISSUER'"
-                            + " AND direction = 'OUTBOUND' AND deleted = 0 AND issue_date >= :since90"
-                            + " GROUP BY company_id, document_type",
-                    new MapSqlParameterSource("ids", ids(batch)).addValue("since90", since90).addValue("since56", since56),
-                    rs -> {
-                        String model = "NFCE".equals(rs.getString("document_type")) ? "65" : "55";
-                        OutboundRow row = new OutboundRow(UUID.fromString(rs.getString("company_id")), model,
-                                time(rs.getTimestamp("last_issue")), rs.getInt("recent"));
-                        result.put(key(row.companyId(), model), row);
-                    });
-        }
+        reads.read(call -> {
+            for (List<UUID> batch : FiscalDocumentReads.batches(companyIds)) {
+                call.jdbc().query("SELECT company_id, document_type, MAX(issue_date) AS last_issue,"
+                                + " SUM(CASE WHEN issue_date >= :since56 THEN 1 ELSE 0 END) AS recent FROM fiscal_documents" + hint
+                                + " WHERE company_id IN (:ids) AND document_type IN ('NFE', 'NFCE') AND company_role = 'ISSUER'"
+                                + " AND direction = 'OUTBOUND' AND deleted = 0 AND issue_date >= :since90"
+                                + " GROUP BY company_id, document_type",
+                        new MapSqlParameterSource("ids", ids(batch)).addValue("since90", since90).addValue("since56", since56),
+                        rs -> {
+                            String model = "NFCE".equals(rs.getString("document_type")) ? "65" : "55";
+                            OutboundRow row = new OutboundRow(UUID.fromString(rs.getString("company_id")), model,
+                                    time(rs.getTimestamp("last_issue")), rs.getInt("recent"));
+                            result.put(key(row.companyId(), model), row);
+                        });
+            }
+            return null;
+        });
         return result;
     }
 

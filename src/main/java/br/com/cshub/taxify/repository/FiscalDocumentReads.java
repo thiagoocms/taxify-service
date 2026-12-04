@@ -1,6 +1,9 @@
 package br.com.cshub.taxify.repository;
 
+import br.com.cshub.taxify.common.MessageService;
+import br.com.cshub.taxify.exception.ServiceUnavailableException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -14,6 +17,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -26,8 +30,10 @@ import java.util.regex.Pattern;
  *     the dive limit, so the estimate is made by index dives on the right index);</li>
  *     <li>{@link #forceIndex}: the {@code FORCE INDEX} hint only when the index exists on this database (an online index
  *     whose DDL was refused never breaks the query);</li>
- *     <li>{@link #jdbc}: a template with a statement timeout ({@code TAXIFY_CAPTURE_PANEL_QUERY_TIMEOUT_SECONDS},
- *     default 15) - the driver cancels the statement, so a slow read never holds the database.</li>
+ *     <li>{@link #read}: one call (all its batches) with a statement timeout of
+ *     {@code TAXIFY_CAPTURE_PANEL_QUERY_TIMEOUT_SECONDS} (15) each and a total of
+ *     {@code TAXIFY_CAPTURE_PANEL_CALL_TIMEOUT_SECONDS} (30) - the driver cancels the statement, so a slow read never
+ *     holds the database; a timeout answers 503 {@code error.capture.query.timeout} ("try again in a moment").</li>
  * </ul>
  */
 @Component
@@ -35,28 +41,58 @@ public class FiscalDocumentReads {
 
     /** Companies per statement: 40 x 4 types = 160 ranges, below the default eq_range_index_dive_limit of 200. */
     public static final int COMPANY_BATCH = 40;
+    public static final String TIMEOUT_CODE = "error.capture.query.timeout";
     private static final Pattern INDEX_NAME = Pattern.compile("[a-z0-9_]{1,64}");
     private static final Duration MISSING_RECHECK = Duration.ofMinutes(10);
 
+    private final DataSource dataSource;
     private final JdbcTemplate plain;
-    private final NamedParameterJdbcTemplate timed;
     private final Clock clock;
+    private final MessageService messageService;
+    private final int statementSeconds;
+    private final int callSeconds;
     /** index name -> when it was found missing (looked up again after {@link #MISSING_RECHECK}). */
     private final Map<String, Instant> missingSince = new ConcurrentHashMap<>();
     private final Map<String, Boolean> present = new ConcurrentHashMap<>();
 
-    public FiscalDocumentReads(DataSource dataSource, Clock clock,
-                               @Value("${taxify.capture-panel.query-timeout-seconds:15}") int timeoutSeconds) {
+    public FiscalDocumentReads(DataSource dataSource, Clock clock, MessageService messageService,
+                               @Value("${taxify.capture-panel.query-timeout-seconds:15}") int statementSeconds,
+                               @Value("${taxify.capture-panel.call-timeout-seconds:30}") int callSeconds) {
+        this.dataSource = dataSource;
         this.plain = new JdbcTemplate(dataSource);
-        JdbcTemplate withTimeout = new JdbcTemplate(dataSource);
-        withTimeout.setQueryTimeout(Math.max(1, timeoutSeconds));
-        this.timed = new NamedParameterJdbcTemplate(withTimeout);
         this.clock = clock;
+        this.messageService = messageService;
+        this.statementSeconds = Math.max(1, statementSeconds);
+        this.callSeconds = Math.max(this.statementSeconds, callSeconds);
     }
 
-    /** The template with the statement timeout, for the grouped reads of the panel and the coverage. */
-    public NamedParameterJdbcTemplate jdbc() {
-        return timed;
+    /** One call's budget: each statement gets at most the statement timeout and never more than what is left of the call. */
+    public final class Call {
+
+        private final long deadlineNanos = System.nanoTime() + Duration.ofSeconds(callSeconds).toNanos();
+
+        public NamedParameterJdbcTemplate jdbc() {
+            long leftSeconds = Duration.ofNanos(deadlineNanos - System.nanoTime()).toSeconds();
+            if (leftSeconds < 1) {
+                throw timeout();
+            }
+            JdbcTemplate template = new JdbcTemplate(dataSource);
+            template.setQueryTimeout((int) Math.min(statementSeconds, leftSeconds));
+            return new NamedParameterJdbcTemplate(template);
+        }
+    }
+
+    /** Runs one call (all its batches) under the budget; a statement cancelled by the timeout becomes the 503. */
+    public <T> T read(Function<Call, T> work) {
+        try {
+            return work.apply(new Call());
+        } catch (QueryTimeoutException e) {
+            throw timeout();
+        }
+    }
+
+    private ServiceUnavailableException timeout() {
+        return new ServiceUnavailableException(TIMEOUT_CODE, messageService.getMessage(TIMEOUT_CODE));
     }
 
     public static <T> List<List<T>> batches(Collection<T> items) {

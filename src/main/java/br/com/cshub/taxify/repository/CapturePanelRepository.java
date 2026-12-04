@@ -298,22 +298,24 @@ public class CapturePanelRepository {
         // incident of 04/12: one statement per window and group of at most 40 companies (FiscalDocumentReads), with the
         // index forced when it exists and the statement timeout - never the whole portfolio in one IN
         String hint = reads.forceIndex(COMPLETENESS_INDEX);
-        List<WindowCount> result = new ArrayList<>();
-        for (int i = 0; i < windows.size(); i++) {
-            CaptureCompletenessRules.Span span = windows.get(i).span();
-            int window = i;
-            for (List<UUID> batch : FiscalDocumentReads.batches(windows.get(i).companyIds())) {
-                result.addAll(reads.jdbc().query("SELECT company_id, document_type, company_role, COUNT(*) AS n FROM fiscal_documents"
-                                + hint + " WHERE company_id IN (:ids) AND document_type IN " + TYPES + " AND deleted = 0"
-                                + " AND issue_date >= :from AND issue_date < :to GROUP BY company_id, document_type, company_role",
-                        new MapSqlParameterSource("ids", ids(batch)).addValue("from", IssuePeriod.siegStart(span.from()))
-                                .addValue("to", IssuePeriod.siegEndExclusive(span.to())),
-                        (rs, row) -> new WindowCount(window, uuid(rs, "company_id"),
-                                CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")),
-                                roleOf(rs.getString("company_role")), rs.getLong("n"))));
+        return reads.read(call -> {
+            List<WindowCount> result = new ArrayList<>();
+            for (int i = 0; i < windows.size(); i++) {
+                CaptureCompletenessRules.Span span = windows.get(i).span();
+                int window = i;
+                for (List<UUID> batch : FiscalDocumentReads.batches(windows.get(i).companyIds())) {
+                    result.addAll(call.jdbc().query("SELECT company_id, document_type, company_role, COUNT(*) AS n FROM fiscal_documents"
+                                    + hint + " WHERE company_id IN (:ids) AND document_type IN " + TYPES + " AND deleted = 0"
+                                    + " AND issue_date >= :from AND issue_date < :to GROUP BY company_id, document_type, company_role",
+                            new MapSqlParameterSource("ids", ids(batch)).addValue("from", IssuePeriod.siegStart(span.from()))
+                                    .addValue("to", IssuePeriod.siegEndExclusive(span.to())),
+                            (rs, row) -> new WindowCount(window, uuid(rs, "company_id"),
+                                    CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")),
+                                    roleOf(rs.getString("company_role")), rs.getLong("n"))));
+                }
             }
-        }
-        return result;
+            return result;
+        });
     }
 
     /** What the detail knows of one window: the distinct documents of each origin and those SIEG delivered in any mode. */
@@ -348,7 +350,7 @@ public class CapturePanelRepository {
             params.addValue("from" + i, IssuePeriod.siegStart(windows.get(i).from()));
             params.addValue("to" + i, IssuePeriod.siegEndExclusive(windows.get(i).to()));
         }
-        return reads.jdbc().query(sql.toString(), params, (rs, i) -> {
+        return reads.read(call -> call.jdbc().query(sql.toString(), params, (rs, i) -> {
             Map<CaptureCompletenessRules.Origin, Integer> by = new EnumMap<>(CaptureCompletenessRules.Origin.class);
             by.put(CaptureCompletenessRules.Origin.SIEG_PERIOD, rs.getInt("sieg_period"));
             by.put(CaptureCompletenessRules.Origin.SIEG_NSU, rs.getInt("sieg_nsu"));
@@ -359,22 +361,23 @@ public class CapturePanelRepository {
             by.put(CaptureCompletenessRules.Origin.OTHER, rs.getInt("other"));
             return new WindowOrigins(rs.getInt("w"), CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")),
                     roleOf(rs.getString("company_role")), by, rs.getInt("sieg_any"));
-        });
+        }));
     }
 
     /** CMP-RN-14: the civil months' counts of one company (a month without a SIEG window) - the detail only. */
     public List<CaptureCompletenessRules.Present> civilMonthPresents(UUID companyId, Collection<YearMonth> months) {
         YearMonth first = months.stream().min(Comparator.naturalOrder()).orElseThrow();
         YearMonth last = months.stream().max(Comparator.naturalOrder()).orElseThrow();
-        return reads.jdbc().query("SELECT DATE_FORMAT(issue_date, '%Y-%m') AS month, document_type, company_role, COUNT(*) AS n"
-                        + " FROM fiscal_documents" + reads.forceIndex(COMPLETENESS_INDEX) + " WHERE company_id = :companyId AND document_type IN " + TYPES
+        String hint = reads.forceIndex(COMPLETENESS_INDEX);
+        return reads.read(call -> call.jdbc().query("SELECT DATE_FORMAT(issue_date, '%Y-%m') AS month, document_type, company_role, COUNT(*) AS n"
+                        + " FROM fiscal_documents" + hint + " WHERE company_id = :companyId AND document_type IN " + TYPES
                         + " AND deleted = 0 AND issue_date >= :from AND issue_date < :to"
                         + " GROUP BY DATE_FORMAT(issue_date, '%Y-%m'), document_type, company_role",
                 new MapSqlParameterSource().addValue("companyId", companyId.toString())
                         .addValue("from", first.atDay(1).atStartOfDay()).addValue("to", last.plusMonths(1).atDay(1).atStartOfDay()),
                 (rs, i) -> new CaptureCompletenessRules.Present(
                         CaptureCompletenessRules.Type.valueOf(rs.getString("document_type")), null,
-                        YearMonth.parse(rs.getString("month")), roleOf(rs.getString("company_role")), rs.getLong("n")));
+                        YearMonth.parse(rs.getString("month")), roleOf(rs.getString("company_role")), rs.getLong("n"))));
     }
 
     private static String distinct(String condition, String alias) {
@@ -470,17 +473,19 @@ public class CapturePanelRepository {
         if (companyIds.isEmpty()) {
             return List.of();
         }
-        List<LastNoteRow> result = new ArrayList<>();
-        for (List<UUID> batch : FiscalDocumentReads.batches(companyIds)) {
-            result.addAll(reads.jdbc().query("SELECT company_id, document_type, source_system, MAX(created_date) AS at FROM fiscal_documents"
-                            + " WHERE company_id IN (:ids) AND document_type IN ('NFE', 'NFCE', 'CTE', 'NFSE')"
-                            + " GROUP BY company_id, document_type, source_system",
-                    new MapSqlParameterSource("ids", ids(batch)),
-                    (rs, i) -> new LastNoteRow(uuid(rs, "company_id"), "NFSE".equals(rs.getString("document_type")),
-                            LegacySourceNames.toLegacyName(DocumentSourceKey.of(rs.getString("source_system"))), time(rs, "at"),
-                            "CTE".equals(rs.getString("document_type")), rs.getString("source_system"))));
-        }
-        return result;
+        return reads.read(call -> {
+            List<LastNoteRow> result = new ArrayList<>();
+            for (List<UUID> batch : FiscalDocumentReads.batches(companyIds)) {
+                result.addAll(call.jdbc().query("SELECT company_id, document_type, source_system, MAX(created_date) AS at FROM fiscal_documents"
+                                + " WHERE company_id IN (:ids) AND document_type IN ('NFE', 'NFCE', 'CTE', 'NFSE')"
+                                + " GROUP BY company_id, document_type, source_system",
+                        new MapSqlParameterSource("ids", ids(batch)),
+                        (rs, i) -> new LastNoteRow(uuid(rs, "company_id"), "NFSE".equals(rs.getString("document_type")),
+                                LegacySourceNames.toLegacyName(DocumentSourceKey.of(rs.getString("source_system"))), time(rs, "at"),
+                                "CTE".equals(rs.getString("document_type")), rs.getString("source_system"))));
+            }
+            return result;
+        });
     }
 
     /** Meses bloqueados ainda em recuperação (tarefas PENDING) das empresas da página. */
