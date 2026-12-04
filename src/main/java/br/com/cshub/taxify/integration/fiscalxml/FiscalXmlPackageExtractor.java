@@ -98,7 +98,7 @@ public class FiscalXmlPackageExtractor {
     /**
      * The limits of a package read for the state portal import (spec 2026-12-04, PES-RN-06): the zip-bomb guard.
      *
-     * @param maxEntries    XML entries of one file
+     * @param maxEntries    entries of one file (XML or not)
      * @param maxTotalBytes uncompressed bytes of the whole request (shared by the files: pass the same instance)
      */
     public static final class Limits {
@@ -146,15 +146,20 @@ public class FiscalXmlPackageExtractor {
             return 1;
         }
         int count = 0;
+        int entries = 0;
         try (ZipInputStream zis = new ZipInputStream(in)) {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
-                if (entry.isDirectory() || !entry.getName().toLowerCase().endsWith(".xml")) {
-                    continue;
-                }
-                if (++count > limits.maxEntries) {
+                // every entry counts (XML or not): a package of millions of tiny entries stops here
+                if (++entries > limits.maxEntries) {
                     throw new LimitExceededException();
                 }
+                if (entry.isDirectory() || !entry.getName().toLowerCase().endsWith(".xml")) {
+                    // skipped, but its uncompressed bytes still count in the total (no free decompression)
+                    drainCounted(zis, limits);
+                    continue;
+                }
+                count++;
                 consumer.accept(entry.getName(), readBounded(zis, limits));
             }
         } catch (IllegalArgumentException e) {
@@ -164,22 +169,40 @@ public class FiscalXmlPackageExtractor {
         return count;
     }
 
-    /** The entry, or null above {@link #MAX_XML_BYTES} (not read further); the request's total is checked as it goes. */
+    /**
+     * The entry, or null above {@link #MAX_XML_BYTES}. The rest of an oversize entry is still read and counted in the
+     * request's total (never kept), so a zip bomb hidden in one entry stops with {@link LimitExceededException} instead
+     * of being decompressed for free when the stream skips to the next entry.
+     */
     private static byte[] readBounded(InputStream in, Limits limits) throws IOException {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         byte[] chunk = new byte[8192];
         int read;
         while ((read = in.read(chunk)) != -1) {
-            limits.consumed(read);
-            if (limits.remaining() < 0) {
-                throw new LimitExceededException();
-            }
+            count(limits, read);
             if (buffer.size() + read > MAX_XML_BYTES) {
+                drainCounted(in, limits);
                 return null;
             }
             buffer.write(chunk, 0, read);
         }
         return buffer.toByteArray();
+    }
+
+    /** Reads the rest of the entry without keeping it, counting every uncompressed byte in the total. */
+    private static void drainCounted(InputStream in, Limits limits) throws IOException {
+        byte[] chunk = new byte[8192];
+        int read;
+        while ((read = in.read(chunk)) != -1) {
+            count(limits, read);
+        }
+    }
+
+    private static void count(Limits limits, int read) throws LimitExceededException {
+        limits.consumed(read);
+        if (limits.remaining() < 0) {
+            throw new LimitExceededException();
+        }
     }
 
     /** The rest of the stream, or null when it passes {@link #MAX_XML_BYTES}. */
