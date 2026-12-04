@@ -68,6 +68,10 @@ public class StatePortalProperties {
          */
         private String intradayFrom = "00:00";
         private String intradayTo = "23:59";
+        /** TAXIFY_STATE_PORTAL_COLLECTOR_INTRADAY_WINDOW_ENABLED: the extension only applies the window when true. */
+        private boolean intradayWindowEnabled = false;
+        /** TAXIFY_STATE_PORTAL_COLLECTOR_TOKEN_TTL_HOURS (PES-RN-23): validity of the collector token (1..24). */
+        private int tokenTtlHours = 12;
         private int staleHours = 24;
         /**
          * TAXIFY_STATE_PORTAL_COLLECTOR_REQUIRE_LINKED_LIST (PES-RN-21): only the companies of the linked list enter the
@@ -223,6 +227,22 @@ public class StatePortalProperties {
 
         public void setStaleHours(int staleHours) {
             this.staleHours = staleHours;
+        }
+
+        public boolean isIntradayWindowEnabled() {
+            return intradayWindowEnabled;
+        }
+
+        public void setIntradayWindowEnabled(boolean intradayWindowEnabled) {
+            this.intradayWindowEnabled = intradayWindowEnabled;
+        }
+
+        public int getTokenTtlHours() {
+            return Math.max(1, Math.min(24, tokenTtlHours));
+        }
+
+        public void setTokenTtlHours(int tokenTtlHours) {
+            this.tokenTtlHours = tokenTtlHours;
         }
 
         /** "08:00" as a time; an invalid value falls back to {@code fallback}. */

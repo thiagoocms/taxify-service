@@ -1,7 +1,10 @@
 package br.com.cshub.taxify.config;
 
 import br.com.cshub.taxify.security.SecurityErrorHandler;
+import br.com.cshub.taxify.security.CollectorTokenFilter;
 import br.com.cshub.taxify.security.SessionVersionFilter;
+import br.com.cshub.taxify.service.stateportal.StatePortalCollectorTokenService;
+import org.springframework.beans.factory.ObjectProvider;
 import br.com.cshub.taxify.repository.UserRepository;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -52,8 +55,8 @@ public class SecurityConfig {
     private static final String ADMIN = UserProfileEnum.ADMIN.name();
 
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http, SecurityErrorHandler securityErrors, UserRepository userRepository)
-            throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, SecurityErrorHandler securityErrors, UserRepository userRepository,
+                                    ObjectProvider<StatePortalCollectorTokenService> collectorTokens) throws Exception {
         String base = AppConstants.API + AppConstants.V1;
         PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
         // anonymous on purpose - an old token sent to them is ignored by the session check (SessionVersionFilter)
@@ -101,8 +104,24 @@ public class SecurityConfig {
                                         .jwtAuthenticationConverter(jwtAuthenticationConverter())))
                 // SN-RN-11: the token's session version against users.session_version (401 error.auth.session.expired)
                 .addFilterAfter(new SessionVersionFilter(userRepository, securityErrors, publicRoutes),
-                        BearerTokenAuthenticationFilter.class);
+                        BearerTokenAuthenticationFilter.class)
+                // spec 2026-12-04 (PES-RN-23): the collector token only reaches the extension's routes, while active
+                .addFilterAfter(new CollectorTokenFilter(collectorRoutes(paths, base),
+                        (jti, userId) -> collectorTokens.getObject().active(jti, userId), securityErrors), SessionVersionFilter.class);
         return http.build();
+    }
+
+    /** The routes the e-Fisco collector extension calls with its own token (plan, quota, keys, days, finish, import, stats). */
+    static RequestMatcher collectorRoutes(PathPatternRequestMatcher.Builder paths, String base) {
+        String sp = base + "/integrations/state-portal";
+        return new OrRequestMatcher(
+                paths.matcher(HttpMethod.GET, sp + "/{uf}/collection-plan"),
+                paths.matcher(HttpMethod.POST, sp + "/collection-runs/{id}/quota"),
+                paths.matcher(HttpMethod.POST, sp + "/collection-runs/{id}/missing-keys"),
+                paths.matcher(HttpMethod.POST, sp + "/collection-runs/{id}/days"),
+                paths.matcher(HttpMethod.POST, sp + "/collection-runs/{id}/finish"),
+                paths.matcher(HttpMethod.POST, sp + "/{uf}/imports"),
+                paths.matcher(HttpMethod.POST, sp + "/{uf}/session-stats"));
     }
 
     /**

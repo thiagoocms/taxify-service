@@ -35,8 +35,9 @@ public final class StatePortalDTOs {
 
     // ------------------------------------------------------------------ 6.2
 
+    /** {@code collector}: PES-RN-28 (the 24 h banner and the load forecast); null with the collector off for the firm. */
     public record CoveragePage(Map<String, Long> summary, List<CoverageCompany> content, int page, int size,
-                               long totalElements, LastImport lastImport) {
+                               long totalElements, CollectorStatus collector) {
     }
 
     /**
@@ -58,10 +59,13 @@ public final class StatePortalDTOs {
     }
 
     /**
-     * PES-RN-28: "Última importação de saídas PE" of the firm and the yellow banner ({@code stale}); null with the
-     * collector off for the firm.
+     * PES-RN-28: "Última importação de saídas PE" of the firm ({@code lastImportAt}: the end of the last run with a DONE
+     * day or an accepted ZIP; null = never), the yellow banner ({@code stale}: more than {@code staleHours} without
+     * importing), the mode ({@code CATCH_UP} while a day before today is pending, else {@code NORMAL}) and, in catch-up,
+     * the forecast. Also in {@code summary.statePortalCollector} of the capture panel.
      */
-    public record LastImport(OffsetDateTime at, Long hoursAgo, boolean stale, int staleHours) {
+    public record CollectorStatus(OffsetDateTime lastImportAt, Long hoursAgo, boolean stale, int staleHours, String mode,
+                                  CatchUp catchUp) {
     }
 
     // ------------------------------------------------------------------ 6.3
@@ -80,8 +84,8 @@ public final class StatePortalDTOs {
      * @param maxRequestsPerSession null = no ceiling per session (the default): the extension goes on until the e-Fisco
      *                              session ends, within the daily quota
      */
-    public record Limits(int pauseMinMs, int pauseMaxMs, Integer maxRequestsPerSession, int dailyLimit,
-                         int requestsUsedToday, int requestsLeftToday, int quotaBlock) {
+    public record Limits(int pauseMinMs, int pauseMaxMs, boolean sessionCapEnabled, Integer maxRequestsPerSession,
+                         int dailyLimit, int requestsUsedToday, int requestsLeftToday, int quotaBlock) {
     }
 
     public record PlanRange(LocalDate from, LocalDate to) {
@@ -95,8 +99,9 @@ public final class StatePortalDTOs {
     public record PlanTotals(int pendingDays, int estimatedRequests) {
     }
 
-    public record Schedule(String mainRunAt, int intradayEveryMinutes, String intradayFrom, String intradayTo,
-                           int catchUpEveryMinutes, String mode, String zone, String runType) {
+    /** {@code intradayWindowEnabled} false (the default): the smaller rounds run 24 h; the window only applies when true. */
+    public record Schedule(String mainRunAt, int intradayEveryMinutes, boolean intradayWindowEnabled, String intradayFrom,
+                           String intradayTo, int catchUpEveryMinutes, String mode, String zone, String runType) {
     }
 
     public record CatchUp(int pendingDays, int estimatedRequests, LocalDate estimatedFinishDate) {
@@ -163,10 +168,19 @@ public final class StatePortalDTOs {
 
     // ------------------------------------------------------------------ session telemetry
 
-    /** The extension's measure of one e-Fisco session (no customer data, no session secret). */
-    public record SessionTelemetryRequest(UUID collectionRunId, OffsetDateTime startedAt, OffsetDateTime firstOkAt,
+    /**
+     * The extension's measure of one e-Fisco session ({@code POST /{uf}/session-stats}): instants, counts and a closed
+     * end reason; no customer data, no session secret. {@code minDurationMs}/{@code maxDurationMs} are informative (the
+     * backend recomputes them from the instants); {@code collectionRunId} is optional.
+     */
+    public record SessionTelemetryRequest(UUID collectionRunId, OffsetDateTime sessionStartedAt, OffsetDateTime firstOkAt,
                                           OffsetDateTime lastOkAt, OffsetDateTime endedDetectedAt, String endReason,
-                                          Integer requestsOk, Integer maxIdleGapS, Integer idleBeforeEndS) {
+                                          Integer requestsOk, Long maxIdleMs, Long idleBeforeEndMs, Long minDurationMs,
+                                          Long maxDurationMs, String extensionVersion) {
+    }
+
+    /** {@code POST /{uf}/collector-token}: the collector's own token (restricted scope, revocable) and its expiry. */
+    public record CollectorToken(String token, OffsetDateTime expiresAt) {
     }
 
     public record SessionTelemetryCreated(UUID id) {

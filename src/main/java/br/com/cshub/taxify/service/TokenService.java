@@ -29,18 +29,34 @@ public class TokenService {
         this.decoder = decoder;
     }
 
+    /** Claim of the collector token (spec 2026-12-04, PES-RN-23): the UF; only the extension's routes accept it. */
+    public static final String COLLECTOR_CLAIM = "col";
+
     public String generateToken(Auth auth) {
         LocalDateTime now = LocalDateTime.now();
         long expiry = 2L;
+        return encoder.encode(JwtEncoderParameters.from(claims(auth, now.toInstant(ZoneOffset.of("-03:00")),
+                now.plusHours(expiry).toInstant(ZoneOffset.of("-03:00"))).build())).getTokenValue();
+    }
 
+    /**
+     * The collector's own token (PES-RN-23): the same identity claims as the user's (so permissions, firm and portfolio
+     * are checked exactly as for the front), plus {@code col} and a {@code jti} kept in {@code state_portal_collector_tokens}
+     * - the filter only lets it reach the extension's routes, while the jti is active (revocable before the expiry).
+     */
+    public String generateCollectorToken(Auth auth, String jti, String uf, Instant issuedAt, Instant expiresAt) {
+        return encoder.encode(JwtEncoderParameters.from(claims(auth, issuedAt, expiresAt).id(jti)
+                .claim(COLLECTOR_CLAIM, uf).build())).getTokenValue();
+    }
+
+    private JwtClaimsSet.Builder claims(Auth auth, Instant issuedAt, Instant expiresAt) {
         List<String> authorities = auth.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
                 .toList();
-
-        var claims = JwtClaimsSet.builder()
+        return JwtClaimsSet.builder()
                 .issuer("taxify-service")
-                .issuedAt(now.toInstant(ZoneOffset.of("-03:00")))
-                .expiresAt(now.plusHours(expiry).toInstant(ZoneOffset.of("-03:00")))
+                .issuedAt(issuedAt)
+                .expiresAt(expiresAt)
                 .subject(auth.getUsername())
                 .claim("authorities", authorities)
                 .claim("userId", auth.getId())
@@ -53,11 +69,6 @@ public class TokenService {
                 .claim("platformAdmin", platformAdminService.isPlatformAdmin(auth))
                 // session version (SN-RN-11): checked against users.session_version on every request (SessionVersionFilter)
                 .claim(SESSION_VERSION_CLAIM, auth.getSessionVersion());
-
-
-        return encoder.encode(
-                        JwtEncoderParameters.from(claims.build()))
-                .getTokenValue();
     }
 
     public void validateToken(String token) {

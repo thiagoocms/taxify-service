@@ -843,6 +843,11 @@
         "type" : "String",
         "required" : false
       },
+      "query:statePortalStatus" : {
+        "multi" : true,
+        "type" : "String",
+        "required" : false
+      },
       "query:sort" : {
         "type" : "String",
         "required" : false
@@ -1010,6 +1015,14 @@
                 "serviceInvoicesCheckedOn" : "LocalDate",
                 "status" : "String",
                 "verifiedAt" : "OffsetDateTime"
+              },
+              "STATE_PORTAL" : {
+                "coveredUntil" : "LocalDate",
+                "daysWithoutImport" : "Long",
+                "mode" : "String",
+                "providerKey" : "String",
+                "reason" : "String",
+                "status" : "String"
               }
             },
             "companyId" : "java.util.UUID",
@@ -1151,7 +1164,20 @@
           "companies" : "long",
           "sefaz" : "long",
           "sefazCte" : "long"
-        }
+        },
+        "statePortalCollector" : {
+          "catchUp" : {
+            "estimatedFinishDate" : "LocalDate",
+            "estimatedRequests" : "int",
+            "pendingDays" : "int"
+          },
+          "hoursAgo" : "Long",
+          "lastImportAt" : "OffsetDateTime",
+          "mode" : "String",
+          "stale" : "boolean",
+          "staleHours" : "int"
+        },
+        "statePortalStale" : "Long"
       },
       "syncNowAllSources" : "boolean"
     }
@@ -1312,6 +1338,14 @@
           "serviceInvoicesCheckedOn" : "LocalDate",
           "status" : "String",
           "verifiedAt" : "OffsetDateTime"
+        },
+        "STATE_PORTAL" : {
+          "coveredUntil" : "LocalDate",
+          "daysWithoutImport" : "Long",
+          "mode" : "String",
+          "providerKey" : "String",
+          "reason" : "String",
+          "status" : "String"
         }
       },
       "companyId" : "java.util.UUID",
@@ -3916,6 +3950,14 @@
                 "serviceInvoicesCheckedOn" : "LocalDate",
                 "status" : "String",
                 "verifiedAt" : "OffsetDateTime"
+              },
+              "STATE_PORTAL" : {
+                "coveredUntil" : "LocalDate",
+                "daysWithoutImport" : "Long",
+                "mode" : "String",
+                "providerKey" : "String",
+                "reason" : "String",
+                "status" : "String"
               }
             },
             "companyId" : "java.util.UUID",
@@ -4057,7 +4099,20 @@
           "companies" : "long",
           "sefaz" : "long",
           "sefazCte" : "long"
-        }
+        },
+        "statePortalCollector" : {
+          "catchUp" : {
+            "estimatedFinishDate" : "LocalDate",
+            "estimatedRequests" : "int",
+            "pendingDays" : "int"
+          },
+          "hoursAgo" : "Long",
+          "lastImportAt" : "OffsetDateTime",
+          "mode" : "String",
+          "stale" : "boolean",
+          "staleHours" : "int"
+        },
+        "statePortalStale" : "Long"
       },
       "syncNowAllSources" : "boolean"
     }
@@ -4218,6 +4273,14 @@
           "serviceInvoicesCheckedOn" : "LocalDate",
           "status" : "String",
           "verifiedAt" : "OffsetDateTime"
+        },
+        "STATE_PORTAL" : {
+          "coveredUntil" : "LocalDate",
+          "daysWithoutImport" : "Long",
+          "mode" : "String",
+          "providerKey" : "String",
+          "reason" : "String",
+          "status" : "String"
         }
       },
       "companyId" : "java.util.UUID",
@@ -7218,11 +7281,11 @@
         "array" : {
           "code" : "String",
           "notApplicableReason" : {
-            "enum" : [ "\"SOURCE_DISABLED\"", "\"NOT_IN_PLAN\"", "\"NO_CERTIFICATE\"", "\"UF_NOT_COVERED\"", "\"NO_CREDENTIAL\"" ]
+            "enum" : [ "\"SOURCE_DISABLED\"", "\"NOT_IN_PLAN\"", "\"NO_CERTIFICATE\"", "\"UF_NOT_COVERED\"", "\"NO_CREDENTIAL\"", "\"UF_WITHOUT_PROVIDER\"", "\"UF_DISABLED\"", "\"COMPANY_WITHOUT_UF\"", "\"ASSISTED_ONLY\"" ]
           },
           "retryAt" : "OffsetDateTime",
           "source" : {
-            "enum" : [ "\"SIEG\"", "\"SEFAZ_NFE\"", "\"SEFAZ_CTE\"", "\"ADN\"" ]
+            "enum" : [ "\"SIEG\"", "\"SEFAZ_NFE\"", "\"SEFAZ_CTE\"", "\"ADN\"", "\"STATE_PORTAL\"" ]
           },
           "status" : {
             "enum" : [ "\"STARTED\"", "\"ALREADY_RUNNING\"", "\"WAITING\"", "\"NOT_APPLICABLE\"", "\"REFUSED\"" ]
@@ -9769,11 +9832,11 @@
         "array" : {
           "code" : "String",
           "notApplicableReason" : {
-            "enum" : [ "\"SOURCE_DISABLED\"", "\"NOT_IN_PLAN\"", "\"NO_CERTIFICATE\"", "\"UF_NOT_COVERED\"", "\"NO_CREDENTIAL\"" ]
+            "enum" : [ "\"SOURCE_DISABLED\"", "\"NOT_IN_PLAN\"", "\"NO_CERTIFICATE\"", "\"UF_NOT_COVERED\"", "\"NO_CREDENTIAL\"", "\"UF_WITHOUT_PROVIDER\"", "\"UF_DISABLED\"", "\"COMPANY_WITHOUT_UF\"", "\"ASSISTED_ONLY\"" ]
           },
           "retryAt" : "OffsetDateTime",
           "source" : {
-            "enum" : [ "\"SIEG\"", "\"SEFAZ_NFE\"", "\"SEFAZ_CTE\"", "\"ADN\"" ]
+            "enum" : [ "\"SIEG\"", "\"SEFAZ_NFE\"", "\"SEFAZ_CTE\"", "\"ADN\"", "\"STATE_PORTAL\"" ]
           },
           "status" : {
             "enum" : [ "\"STARTED\"", "\"ALREADY_RUNNING\"", "\"WAITING\"", "\"NOT_APPLICABLE\"", "\"REFUSED\"" ]

@@ -60,14 +60,20 @@ public class StatePortalTelemetryService {
     }
 
     public SessionTelemetryCreated record(SessionTelemetryRequest request) {
+        return record(null, request);
+    }
+
+    /** {@code POST /{uf}/session-stats} (only PE has a provider). */
+    public SessionTelemetryCreated record(String uf, SessionTelemetryRequest request) {
         User user = currentUserService.getCurrentUser().orElseThrow();
         UUID firmId = user.getAccountingFirm().getId();
         access.requireCollector(firmId);
         LocalDateTime now = LocalDateTime.now(clock);
-        if (request == null || request.startedAt() == null) {
+        if ((uf != null && !"PE".equals(br.com.cshub.taxify.domain.stateportal.StateOutboundProviderRegistry.normalize(uf)))
+                || request == null || request.sessionStartedAt() == null) {
             throw badRequest();
         }
-        LocalDateTime started = recife(request.startedAt());
+        LocalDateTime started = recife(request.sessionStartedAt());
         LocalDateTime firstOk = recife(request.firstOkAt());
         LocalDateTime lastOk = recife(request.lastOkAt());
         LocalDateTime ended = recife(request.endedDetectedAt());
@@ -83,8 +89,8 @@ public class StatePortalTelemetryService {
         String reason = endReason(request.endReason());
         UUID id = UUID.randomUUID();
         repository.insert(new SessionRow(id, firmId, user.getId(), request.collectionRunId(), started, firstOk, lastOk, ended,
-                reason, nonNegative(request.requestsOk()), nullableNonNegative(request.maxIdleGapS()),
-                nullableNonNegative(request.idleBeforeEndS())), now);
+                reason, nonNegative(request.requestsOk()), seconds(request.maxIdleMs()),
+                seconds(request.idleBeforeEndMs())), now);
         log.info("stateportal.session.telemetry firm={} user={} run={} endReason={} requestsOk={}", firmId, user.getId(),
                 request.collectionRunId(), reason, nonNegative(request.requestsOk()));
         return new SessionTelemetryCreated(id);
@@ -149,8 +155,9 @@ public class StatePortalTelemetryService {
         return value == null ? 0 : Math.max(0, value);
     }
 
-    private static Integer nullableNonNegative(Integer value) {
-        return value == null ? null : Math.max(0, value);
+    /** Milliseconds from the extension to whole seconds (negative = 0, capped at a day). */
+    private static Integer seconds(Long millis) {
+        return millis == null ? null : (int) Math.min(86_400, Math.max(0, millis / 1000));
     }
 
     private BadRequestException badRequest() {

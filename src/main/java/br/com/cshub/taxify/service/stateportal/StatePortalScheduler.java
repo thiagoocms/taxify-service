@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * The routines of the state portal capture (spec 2026-12-04):
  * <ul>
  *   <li>light, every minute: collector runs without heartbeat for 10 min become ABANDONED (6.7), and once an hour the
- *       session telemetry older than 180 days is deleted - only with the collector ceiling on;</li>
+ *       session telemetry older than 180 days and the expired collector tokens are deleted - only with the collector ceiling on;</li>
  *   <li>daily ({@code TAXIFY_STATE_PORTAL_LINKED_CRON}, Recife, before the Fronteira's 7h): the linked list of each firm
  *       with the collector on and the accountant's e-CPF - only with {@code TAXIFY_STATE_PORTAL_LINKED_ENABLED}; a blocked
  *       firm is skipped (RoutineGate) and one firm's failure never stops the others.</li>
@@ -36,6 +36,7 @@ public class StatePortalScheduler {
     private final StatePortalCollectorService collectorService;
     private final StatePortalTelemetryService telemetryService;
     private final StatePortalLinkedService linkedService;
+    private final StatePortalCollectorTokenService tokenService;
     private final FirmCertificateRepository certificateRepository;
     private final FirmAccessService firmAccessService;
     private final boolean maintenanceEnabled;
@@ -45,12 +46,14 @@ public class StatePortalScheduler {
 
     public StatePortalScheduler(StatePortalProperties properties, StatePortalCollectorService collectorService,
                                 StatePortalTelemetryService telemetryService, StatePortalLinkedService linkedService,
+                                StatePortalCollectorTokenService tokenService,
                                 FirmCertificateRepository certificateRepository, FirmAccessService firmAccessService,
                                 @Value("${taxify.state-portal.maintenance-enabled:true}") boolean maintenanceEnabled) {
         this.properties = properties;
         this.collectorService = collectorService;
         this.telemetryService = telemetryService;
         this.linkedService = linkedService;
+        this.tokenService = tokenService;
         this.certificateRepository = certificateRepository;
         this.firmAccessService = firmAccessService;
         this.maintenanceEnabled = maintenanceEnabled;
@@ -69,8 +72,9 @@ public class StatePortalScheduler {
             }
             if (ticks++ % 60 == 0) {
                 int purged = telemetryService.purge();
-                if (purged > 0) {
-                    log.info("stateportal.session.telemetry.purged rows={}", purged);
+                int tokens = tokenService.purgeExpired();
+                if (purged > 0 || tokens > 0) {
+                    log.info("stateportal.maintenance.purged telemetryRows={} expiredTokens={}", purged, tokens);
                 }
             }
         } catch (RuntimeException e) {

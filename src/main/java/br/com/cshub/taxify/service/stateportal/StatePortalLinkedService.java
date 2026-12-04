@@ -13,7 +13,6 @@ import br.com.cshub.taxify.enumerated.LinkedSyncStatus;
 import br.com.cshub.taxify.exception.ConflictException;
 import br.com.cshub.taxify.exception.ResourceNotFoundException;
 import br.com.cshub.taxify.exception.TooManyRequestsException;
-import br.com.cshub.taxify.repository.CaptureLeaseRepository;
 import br.com.cshub.taxify.repository.StatePortalCompanyRepository;
 import br.com.cshub.taxify.repository.StatePortalLinkedRepository;
 import org.slf4j.Logger;
@@ -22,7 +21,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -49,7 +47,6 @@ public class StatePortalLinkedService {
     private final StatePortalProperties properties;
     private final StatePortalLinkedRepository linkedRepository;
     private final StatePortalCompanyRepository companyRepository;
-    private final CaptureLeaseRepository leases;
     private final LinkedCompaniesReader reader;
     private final StatePortalScope scope;
     private final CurrentUserService currentUserService;
@@ -60,7 +57,7 @@ public class StatePortalLinkedService {
 
     public StatePortalLinkedService(StatePortalAccess access, StateOutboundProviderRegistry registry,
                                     StatePortalProperties properties, StatePortalLinkedRepository linkedRepository,
-                                    StatePortalCompanyRepository companyRepository, CaptureLeaseRepository leases,
+                                    StatePortalCompanyRepository companyRepository,
                                     LinkedCompaniesReader reader, StatePortalScope scope, CurrentUserService currentUserService,
                                     TenantAccessService tenantAccess, MessageService messageService, Clock clock) {
         this.access = access;
@@ -68,7 +65,6 @@ public class StatePortalLinkedService {
         this.properties = properties;
         this.linkedRepository = linkedRepository;
         this.companyRepository = companyRepository;
-        this.leases = leases;
         this.reader = reader;
         this.scope = scope;
         this.currentUserService = currentUserService;
@@ -132,7 +128,7 @@ public class StatePortalLinkedService {
         try {
             executor.execute(() -> runReserved(firmId, owner));
         } catch (RuntimeException e) {
-            leases.release(CaptureLeaseRepository.Table.STATE_PORTAL_LINKED, firmId, owner);
+            linkedRepository.release(firmId, owner);
             throw e;
         }
         return new RefreshResponse("STARTED");
@@ -157,10 +153,9 @@ public class StatePortalLinkedService {
     }
 
     private String reserve(UUID firmId) {
-        Instant now = clock.instant();
-        leases.ensure(CaptureLeaseRepository.Table.STATE_PORTAL_LINKED, firmId, now);
+        LocalDateTime now = LocalDateTime.now(clock);
         String owner = UUID.randomUUID().toString();
-        boolean reserved = leases.reserve(CaptureLeaseRepository.Table.STATE_PORTAL_LINKED, firmId, owner, now,
+        boolean reserved = linkedRepository.reserve(firmId, owner, now,
                 now.plus(Duration.ofMinutes(properties.getLinked().getLeaseMinutes())));
         return reserved ? owner : null;
     }
@@ -201,7 +196,7 @@ public class StatePortalLinkedService {
             code = "INTERNAL_ERROR";
             saveFailure(firmId, status, code);
         } finally {
-            leases.release(CaptureLeaseRepository.Table.STATE_PORTAL_LINKED, firmId, owner);
+            linkedRepository.release(firmId, owner);
         }
         log.info("stateportal.linked.sync firm={} status={} matched={} unmatched={} code={} ms={}", firmId, status, matched,
                 unmatched, code, (System.nanoTime() - started) / 1_000_000);

@@ -55,6 +55,25 @@ public class StatePortalLinkedRepository {
         return result;
     }
 
+    /**
+     * The firm's reservation between instances (the same pattern as {@code CaptureLeaseRepository}): the row is created
+     * the first time, then a conditional UPDATE lets only one run through until {@code until}.
+     */
+    public boolean reserve(UUID firmId, String owner, LocalDateTime now, LocalDateTime until) {
+        MapSqlParameterSource params = new MapSqlParameterSource("firm", firmId.toString()).addValue("owner", owner)
+                .addValue("now", Timestamp.valueOf(now)).addValue("until", Timestamp.valueOf(until));
+        jdbc.update("INSERT INTO state_portal_linked_sync (accounting_firm_id) VALUES (:firm)"
+                + " ON DUPLICATE KEY UPDATE accounting_firm_id = accounting_firm_id", params);
+        return jdbc.update("UPDATE state_portal_linked_sync SET lease_owner = :owner, lease_until = :until"
+                + " WHERE accounting_firm_id = :firm AND (lease_until IS NULL OR lease_until < :now)", params) == 1;
+    }
+
+    public void release(UUID firmId, String owner) {
+        jdbc.update("UPDATE state_portal_linked_sync SET lease_owner = NULL, lease_until = NULL"
+                        + " WHERE accounting_firm_id = :firm AND lease_owner = :owner",
+                new MapSqlParameterSource("firm", firmId.toString()).addValue("owner", owner));
+    }
+
     /** The attempt starts (the 1 h between reads counts from here). */
     public void markAttempt(UUID firmId, LocalDateTime now) {
         jdbc.update("UPDATE state_portal_linked_sync SET attempted_at = :now WHERE accounting_firm_id = :firm",

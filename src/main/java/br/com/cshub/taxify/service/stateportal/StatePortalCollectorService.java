@@ -9,6 +9,7 @@ import br.com.cshub.taxify.domain.stateportal.CollectionPlanner;
 import br.com.cshub.taxify.domain.stateportal.StateOutboundProviderRegistry;
 import br.com.cshub.taxify.domain.stateportal.StatePortalImportTotals;
 import br.com.cshub.taxify.domain.user.User;
+import br.com.cshub.taxify.dto.stateportal.StatePortalDTOs.CollectorStatus;
 import br.com.cshub.taxify.dto.stateportal.StatePortalDTOs.CatchUp;
 import br.com.cshub.taxify.dto.stateportal.StatePortalDTOs.CollectionPlan;
 import br.com.cshub.taxify.dto.stateportal.StatePortalDTOs.CollectionRun;
@@ -163,14 +164,43 @@ public class StatePortalCollectorService implements StatePortalRunLink {
         Integer perSession = properties.getCollector().getMaxRequestsPerSession() > 0
                 ? properties.getCollector().getMaxRequestsPerSession() : null;
         return new CollectionPlan(runId, phase.name(),
-                new Limits(properties.getCollector().getPauseMinMs(), properties.getCollector().getPauseMaxMs(), perSession,
-                        dailyLimit, used, left, properties.getCollector().getQuotaBlock()),
+                new Limits(properties.getCollector().getPauseMinMs(), properties.getCollector().getPauseMaxMs(),
+                        perSession != null, perSession, dailyLimit, used, left, properties.getCollector().getQuotaBlock()),
                 offset(snapshot.linkedReadAt()), built.items, new PlanTotals(pendingDays, built.estimatedRequests),
                 schedule(mode, runType), new CatchUp(pendingDays, built.estimatedRequests,
                 CollectionPlanner.estimatedFinish(today, built.estimatedRequests, left, dailyLimit)), built.skipped);
     }
 
     private record Built(List<PlanItem> items, int estimatedRequests, Map<String, Integer> skipped) {
+    }
+
+    /**
+     * PES-RN-28 for the coverage screen and the panel: the last import, the 24 h banner and, while a day before today is
+     * pending, the catch-up forecast - over the whole firm (the same items a MAIN plan would have). Null with the
+     * collector off for the firm.
+     */
+    public CollectorStatus status(UUID firmId) {
+        if (firmId == null || !access.collectorEnabledFor(firmId)) {
+            return null;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDate today = now.toLocalDate();
+        int staleHours = properties.getCollector().getStaleHours();
+        Optional<LocalDateTime> last = repository.lastProductiveRunAt(firmId);
+        Long hours = last.map(at -> Math.max(0, ChronoUnit.HOURS.between(at, now))).orElse(null);
+        StatePortalScope.Snapshot snapshot = scope.load(firmId, null, null);
+        boolean requireLinked = properties.getCollector().isRequireLinkedList();
+        Built built = build(firmId, snapshot, today, CollectionRunType.MAIN, requireLinked && snapshot.linkedReadAt() != null);
+        int pendingDays = built.items.stream().mapToInt(PlanItem::pendingDays).sum();
+        if (pendingDays == 0) {
+            return new CollectorStatus(offset(last.orElse(null)), hours, hours != null && hours > staleHours, staleHours,
+                    CollectionScheduleMode.NORMAL.name(), null);
+        }
+        int dailyLimit = properties.getCollector().dailyLimitOf(firmId);
+        int left = Math.max(0, dailyLimit - repository.usedOn(firmId, today));
+        return new CollectorStatus(offset(last.orElse(null)), hours, hours == null || hours > staleHours, staleHours,
+                CollectionScheduleMode.CATCH_UP.name(), new CatchUp(pendingDays, built.estimatedRequests,
+                CollectionPlanner.estimatedFinish(today, built.estimatedRequests, left, dailyLimit)));
     }
 
     /** PES-RN-21: linked, active, in the plan, of PE (and in the portfolio, already by the snapshot), by model. */
@@ -248,7 +278,7 @@ public class StatePortalCollectorService implements StatePortalRunLink {
     private Schedule schedule(CollectionScheduleMode mode, CollectionRunType runType) {
         StatePortalProperties.Collector c = properties.getCollector();
         return new Schedule(StatePortalProperties.Collector.time(c.getMainRunAt(), "08:00"), c.getIntradayEveryMinutes(),
-                StatePortalProperties.Collector.time(c.getIntradayFrom(), "00:00"),
+                c.isIntradayWindowEnabled(), StatePortalProperties.Collector.time(c.getIntradayFrom(), "00:00"),
                 StatePortalProperties.Collector.time(c.getIntradayTo(), "23:59"), c.getCatchupEveryMinutes(), mode.name(),
                 ClockConfig.RECIFE.getId(), runType.name());
     }

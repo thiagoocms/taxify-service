@@ -14,7 +14,6 @@ import br.com.cshub.taxify.dto.stateportal.StatePortalDTOs.CoverageModel;
 import br.com.cshub.taxify.dto.stateportal.StatePortalDTOs.CoveragePage;
 import br.com.cshub.taxify.dto.stateportal.StatePortalDTOs.ImportHistoryItem;
 import br.com.cshub.taxify.dto.stateportal.StatePortalDTOs.ImportHistoryPage;
-import br.com.cshub.taxify.dto.stateportal.StatePortalDTOs.LastImport;
 import br.com.cshub.taxify.enumerated.CollectionDayStatus;
 import br.com.cshub.taxify.enumerated.CollectionRunType;
 import br.com.cshub.taxify.enumerated.StatePortalChannelStatus;
@@ -64,6 +63,7 @@ public class StatePortalQueryService {
     private final StatePortalScope scope;
     private final StatePortalImportRepository importRepository;
     private final StatePortalCollectorRepository collectorRepository;
+    private final StatePortalCollectorService collectorService;
     private final CurrentUserService currentUserService;
     private final TenantAccessService tenantAccess;
     private final MessageService messageService;
@@ -73,7 +73,8 @@ public class StatePortalQueryService {
     public StatePortalQueryService(StatePortalAccess access, StateOutboundProviderRegistry registry,
                                    StatePortalProperties properties, StatePortalScope scope,
                                    StatePortalImportRepository importRepository,
-                                   StatePortalCollectorRepository collectorRepository, CurrentUserService currentUserService,
+                                   StatePortalCollectorRepository collectorRepository,
+                                   StatePortalCollectorService collectorService, CurrentUserService currentUserService,
                                    TenantAccessService tenantAccess, MessageService messageService, ObjectMapper json,
                                    Clock clock) {
         this.access = access;
@@ -82,6 +83,7 @@ public class StatePortalQueryService {
         this.scope = scope;
         this.importRepository = importRepository;
         this.collectorRepository = collectorRepository;
+        this.collectorService = collectorService;
         this.currentUserService = currentUserService;
         this.tenantAccess = tenantAccess;
         this.messageService = messageService;
@@ -128,7 +130,7 @@ public class StatePortalQueryService {
         int from = Math.min(filtered.size(), p * s);
         int to = Math.min(filtered.size(), from + s);
         return new CoveragePage(summary, filtered.subList(from, to), p, s, filtered.size(),
-                collector ? lastImport(firmId) : null);
+                collector ? collectorService.status(firmId) : null);
     }
 
     private CoverageCompany toDto(StatePortalScope.CompanyView company, String providerUf, String model,
@@ -196,17 +198,6 @@ public class StatePortalQueryService {
                 .thenComparing(c -> c.companyName() == null ? "" : c.companyName(), collator);
     }
 
-    /** PES-RN-28: the firm's last productive run and the yellow banner after {@code STALE_HOURS} without importing. */
-    public LastImport lastImport(UUID firmId) {
-        int staleHours = properties.getCollector().getStaleHours();
-        Optional<LocalDateTime> last = collectorRepository.lastProductiveRunAt(firmId);
-        if (last.isEmpty()) {
-            return new LastImport(null, null, false, staleHours);
-        }
-        long hours = Math.max(0, ChronoUnit.HOURS.between(last.get(), LocalDateTime.now(clock)));
-        return new LastImport(offset(last.get()), hours, hours > staleHours, staleHours);
-    }
-
     // ------------------------------------------------------------------ 6.3
 
     public ImportHistoryPage imports(Integer page, Integer size) {
@@ -248,6 +239,11 @@ public class StatePortalQueryService {
                     company.provider().mode().name(), coveredUntil, coveredUntil == null ? null : worst.daysWithoutImport()));
         }
         return result;
+    }
+
+    /** PES-RN-28 for {@code summary.statePortalCollector} of the panel; null with the collector off. */
+    public br.com.cshub.taxify.dto.stateportal.StatePortalDTOs.CollectorStatus collectorStatus(UUID firmId) {
+        return collectorService.status(firmId);
     }
 
     public boolean channelShown(UUID firmId) {

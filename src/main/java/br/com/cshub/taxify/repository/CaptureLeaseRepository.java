@@ -21,18 +21,14 @@ public class CaptureLeaseRepository {
 
     /** The control tables that carry a lease, with the NSU a new row starts from. */
     public enum Table {
-        SEFAZ_NFE("sefaz_dist_control", "company_id", "000000000000000"),
-        ADN("nfse_adn_control", "company_id", 0L),
-        /** Spec 2026-12-04 (PES-RN-22): the read of the firm's linked list in the e-Fisco; keyed by the firm, no NSU. */
-        STATE_PORTAL_LINKED("state_portal_linked_sync", "accounting_firm_id", null);
+        SEFAZ_NFE("sefaz_dist_control", "000000000000000"),
+        ADN("nfse_adn_control", 0L);
 
         private final String name;
-        private final String key;
         private final Object initialNsu;
 
-        Table(String name, String key, Object initialNsu) {
+        Table(String name, Object initialNsu) {
             this.name = name;
-            this.key = key;
             this.initialNsu = initialNsu;
         }
 
@@ -49,11 +45,6 @@ public class CaptureLeaseRepository {
 
     /** The company's row, created the first time without touching one that exists (the unique key lets one through). */
     public void ensure(Table table, UUID companyId, Instant now) {
-        if (table.initialNsu == null) {
-            jdbc.update("INSERT INTO " + table.name + " (" + table.key + ") VALUES (:company)"
-                    + " ON DUPLICATE KEY UPDATE " + table.key + " = " + table.key, params(companyId));
-            return;
-        }
         jdbc.update("INSERT INTO " + table.name + " (id, company_id, ult_nsu, deleted, created_by, created_date)"
                         + " VALUES (:id, :company, :nsu, 0, 'system', :now) ON DUPLICATE KEY UPDATE company_id = company_id",
                 params(companyId).addValue("id", UUID.randomUUID().toString()).addValue("nsu", table.initialNsu)
@@ -63,21 +54,21 @@ public class CaptureLeaseRepository {
     /** @return true = this run holds the company until {@code until}; false = another run holds it */
     public boolean reserve(Table table, UUID companyId, String owner, Instant now, Instant until) {
         return jdbc.update("UPDATE " + table.name + " SET lease_owner = :owner, lease_until = :until"
-                        + " WHERE " + table.key + " = :company AND (lease_until IS NULL OR lease_until < :now)",
+                        + " WHERE company_id = :company AND (lease_until IS NULL OR lease_until < :now)",
                 params(companyId).addValue("owner", owner).addValue("now", SefazCteDistControlRepository.utc(now))
                         .addValue("until", SefazCteDistControlRepository.utc(until))) == 1;
     }
 
     /** After each stored batch: @return false = the reservation was lost (another run took the company) */
     public boolean renew(Table table, UUID companyId, String owner, Instant until) {
-        return jdbc.update("UPDATE " + table.name + " SET lease_until = :until WHERE " + table.key + " = :company"
+        return jdbc.update("UPDATE " + table.name + " SET lease_until = :until WHERE company_id = :company"
                         + " AND lease_owner = :owner",
                 params(companyId).addValue("owner", owner).addValue("until", SefazCteDistControlRepository.utc(until))) == 1;
     }
 
     /** The end of the run (success, error or exception): gives the company back, only while this run holds it. */
     public void release(Table table, UUID companyId, String owner) {
-        jdbc.update("UPDATE " + table.name + " SET lease_owner = NULL, lease_until = NULL WHERE " + table.key + " = :company"
+        jdbc.update("UPDATE " + table.name + " SET lease_owner = NULL, lease_until = NULL WHERE company_id = :company"
                 + " AND lease_owner = :owner", params(companyId).addValue("owner", owner));
     }
 

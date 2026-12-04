@@ -254,7 +254,8 @@ public class CapturePanelQueryService {
         return new CapturePanelResponseDTO(
                 new CapturePanelResponseDTO.Summary(byStatus,
                         new CapturePanelResponseDTO.MissingCertificate(missingCompanies, missingSefaz, missingAdn, missingCte), offset(lastAttempt),
-                        completenessSummary, statePortalStale),
+                        completenessSummary, statePortalStale,
+                        context.statePortal == null ? null : statePortal.collectorStatus(scope.firmId())),
                 queue,
                 new CapturePanelResponseDTO.Page(content, filtered.size(), totalPages, filter.page(), filter.size()),
                 priorityProperties.isAllSourcesEnabled());

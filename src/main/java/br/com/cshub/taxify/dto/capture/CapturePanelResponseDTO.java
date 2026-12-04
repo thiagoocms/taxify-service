@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.dto.capture;
 
+import br.com.cshub.taxify.dto.stateportal.StatePortalDTOs;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -25,14 +26,19 @@ public record CapturePanelResponseDTO(Summary summary, Queue queue, Page page, b
      * empresa atendida do escopo (CP-RN-12). {@code completeness} (spec 2026-11-30): COMPLETE, MISSING, NOT_GUARANTEED and
      * NO_REFERENCE on the same base as {@code byStatus}; null with the completeness off.
      */
-    /** {@code statePortalStale} (spec 2026-12-04, 6.4): companies with the state portal channel STALE; absent when off. */
+    /**
+     * {@code statePortalStale} (spec 2026-12-04, 6.4): companies with the state portal channel STALE; absent when off.
+     * {@code statePortalCollector} (PES-RN-28): the last import, the 24 h banner and the catch-up; absent when the
+     * collector is off for the firm.
+     */
     public record Summary(Map<String, Long> byStatus, MissingCertificate missingCertificate, OffsetDateTime lastAttemptAt,
                           Map<String, Long> completeness,
-                          @JsonInclude(JsonInclude.Include.NON_NULL) Long statePortalStale) {
+                          @JsonInclude(JsonInclude.Include.NON_NULL) Long statePortalStale,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) StatePortalDTOs.CollectorStatus statePortalCollector) {
 
         public Summary(Map<String, Long> byStatus, MissingCertificate missingCertificate, OffsetDateTime lastAttemptAt,
                        Map<String, Long> completeness) {
-            this(byStatus, missingCertificate, lastAttemptAt, completeness, null);
+            this(byStatus, missingCertificate, lastAttemptAt, completeness, null, null);
         }
     }
 

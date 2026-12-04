@@ -93,6 +93,8 @@ class PermissionAuthorizationManagerTest {
             "PlatformFirmResource#apply", "PlatformFirmResource#updateContact",
             // @AllowedWhenBlocked - /platform/** is always allowed for the platform admin (F1-RN-09); capture panel CP-RN-16
             "PlatformCapturePanelResource#syncNow",
+            // @AllowedWhenBlocked - disconnecting the e-Fisco collector only revokes its token (spec 2026-12-04, PES-RN-23)
+            "StatePortalCollectorResource#revokeToken",
             // @AllowedWhenBlocked - /platform/** (F1-RN-09): the IBS/CBS rates per year (F1a-0)
             "PlatformIbsCbsRateResource#save",
             // @AllowedWhenBlocked - /platform/** (F1-RN-09): the capture mode of a firm (SIEG NSU, FD-RN-43)
@@ -250,6 +252,17 @@ class PermissionAuthorizationManagerTest {
         assertThat(rule(br.com.cshub.taxify.rest.CapturePanelResource.class, "panel")).contains(Requirement.anyOf(Permission.INVOICES_SYNC));
         assertThat(rule(br.com.cshub.taxify.rest.CapturePanelResource.class, "company")).contains(Requirement.anyOf(Permission.INVOICES_SYNC));
         assertThat(rule(br.com.cshub.taxify.rest.CapturePanelResource.class, "syncNow")).contains(Requirement.admin());
+        // state portal capture (spec 2026-12-04): ADMIN and FISCAL (INVOICES_SYNC); the linked list refresh is the ADMIN's
+        for (String endpoint : java.util.List.of("importFiles", "coverage", "imports", "linked")) {
+            assertThat(rule(br.com.cshub.taxify.rest.StatePortalResource.class, endpoint))
+                    .contains(Requirement.anyOf(Permission.INVOICES_SYNC));
+        }
+        assertThat(rule(br.com.cshub.taxify.rest.StatePortalResource.class, "refreshLinked")).contains(Requirement.admin());
+        for (String endpoint : java.util.List.of("plan", "runs", "quota", "missingKeys", "days", "finish", "sessionStats",
+                "sessionStatsSummary", "issueToken", "revokeToken")) {
+            assertThat(rule(br.com.cshub.taxify.rest.StatePortalCollectorResource.class, endpoint))
+                    .contains(Requirement.anyOf(Permission.INVOICES_SYNC));
+        }
 
         // capture mode of a firm and the exit of its NSU parallel (FD-RN-43, N2-RN-02): the platform admin's only
         for (String endpoint : java.util.List.of("provider", "configure", "exitParallel", "parallelReport", "runParallelCheck",
