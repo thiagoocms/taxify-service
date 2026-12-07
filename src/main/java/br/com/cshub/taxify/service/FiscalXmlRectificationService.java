@@ -22,7 +22,6 @@ import br.com.cshub.taxify.repository.ProductFiscalRuleRepository;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,7 +35,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -103,14 +101,20 @@ public class FiscalXmlRectificationService {
         this.tenantAccessService = tenantAccessService;
     }
 
-    /** Recife's clock (ClockConfig); the system default only where no bean is wired (unit tests). */
-    private Clock clock = Clock.system(ZoneId.of("America/Recife"));
+    /**
+     * The audit clock (Spring Data's CurrentDateTimeProvider: the JVM's default zone, UTC in the container). The check
+     * time is compared with the rules' createdDate/lastModifiedDate (ProductRuleCheck.rectifiedUnder, the scheduler),
+     * so it must be stamped by the same clock - Recife's would make a rule edited just before look newer for ~3 h.
+     */
+    private Clock clock; // null = the JVM default zone, read at each use (same as the auditing)
 
-    @Autowired(required = false)
-    public void setClock(Clock clock) {
-        if (clock != null) {
-            this.clock = clock;
-        }
+    private LocalDateTime auditNow() {
+        return clock == null ? LocalDateTime.now() : LocalDateTime.now(clock);
+    }
+
+    /** Only for tests: swaps the audit clock. */
+    void setClock(Clock clock) {
+        this.clock = clock;
     }
 
     @Transactional
@@ -165,7 +169,7 @@ public class FiscalXmlRectificationService {
             String externalInvoiceKey = document.accessKeyOrId();
             auditTrail.record(document.getCompany(), externalInvoiceKey, InvoiceAuditStatus.RECTIFICATION_REVERTED, null);
         }
-        document.setLastRectificationCheckedAt(LocalDateTime.now(clock));
+        document.setLastRectificationCheckedAt(auditNow());
         // FD-RN-57: the items' CFOP of the version in effect (the rectified file's, or their own when there is none) -
         // after the check time, which the rule's "rectified under" compares with
         document.refreshEffectiveCfops(item -> EffectiveCfops.rectified(rules, item));
@@ -259,7 +263,7 @@ public class FiscalXmlRectificationService {
     private void markAsRectified(Document dom, int correctionCount) {
         String text = (" Retificado por taxify em %s - %d campo(s) ajustado(s) conforme regra cadastrada. "
                 + "ATENCAO: a assinatura digital original deste XML pode estar invalida apos esta alteracao. ")
-                .formatted(LocalDateTime.now(clock), correctionCount);
+                .formatted(auditNow(), correctionCount);
         Element root = dom.getDocumentElement();
         root.insertBefore(dom.createComment(text), root.getFirstChild());
     }

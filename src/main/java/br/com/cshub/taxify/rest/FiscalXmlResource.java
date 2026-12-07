@@ -134,12 +134,12 @@ public class FiscalXmlResource {
     }
 
     /**
-     * Raw XML file of one note. {@code retificado=true} serves the rectified version when
-     * there is one (falls back to the original otherwise).
+     * Raw XML file of one note. By default ({@code retificado=true}) serves the rectified version when
+     * there is one (original otherwise); {@code retificado=false} asks for the XML as authorized.
      */
     @GetMapping(value = "/{documentId}/xml", produces = MediaType.APPLICATION_XML_VALUE)
     public ResponseEntity<byte[]> baixarXml(@PathVariable UUID documentId,
-                                            @RequestParam(defaultValue = "false") boolean retificado) {
+                                            @RequestParam(defaultValue = "true") boolean retificado) {
         FiscalXmlQueryService.StoredXml xml = queryService.findXml(documentId, retificado);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + xml.fileName() + "\"")

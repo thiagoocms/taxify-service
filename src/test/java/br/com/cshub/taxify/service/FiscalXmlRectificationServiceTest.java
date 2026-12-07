@@ -382,4 +382,49 @@ class FiscalXmlRectificationServiceTest {
 
         assertThatThrownBy(() -> service.rectify(documentId)).isInstanceOf(BadRequestException.class);
     }
+
+    @Test
+    void stampsTheCheckWithTheAuditClockNotRecifes_ruleEditedThenRectifiedStaysRectified() {
+        java.time.ZoneId before = java.util.TimeZone.getDefault().toZoneId();
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC")); // the container's JVM
+        try {
+            GoodsInvoice document = parsedDocument();
+            when(documentRepository.findXmlDocument(documentId)).thenReturn(Optional.of(document));
+            ProductFiscalRule rule = ruleWithCfop("5102");
+            // rule edited "now" by the JPA auditing (UTC), a moment before the rectification
+            java.time.LocalDateTime editedAt = java.time.LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(5);
+            org.springframework.test.util.ReflectionTestUtils.setField(rule, "lastModifiedDate", editedAt);
+            when(ruleRepository.findByCompany_IdAndDeletedIsFalse(companyId)).thenReturn(List.of(rule));
+
+            service.rectify(documentId);
+
+            java.time.LocalDateTime checkedAt = document.getLastRectificationCheckedAt();
+            assertThat(checkedAt).isAfter(editedAt); // Recife's clock would be 3 h before the edit
+            assertThat(document.getRectifiedFilePath()).isNotNull();
+            assertThat(br.com.cshub.taxify.service.fiscalcheck.ProductRuleCheck.rectifiedUnder(document, rule)).isTrue();
+            assertThat(document.getItems().get(0).getEffectiveCfop()).isEqualTo("5102");
+            // the scheduler would not recheck it: the rules were last updated before the check
+            assertThat(editedAt.isAfter(checkedAt)).isFalse();
+        } finally {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(before));
+        }
+    }
+
+    @Test
+    void rectifiesInBackgroundWithoutSecurityContext_theListenersVirtualThread() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        // the real access check, as in the listener's thread: no user = system context, no restriction
+        TenantAccessService real = new TenantAccessService(currentUserService, messageService, null);
+        FiscalXmlSyncProperties properties = new FiscalXmlSyncProperties();
+        properties.setStoragePath(tempDir.toString());
+        FiscalXmlRectificationService background = new FiscalXmlRectificationService(documentRepository, ruleRepository,
+                auditLogRepository, new FiscalXmlFileStorage(properties, messageService), messageService, real,
+                new InvoiceAuditTrail(auditLogRepository, currentUserService));
+        GoodsInvoice document = parsedDocument();
+        when(documentRepository.findXmlDocument(documentId)).thenReturn(Optional.of(document));
+        when(ruleRepository.findByCompany_IdAndDeletedIsFalse(companyId)).thenReturn(List.of(ruleWithCfop("5102")));
+
+        assertThat(background.rectify(documentId).correcoesAplicadas()).hasSize(1);
+        assertThat(document.getItems().get(0).getEffectiveCfop()).isEqualTo("5102");
+    }
 }

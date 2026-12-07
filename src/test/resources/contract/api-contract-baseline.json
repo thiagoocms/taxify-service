@@ -3253,7 +3253,7 @@
       "query:retificado" : {
         "type" : "boolean",
         "required" : false,
-        "default" : "false"
+        "default" : "true"
       }
     },
     "response" : "byte[]"

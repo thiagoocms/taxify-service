@@ -445,6 +445,33 @@ public class FiscalXmlQueryService {
                 .toList();
     }
 
+    /** The items the DANFE prints; {@code rectifiedOn} is set when they come from the rectified version in effect. */
+    public record DanfeItems(List<FiscalXmlProdutoDTO> produtos, java.time.LocalDate rectifiedOn) {
+    }
+
+    /**
+     * Items for the DANFE: when the note has a rectified version in effect, those of the rectified XML (CFOP, and NCM/tax
+     * codes when a rule fixed them); otherwise the items as issued. An unreadable rectified file falls back to the stored
+     * effective CFOP (same source as the notes screen).
+     */
+    @Transactional(readOnly = true)
+    public DanfeItems findDanfeItems(UUID documentId) {
+        FiscalDocument document = findDocument(documentId);
+        if (!(document instanceof GoodsInvoice goods) || goods.getRectifiedFilePath() == null) {
+            return new DanfeItems(findProdutos(documentId), null);
+        }
+        java.time.LocalDate rectifiedOn = goods.getLastRectificationCheckedAt() == null ? null : goods.getLastRectificationCheckedAt().toLocalDate();
+        try {
+            List<FiscalXmlProdutoDTO> produtos = metadataParser.parse(fileStorage.read(goods.getRectifiedFilePath())).produtos();
+            if (produtos != null && !produtos.isEmpty()) {
+                return new DanfeItems(produtos, rectifiedOn);
+            }
+        } catch (IOException e) {
+            log.info("Rectified XML of document {} not readable, DANFE falls back to the effective CFOP", document.getId());
+        }
+        return new DanfeItems(findProdutosAsRectified(documentId), rectifiedOn);
+    }
+
     public record StoredXml(String fileName, byte[] content) {
     }
 

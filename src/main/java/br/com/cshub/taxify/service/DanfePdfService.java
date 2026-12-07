@@ -34,6 +34,7 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -73,18 +74,27 @@ public class DanfePdfService {
 
     public DanfePdf generate(UUID documentId) {
         FiscalXmlDetailDTO detail = queryService.findDetail(documentId);
-        List<FiscalXmlProdutoDTO> produtos = queryService.findProdutos(documentId);
+        FiscalXmlQueryService.DanfeItems items = queryService.findDanfeItems(documentId);
         String baseName = StringUtils.hasText(detail.accessKey()) ? detail.accessKey() : detail.id().toString();
-        return new DanfePdf(baseName + ".pdf", render(detail, produtos));
+        return new DanfePdf(baseName + ".pdf", render(detail, items.produtos(), items.rectifiedOn()));
     }
 
     byte[] render(FiscalXmlDetailDTO detail, List<FiscalXmlProdutoDTO> produtos) {
+        return render(detail, produtos, null);
+    }
+
+    /** {@code rectifiedOn}: the items are those of the rectified version - a discreet notice goes on every page. */
+    byte[] render(FiscalXmlDetailDTO detail, List<FiscalXmlProdutoDTO> produtos, LocalDate rectifiedOn) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         Document document = new Document(PageSize.A4, 18, 18, 18, 18);
         PdfWriter writer = PdfWriter.getInstance(document, out);
         FiscalXmlIdentificacaoDTO ide = detail.identificacao();
         if (ide != null && "2".equals(ide.ambiente())) {
             writer.setPageEvent(new Watermark("SEM VALOR FISCAL - HOMOLOGAÇÃO"));
+        }
+        if (rectifiedOn != null) {
+            writer.setPageEvent(new RectifiedNotice("Versão retificada pelo Taxify em " + DATE.format(rectifiedOn)
+                    + " – difere do XML autorizado na SEFAZ"));
         }
         document.addTitle(titleOf(detail) + " " + safe(ide == null ? null : ide.numero()));
         document.open();
@@ -343,6 +353,22 @@ public class DanfePdfService {
     }
 
     /** Diagonal grey text on every page - homologação notes carry no fiscal value. */
+    /** Small gray notice at the foot of every page, in the watermark's spirit. */
+    private static final class RectifiedNotice extends PdfPageEventHelper {
+        private static final Font NOTICE = new Font(Font.HELVETICA, 6.5f, Font.BOLD, Color.GRAY);
+        private final String text;
+
+        private RectifiedNotice(String text) {
+            this.text = text;
+        }
+
+        @Override
+        public void onEndPage(PdfWriter writer, Document document) {
+            ColumnText.showTextAligned(writer.getDirectContent(), Element.ALIGN_CENTER, new Phrase(text, NOTICE),
+                    document.getPageSize().getWidth() / 2, 8, 0);
+        }
+    }
+
     private static final class Watermark extends PdfPageEventHelper {
         private final String text;
 
