@@ -1048,8 +1048,8 @@ class CapturePanelIntegrationTest {
                 JvmTime.timestamp(createdDate), source, company);
         jdbc.update("INSERT INTO fiscal_document_sources (id, document_id, company_id, source, retrieval_mode, first_seen_at, last_seen_at)"
                 + " VALUES (?, ?, ?, ?, ?, ?, ?)", UUID.randomUUID().toString(), id, company, source,
-                "SIEG".equals(source) ? "PERIOD" : "UPLOAD".equals(source) ? "NONE" : "CURSOR", JvmTime.timestamp(createdDate),
-                JvmTime.timestamp(createdDate));
+                "SIEG".equals(source) ? "PERIOD" : "UPLOAD".equals(source) ? "NONE" : "CURSOR", Timestamp.valueOf(createdDate),
+                Timestamp.valueOf(createdDate));
     }
 
     private void recovery(String company, LocalDate start) {
