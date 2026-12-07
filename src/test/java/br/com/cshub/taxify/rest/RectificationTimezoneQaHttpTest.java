@@ -179,6 +179,7 @@ class RectificationTimezoneQaHttpTest {
         String expectedDate = LocalDate.now(ZoneId.of("America/Recife")).format(BR);
         String pdf = pdfText(id);
         assertThat(pdf).contains("2556").doesNotContain("6105");
+        assertThat(pdf.replaceAll("\\s+", " ")).doesNotContain("reflete o XML original").contains("reflete a versão retificada");
         assertThat(pdf.replaceAll("\\s+", " ")).contains("Versão retificada pelo Taxify em " + expectedDate)
                 .contains("difere do XML autorizado na SEFAZ");
 
@@ -202,6 +203,7 @@ class RectificationTimezoneQaHttpTest {
         assertThat(cfopsOf(id)).containsExactly("2102");
         assertThat(summaryOf(id, Map.of("divergencia", true))).isNull();
         assertThat(pdfText(id)).contains("2102").doesNotContain("2556");
+        assertThat(pdfText(id).replaceAll("\\s+", " ")).doesNotContain("reflete o XML original");
         assertThat(send("GET", "/integrations/xmls/" + id + "/xml", admin, null).text()).contains("<CFOP>2102</CFOP>");
         assertThat(send("GET", "/integrations/xmls/" + id + "/xml?retificado=false", admin, null).text()).contains("<CFOP>6105</CFOP>");
     }

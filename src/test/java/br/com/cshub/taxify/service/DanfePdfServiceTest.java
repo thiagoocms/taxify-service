@@ -100,6 +100,11 @@ class DanfePdfServiceTest {
         assertThat(text(service.render(detail, produtos(2), java.time.LocalDate.of(2026, 12, 7))))
                 .contains("Versão retificada pelo Taxify em 07/12/2026").contains("difere do XML autorizado na SEFAZ");
         assertThat(text(service.render(detail, produtos(2)))).doesNotContain("retificada");
+        for (byte[] pdf : List.of(service.render(detail, produtos(2), java.time.LocalDate.of(2026, 12, 7)), service.render(detail, produtos(2)))) {
+            assertThat(text(pdf).replaceAll("\\s+", " ")).doesNotContain("reflete o XML original");
+        }
+        assertThat(text(service.render(detail, produtos(2), java.time.LocalDate.of(2026, 12, 7))).replaceAll("\\s+", " "))
+                .contains("reflete a versão retificada pelo Taxify");
     }
 
     private static String text(byte[] pdf) throws Exception {

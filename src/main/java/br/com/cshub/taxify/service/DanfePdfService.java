@@ -108,7 +108,7 @@ public class DanfePdfService {
         document.add(sectionTitle("DADOS DOS PRODUTOS / SERVIÇOS"));
         document.add(itens(produtos));
         document.add(sectionTitle("DADOS ADICIONAIS"));
-        document.add(dadosAdicionais(detail));
+        document.add(dadosAdicionais(detail, rectifiedOn));
 
         document.close();
         return out.toByteArray();
@@ -290,14 +290,18 @@ public class DanfePdfService {
         return table;
     }
 
-    private PdfPTable dadosAdicionais(FiscalXmlDetailDTO detail) {
+    private PdfPTable dadosAdicionais(FiscalXmlDetailDTO detail, LocalDate rectifiedOn) {
         StringBuilder text = new StringBuilder();
         FiscalXmlTotaisDTO t = detail.totais();
         if (t != null && t.valorAproximadoTributos() != null && t.valorAproximadoTributos().signum() > 0) {
             text.append("Valor aproximado dos tributos: R$ ").append(formatMoney(t.valorAproximadoTributos())).append(". ");
         }
-        if (detail.retificada()) {
-            text.append("Existe uma versão retificada desta nota no Taxify; este documento reflete o XML original. ");
+        if (rectifiedOn != null) {
+            text.append("Este documento reflete a versão retificada pelo Taxify; o XML autorizado na SEFAZ não foi alterado. ");
+        } else if (detail.retificada()) {
+            // a rectified file exists but is not in effect (a rule changed after it): the items printed are the issued ones
+            text.append("Existe uma versão retificada desta nota no Taxify, desatualizada em relação às regras atuais; "
+                    + "este documento reflete os itens como emitidos. ");
         }
         text.append("Documento gerado pelo Taxify a partir do XML armazenado em ").append(LocalDateTime.now().format(DATE_TIME)).append('.');
         PdfPTable table = table(new float[]{100});
