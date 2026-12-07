@@ -74,7 +74,7 @@ public class DominioExportSelector {
         // the company first: another firm's or an out-of-portfolio company is a 404 before anything else (DOM-RN-26)
         companyValidation.checkExist(RequestIds.parse(filter.companyId(), messages));
         checkPeriod(filter.dataEmissaoInicio(), filter.dataEmissaoFim());
-        ListScope scope = listQuery.listScope(filter.toListFilter());
+        ListScope scope = listQuery.listScope(filter.toListFilter(), properties.getMaxDocuments(), this::tooMany);
         Company company = scope.company();
         List<NoteRow> rows = scope.matchesNothing() ? List.of() : noteRows(scope);
         if (rows.size() > properties.getMaxDocuments()) {

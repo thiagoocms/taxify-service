@@ -5,9 +5,9 @@ package db.migration;
  * quando, empresa, período, nomes dos filtros ativos, contagens e o SHA-256 do TXT. Nunca o arquivo, nem chave ou CNPJ
  * de fornecedor. Tabela nova e vazia: segura com a versão anterior da aplicação rodando junto.
  */
-public class V91_82__DominioExports extends TableMigration {
+public class V91_85__DominioExports extends TableMigration {
 
-    public V91_82__DominioExports() {
+    public V91_85__DominioExports() {
         super("dominio_exports");
         lockWaitSeconds(5);
 

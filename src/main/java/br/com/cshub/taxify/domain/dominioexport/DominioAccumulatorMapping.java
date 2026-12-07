@@ -82,6 +82,10 @@ public class DominioAccumulatorMapping extends AbstractAuditingEntity {
         return company == null ? AccumulatorScope.FIRM : AccumulatorScope.COMPANY;
     }
 
+    public String getScopeKey() {
+        return scopeKey;
+    }
+
     public String getEntryCfop() {
         return entryCfop;
     }

@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +31,7 @@ public final class PreviewBuilder {
 
     static final int PRODUCT_LINES = 200;
     static final String SPLIT_WARNING = "NOTA_DIVIDIDA_EM_CFOPS";
+    static final String SUM_WARNING = "SOMA_DIFERENTE_VNF";
 
     private PreviewBuilder() {
     }
@@ -37,13 +39,35 @@ public final class PreviewBuilder {
     public static Preview build(Selection selection, int limit) {
         List<EvaluatedNote> exportable = selection.notes().stream().filter(EvaluatedNote::exportable).toList();
         long exportableItems = exportable.stream().mapToLong(note -> note.items().size()).sum();
-        long split = exportable.stream().filter(note -> note.cfops().size() > 1).count();
         List<ProductWithoutRule> withoutRule = withoutRule(selection.notes());
         return new Preview(selection.company().getId().toString(), selection.periodStart(), selection.periodEnd(),
                 selection.notesInFilter(), exportable.size(), exportableItems, excluded(selection.notes()),
                 cfops(selection.notes(), selection.accumulators()),
                 withoutRule.stream().limit(PRODUCT_LINES).toList(), withoutRule.size(), invalidRules(selection.notes()),
-                split == 0 ? List.of() : List.of(new Warning(SPLIT_WARNING, split)), limit);
+                warnings(exportable), limit);
+    }
+
+    /** Split notes (more than one CFOP) and, among them, those whose stored item values do not add up to the vNF. */
+    static List<Warning> warnings(List<EvaluatedNote> exportable) {
+        List<Warning> warnings = new ArrayList<>();
+        long split = exportable.stream().filter(note -> note.cfops().size() > 1).count();
+        if (split > 0) {
+            warnings.add(new Warning(SPLIT_WARNING, split));
+        }
+        long sumDiffers = exportable.stream().filter(note -> note.cfops().size() > 1 && sumDiffersFromTotal(note)).count();
+        if (sumDiffers > 0) {
+            warnings.add(new Warning(SUM_WARNING, sumDiffers));
+        }
+        return warnings;
+    }
+
+    private static boolean sumDiffersFromTotal(EvaluatedNote note) {
+        if (note.note().totalAmount() == null) {
+            return false;
+        }
+        BigDecimal sum = note.items().stream().map(entry -> entry.item().totalAmount())
+                .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return sum.compareTo(note.note().totalAmount()) != 0;
     }
 
     /** Notes left out, per reason, in the order of DOM-RN-04 (only the reasons that occur). */

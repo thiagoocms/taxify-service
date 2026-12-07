@@ -19,6 +19,7 @@ public class DominioExportProperties {
     private boolean accumulatorRequired = true;
     /** How many original XMLs are read from the storage at once by one export (DOM-RN-24). */
     private int readParallelism = 16;
+    private int readTimeoutSeconds = 60;
     private Layout layout = new Layout();
 
     /** The codes of the layout "Domínio Sistemas com Separador" that depend on the homologation (section 7 of the spec). */
@@ -127,6 +128,14 @@ public class DominioExportProperties {
 
     public void setAccumulatorRequired(boolean accumulatorRequired) {
         this.accumulatorRequired = accumulatorRequired;
+    }
+
+    public int getReadTimeoutSeconds() {
+        return readTimeoutSeconds;
+    }
+
+    public void setReadTimeoutSeconds(int readTimeoutSeconds) {
+        this.readTimeoutSeconds = readTimeoutSeconds;
     }
 
     public int getReadParallelism() {

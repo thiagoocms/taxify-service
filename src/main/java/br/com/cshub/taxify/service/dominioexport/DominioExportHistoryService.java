@@ -13,7 +13,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
@@ -30,22 +32,27 @@ public class DominioExportHistoryService {
     private final DominioExportRepository repository;
     private final CompanyValidation companyValidation;
     private final MessageService messages;
+    private final TransactionTemplate ownTransaction;
 
     public DominioExportHistoryService(DominioExportRepository repository, CompanyValidation companyValidation,
-                                       MessageService messages) {
+                                       MessageService messages, PlatformTransactionManager transactionManager) {
         this.repository = repository;
         this.companyValidation = companyValidation;
         this.messages = messages;
+        this.ownTransaction = new TransactionTemplate(transactionManager);
+        this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /**
      * An auxiliary write (DOM-RN-25): it never stops the export - a failure is logged by its class and the export goes
      * on without an id.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<UUID> record(DominioExport.Summary summary) {
         try {
-            return Optional.of(repository.save(new DominioExport(summary)).getId());
+            // the try/catch wraps the transaction: a failed flush marks it rollback-only, so a catch inside it would still
+            // end in an UnexpectedRollbackException at the commit
+            return Optional.ofNullable(ownTransaction.execute(status ->
+                    repository.saveAndFlush(new DominioExport(summary)).getId()));
         } catch (RuntimeException failure) {
             log.warn("dominio.export.history.failed error={}", failure.getClass().getSimpleName());
             return Optional.empty();

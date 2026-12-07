@@ -1,7 +1,7 @@
 package br.com.cshub.taxify.repository;
 
 import br.com.cshub.taxify.domain.dominioexport.DominioAccumulatorMapping;
-import org.springframework.data.jpa.repository.JpaRepository;
+import br.com.cshub.taxify.common.AbstractJpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -12,7 +12,7 @@ import java.util.UUID;
 
 /** The Domínio accumulators (DOM-RN-28): small table, a few hundred rows at most, so the lists are not paged. */
 @Repository
-public interface DominioAccumulatorMappingRepository extends JpaRepository<DominioAccumulatorMapping, UUID> {
+public interface DominioAccumulatorMappingRepository extends AbstractJpaRepository<DominioAccumulatorMapping, UUID> {
 
     /** The firm's own mappings (no company), by CFOP. */
     @Query("select m from DominioAccumulatorMapping m where m.accountingFirm.id = :firmId and m.company is null"

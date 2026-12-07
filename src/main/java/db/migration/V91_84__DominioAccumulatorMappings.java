@@ -7,9 +7,9 @@ package db.migration;
  * duplicidade com NULL no UNIQUE); {@code deleted_marker} é vazio enquanto o registro vale e recebe o id na exclusão
  * lógica, para permitir recriar o mesmo CFOP.
  */
-public class V91_81__DominioAccumulatorMappings extends TableMigration {
+public class V91_84__DominioAccumulatorMappings extends TableMigration {
 
-    public V91_81__DominioAccumulatorMappings() {
+    public V91_84__DominioAccumulatorMappings() {
         super("dominio_accumulator_mappings");
         lockWaitSeconds(5);
 

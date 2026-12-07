@@ -52,6 +52,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -116,13 +118,15 @@ public class DominioExportService {
             throw new TooManyRequestsException(code, messages.getMessage(code));
         }
         UUID companyId = null;
+        UUID firmId = null;
         try {
             Charset charset = requireLayout();
             Selection selection = selector.select(filter);
             companyId = selection.company().getId();
+            firmId = selection.firmId();
             return build(selection, filter, charset, started);
         } catch (RuntimeException failure) {
-            log.warn("dominio.export.failed companyId={} error={} ms={}", companyId, failure.getClass().getSimpleName(), millis(started));
+            log.warn("dominio.export.failed firmId={} companyId={} error={} ms={}", firmId, companyId, failure.getClass().getSimpleName(), millis(started));
             throw failure;
         } finally {
             slots.release();
@@ -209,13 +213,14 @@ public class DominioExportService {
                                                 List<DominioTxtWriter.Note> txtNotes) {
         NfeValues values;
         try {
-            values = read.get();
-        } catch (ExecutionException | InterruptedException failure) {
+            values = read.get(Math.max(1, properties.getReadTimeoutSeconds()), TimeUnit.SECONDS);
+        } catch (ExecutionException | InterruptedException | TimeoutException failure) {
             if (failure instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
             }
+            read.cancel(true);
             // the class only: the message of an I/O or parser error can quote a path or the XML itself
-            log.info("dominio.export.xml.unreadable error={}", failure.getCause() == null ? "Interrupted"
+            log.info("dominio.export.xml.unreadable error={}", failure.getCause() == null ? failure.getClass().getSimpleName()
                     : failure.getCause().getClass().getSimpleName());
             return Optional.empty();
         }

@@ -277,11 +277,11 @@ Textos dos motivos na tela:
 | `MULTIPLOS_CFOP` | Nota com mais de um CFOP de entrada (aguardando definição) |
 
 ## 7. Modelo de dados e configuração
-Migrations implementadas com os números **V91_81** (`dominio_accumulator_mappings`) e **V91_82** (`dominio_exports`), os próximos livres sobre a master `f6ec7fe` (o último era V91_80). Onde o texto abaixo diz V91_70/71, leia V91_81/82. A tabela de acumuladores tem ainda a coluna `deleted_marker varchar(36) not null default ''` (vazia enquanto vale; recebe o id na exclusão lógica). O Asaas precisa ser renumerado antes do merge, conforme a fila.
+Migrations implementadas com os números **V91_84** (`dominio_accumulator_mappings`) e **V91_85** (`dominio_exports`), acima da V91_83 (efisco-diagnostico-fronteira) e da V91_81 (captura-saidas-pe), que estão em outras branches; sobre a master `f6ec7fe` o último era V91_80. Onde o texto abaixo diz V91_70/71, leia V91_84/85. A tabela de acumuladores tem ainda a coluna `deleted_marker varchar(36) not null default ''` (vazia enquanto vale; recebe o id na exclusão lógica). O Asaas precisa ser renumerado antes do merge, conforme a fila.
 
-**Desvios da implementação (07/12/2026):** (1) a prévia também responde 422 `too.many` acima do limite (ela já calcula tudo); (2) sem `MULTIPLOS_CFOP` nem o aviso `MULTIPLOS_CFOP_PENDENTE` (decisão P-DOM-03); o aviso novo `NOTA_DIVIDIDA_EM_CFOPS` conta as notas que saem em mais de um `1000`; (3) o registro `0020` (P-DOM-11) não foi implementado; (4) sem ICMS no grupo (Simples, isento), não sai linha `1020` de ICMS; (5) código de acumulador de escritório sem permissão responde 403 `error.dominioExport.accumulator.firm.admin.only`; mapeamento inexistente ou de outro escritório, 404 `error.dominioExport.accumulator.not.found`; (6) o ZIP traz também `_memoria-valor-contabil.csv` (P-DOM-04); (7) o semáforo é liberado quando o ZIP temporário está pronto, não depois do envio ao navegador.
+**Desvios da implementação (07/12/2026):** (1) a prévia também responde 422 `too.many` acima do limite (ela já calcula tudo); (2) sem `MULTIPLOS_CFOP` nem o aviso `MULTIPLOS_CFOP_PENDENTE` (decisão P-DOM-03); o aviso novo `NOTA_DIVIDIDA_EM_CFOPS` conta as notas que saem em mais de um `1000`; (3) o registro `0020` (P-DOM-11) não foi implementado; (4) sem ICMS no grupo (Simples, isento), não sai linha `1020` de ICMS; (5) código de acumulador de escritório sem permissão responde 403 `error.dominioExport.accumulator.firm.admin.only`; mapeamento inexistente ou de outro escritório, 404 `error.dominioExport.accumulator.not.found`; (6) o ZIP traz também `_memoria-valor-contabil.csv` (P-DOM-04); (7) o semáforo é liberado quando o ZIP temporário está pronto, não depois do envio ao navegador. Revisão (07/12): (a) migrations renumeradas para V91_84/85 por colisão com outras branches; (b) o histórico grava com `saveAndFlush` numa transação própria e uma falha dele não derruba a exportação; (c) o filtro `divergencia` conta as notas antes de carregá-las e responde 422 `too.many` acima do limite; (d) a leitura de cada XML tem timeout (`taxify.dominio-export.read-timeout-seconds`, padrão 60 s; estourou, a nota sai como `XML_ILEGIVEL`); (e) novo aviso da prévia `SOMA_DIFERENTE_VNF` (nota dividida cuja soma dos itens gravados difere do vNF; usa só o banco, então pode marcar nota com frete/IPI, e a soma exata fica na memória de cálculo); (f) a alíquota do `1020` segue com 2 casas como no XML (DOM-RN-13), até a homologação D-DOM-01 dizer o contrário.
 
-**`dominio_accumulator_mappings`** (V91_70)
+**`dominio_accumulator_mappings`** (V91_84)
 
 | Coluna | Tipo | Observação |
 |---|---|---|
@@ -298,7 +298,7 @@ Migrations implementadas com os números **V91_81** (`dominio_accumulator_mappin
 - **Índice:** `(accounting_firm_id, company_id)`.
 - Tabela pequena: até dezenas de linhas por empresa.
 
-**`dominio_exports`** (V91_71)
+**`dominio_exports`** (V91_85)
 - **Colunas:** `id`, `accounting_firm_id`, `company_id`, `user_id`, `created_date`, `period_start`, `period_end`, `active_filters` (varchar(500), só os **nomes** dos filtros ativos), `exported_notes`, `exported_items`, `excluded_notes`, `excluded_by_reason` (JSON com contagens), `include_divergent`, `file_sha256` (char(64)).
 - **Índice:** `(company_id, created_date)`.
 - Crescimento baixo: dezenas de linhas por empresa por ano.
@@ -447,7 +447,7 @@ O backend vem primeiro para o contrato. O front pode começar pela 6.1 e 6.2 com
 |---|---|---|---|
 | **B-DOM-00** (entrega 0, se P-DOM-01 = sim) | ZIP de XML (`/exportar/zip` e a rota nova do EXZ) entrega o original por padrão; parâmetro `rectified=true` opcional; entrada com `-retificado` e registro no `_filtros.txt`. Atualizar a RN-13 da spec de retificação e a EXZ-RN-06 | P | P-DOM-01 |
 | B-DOM-01 | Propriedades `taxify.dominio-export.*`, chave, `GET /settings`, 404 `disabled` nas outras rotas, codes e mensagens pt/en | P | — |
-| B-DOM-02 | V91_70 e V91_71; entidade, repositório e serviço dos acumuladores com escopo, validação, unicidade, isolamento e somente leitura do bloqueado; rotas 6.5 | M | B-DOM-01 |
+| B-DOM-02 | V91_84 e V91_85; entidade, repositório e serviço dos acumuladores com escopo, validação, unicidade, isolamento e somente leitura do bloqueado; rotas 6.5 | M | B-DOM-01 |
 | B-DOM-03 | `EntryCfopResolver` puro (regra → CFOP de entrada + memória; motivos `SEM_REGRA`, `REGRA_INVALIDA`, `SEM_IDDEST`), sobre `ProductRules` e `OperationCfops`, sem tocar no `EffectiveCfops`. Testes de unidade, incluindo o de propriedade CT-22 | P | — |
 | B-DOM-04 | Seleção pelo predicado da lista (forçando ENTRY/NFE), projeção em lotes de 500, motivos na ordem da DOM-RN-04, prévia 6.2 | M | B-DOM-02, 03 |
 | B-DOM-05 | Gerador do TXT (`0000`, `1000`, `1020`; `0020` atrás de propriedade, P-DOM-11) a partir do XML original pelo parser existente; charset, sanitização, trava de CFOP; códigos da configuração. **Merge só depois da D-DOM-01** | M | B-DOM-04, D-DOM-01, P-DOM-02/03/04/06 |

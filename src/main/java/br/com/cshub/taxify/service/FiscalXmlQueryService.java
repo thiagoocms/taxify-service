@@ -51,6 +51,7 @@ import br.com.cshub.taxify.enumerated.ReviewStatus;
 import br.com.cshub.taxify.service.fiscalcheck.DocumentDivergenceService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -62,6 +63,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.LongFunction;
 
 /**
  * Read side of the "Notas fiscais" screens, split so each screen/tab only loads what it
@@ -222,10 +224,23 @@ public class FiscalXmlQueryService {
 
     @Transactional(readOnly = true)
     public ListScope listScope(XmlSearchFilterDTO dto) {
+        return listScope(dto, Long.MAX_VALUE, total -> new IllegalStateException("scope too large"));
+    }
+
+    /**
+     * The same scope with a cap on how many notes the divergence filter may load: the notes of the filter are counted
+     * first (one page of one row) and, over {@code cap}, {@code whenOver} is thrown before anything is loaded.
+     */
+    @Transactional(readOnly = true)
+    public ListScope listScope(XmlSearchFilterDTO dto, long cap, LongFunction<? extends RuntimeException> whenOver) {
         Company company = companyValidation.checkExist(RequestIds.parse(dto.companyId(), messageService));
         ScreenFilter screen = screenFilter(dto, company);
         Set<UUID> onlyIds = null;
         if (dto.onlyDivergent() && !screen.matchesNothing()) {
+            long total = documentRepository.search(screen.filter(), PageRequest.of(0, 1, XmlExportSupport.ORDER)).getTotalElements();
+            if (total > cap) {
+                throw whenOver.apply(total);
+            }
             List<FiscalDocument> all = documentRepository.search(screen.filter(), Pageable.unpaged(XmlExportSupport.ORDER)).getContent();
             onlyIds = keepDivergent(all, divergenceService.summarize(company.getId(), all)).stream()
                     .map(FiscalDocument::getId).collect(Collectors.toSet());

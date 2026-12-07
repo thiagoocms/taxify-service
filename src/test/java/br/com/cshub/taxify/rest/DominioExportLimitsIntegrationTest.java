@@ -40,4 +40,18 @@ class DominioExportLimitsIntegrationTest extends DominioSwitchesBase {
         assertThat(it.body(nothing).get("total").asInt()).isEqualTo(2);
         assertThat(it.body(nothing).get("excludedByReason").get("RESUMO_SEM_XML_COMPLETO").asInt()).isEqualTo(2);
     }
+
+    /** The divergence filter runs in memory: the cap is checked on the count BEFORE the notes are loaded. */
+    @org.junit.jupiter.api.Test
+    void divergenceFilterOverTheLimitIs422BeforeLoadingTheNotes() throws Exception {
+        note("1");
+        note("2");
+        note("3");
+        String divergent = body().replace("}", ",\"divergencia\":true}");
+        MvcResult result = it.call(post(EXPORTS + "/preview").contentType(MediaType.APPLICATION_JSON).content(divergent), admin);
+        assertThat(ReformItSupport.status(result)).isEqualTo(422);
+        assertThat(it.code(result)).isEqualTo("error.dominioExport.too.many");
+        assertThat(it.body(result).get("total").asInt()).isEqualTo(3);
+        assertThat(it.body(result).get("limit").asInt()).isEqualTo(2);
+    }
 }
