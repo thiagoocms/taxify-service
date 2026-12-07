@@ -19,6 +19,7 @@ import br.com.cshub.taxify.service.capture.CapturePriorityService;
 import br.com.cshub.taxify.service.capture.CaptureStageRecorder;
 import br.com.cshub.taxify.service.firmaccess.FirmAccessService;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
+import br.com.cshub.taxify.support.JvmTime;
 import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -1029,14 +1030,14 @@ class CapturePanelIntegrationTest {
         jdbc.update("DELETE FROM company_certificates WHERE company_id = ?", company);
         jdbc.update("INSERT INTO company_certificates (id, company_id, file_path, password_encrypted, valid_until, deleted, created_by,"
                         + " created_date) VALUES (?, ?, 'certificados/ficticio.pfx', 'senha-cifrada-ficticia', ?, 0, 'it', ?)",
-                UUID.randomUUID().toString(), company, Timestamp.valueOf(validUntil), Timestamp.valueOf(NOW));
+                UUID.randomUUID().toString(), company, JvmTime.timestamp(validUntil), Timestamp.valueOf(NOW));
     }
 
     private void sefazControl(String company, LocalDateTime lastRunAt, String status, String detail) {
         jdbc.update("DELETE FROM sefaz_dist_control WHERE company_id = ?", company);
         jdbc.update("INSERT INTO sefaz_dist_control (id, company_id, ult_nsu, last_run_at, last_status, last_detail, deleted, created_by,"
                         + " created_date) VALUES (?, ?, '000000000000001', ?, ?, ?, 0, 'it', ?)", UUID.randomUUID().toString(), company,
-                Timestamp.valueOf(lastRunAt), status, detail, Timestamp.valueOf(NOW));
+                JvmTime.timestamp(lastRunAt), status, detail, Timestamp.valueOf(NOW));
     }
 
     private void invoice(String company, String source, LocalDateTime createdDate) {
@@ -1044,7 +1045,7 @@ class CapturePanelIntegrationTest {
         jdbc.update("INSERT INTO fiscal_documents (id, deleted, created_date, created_by, document_type, model, source_system, company_id,"
                         + " xml_file_path, direction, company_role, status, metadata_version)"
                         + " VALUES (?, 0, ?, 'it', 'NFE', '55', ?, ?, 'xml/ficticio.xml', 'INBOUND', 'RECIPIENT', 'AUTHORIZED', 0)", id,
-                Timestamp.valueOf(createdDate), source, company);
+                JvmTime.timestamp(createdDate), source, company);
         jdbc.update("INSERT INTO fiscal_document_sources (id, document_id, company_id, source, retrieval_mode, first_seen_at, last_seen_at)"
                 + " VALUES (?, ?, ?, ?, ?, ?, ?)", UUID.randomUUID().toString(), id, company, source,
                 "SIEG".equals(source) ? "PERIOD" : "UPLOAD".equals(source) ? "NONE" : "CURSOR", Timestamp.valueOf(createdDate),

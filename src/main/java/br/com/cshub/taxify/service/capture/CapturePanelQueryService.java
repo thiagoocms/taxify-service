@@ -1253,7 +1253,12 @@ public class CapturePanelQueryService {
 
     /** Uma hora gravada no fuso da JVM (LocalDateTime.now() da captura direta, auditoria) em horário de Recife. */
     static LocalDateTime jvmToRecife(LocalDateTime jvm) {
-        return jvm == null ? null : jvm.atZone(ZoneId.systemDefault()).withZoneSameInstant(ClockConfig.RECIFE).toLocalDateTime();
+        return jvmToRecife(jvm, ZoneId.systemDefault());
+    }
+
+    /** The same, for a time kept in {@code zone} (UTC in the container). */
+    static LocalDateTime jvmToRecife(LocalDateTime jvm, ZoneId zone) {
+        return jvm == null ? null : jvm.atZone(zone).withZoneSameInstant(ClockConfig.RECIFE).toLocalDateTime();
     }
 
     /** An instant of {@code sefaz_cte_dist_control} (UTC, CTD-RN-17) as the local time of Recife the rules compare. */

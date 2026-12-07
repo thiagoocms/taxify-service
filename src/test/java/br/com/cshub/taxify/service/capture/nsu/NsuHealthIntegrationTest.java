@@ -15,6 +15,7 @@ import br.com.cshub.taxify.repository.AccountingFirmRepository;
 import br.com.cshub.taxify.repository.CaptureStreamRepository;
 import br.com.cshub.taxify.service.FirmIntegrationService;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
+import br.com.cshub.taxify.support.JvmTime;
 import br.com.cshub.taxify.support.NsuXmls;
 import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import org.junit.jupiter.api.AfterEach;
@@ -250,6 +251,27 @@ class NsuHealthIntegrationTest {
         assertThat(health().health().level()).isEqualTo(NsuHealthLevel.ATTENTION);
         clock.set(NOW.plusMinutes(30 + 130));
         assertThat(health().health().level()).isEqualTo(NsuHealthLevel.CRITICAL);
+    }
+
+    /**
+     * N2-RN-37 with the JVM in UTC (the container) or in Recife: recovery_tasks.created_date is the JPA audit, kept in the JVM's
+     * zone, so the 24 h cut is on the same clock - 23 h 59 open does not alert, 24 h 01 does.
+     */
+    @Test
+    void aGapOpenForLessThan24HoursDoesNotAlertAndOneOpenForMoreDoes() {
+        gapTask(NOW.minusHours(23).minusMinutes(59));
+        assertThat(health().health().reasons()).extracting(Enum::name).doesNotContain("GAP_NOT_RECOVERED");
+        jdbc.update("DELETE FROM recovery_tasks WHERE accounting_firm_id = ?", firmId.toString());
+        gapTask(NOW.minusHours(24).minusMinutes(1));
+        assertThat(health().health().reasons()).extracting(Enum::name).contains("GAP_NOT_RECOVERED");
+    }
+
+    private void gapTask(LocalDateTime openedAtRecife) {
+        jdbc.update("INSERT INTO recovery_tasks (id, accounting_firm_id, scope_id, company_id, source, period_start, period_end,"
+                + " page_cursor, status, attempts, created_date, deleted, created_by, origin, provider_key)"
+                + " VALUES (?, ?, ?, ?, 'SIEG_NFE_RECEIVED', '2026-11-01', '2026-11-30', 0, 'PENDING', 0, ?, 0, 'it', 'NSU_GAP', 'SIEG')",
+                UUID.randomUUID().toString(), firmId.toString(), company1.toString(), company1.toString(),
+                JvmTime.timestamp(openedAtRecife));
     }
 
     @Test

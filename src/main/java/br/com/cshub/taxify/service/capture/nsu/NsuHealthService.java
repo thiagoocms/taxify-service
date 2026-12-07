@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -98,8 +99,9 @@ public class NsuHealthService {
         Map<String, DayStats> today = statsRepository.dayStats(streamIds, LocalDate.now(clock));
         Map<String, OpenCounts> failures = failureRepository.openCounts(streamIds, now.minus(Duration.ofHours(48)),
                 now.minus(NOT_DELIVERED_LOST_WINDOW));
+        // recovery_tasks.created_date is the JPA audit (the JVM zone), so the 24 h cut is taken on the same clock
         Set<UUID> gaps = new HashSet<>(taskRepository.findFirmsWithOpenTaskBefore(firmIds, RecoveryTaskOrigin.NSU_GAP,
-                RecoveryTaskStatus.PENDING, LocalDateTime.now(clock).minusHours(24)));
+                RecoveryTaskStatus.PENDING, LocalDateTime.now(clock.withZone(ZoneId.systemDefault())).minusHours(24)));
         NsuHealth.Thresholds limits = new NsuHealth.Thresholds(properties.getHealthAttentionStaleMinutes(),
                 properties.getHealthCriticalStaleMinutes(), properties.getHealthCriticalFailures());
         for (Row row : rows) {
