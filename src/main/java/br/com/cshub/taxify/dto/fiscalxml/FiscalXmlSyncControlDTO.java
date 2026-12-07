@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.fiscalxml;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -16,6 +18,6 @@ public record FiscalXmlSyncControlDTO(
         int totalSieg,
         int totalImportado,
         int totalPendente,
-        LocalDateTime ultimaVerificacaoEm
+        @StoredIn(StoredZone.RECIFE) LocalDateTime ultimaVerificacaoEm
 ) {
 }

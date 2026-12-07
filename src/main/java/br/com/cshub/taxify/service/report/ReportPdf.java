@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.report;
 
+import br.com.cshub.taxify.common.time.DisplayTime;
 import br.com.cshub.taxify.dto.assessment.AssessmentAlertDTO;
 import br.com.cshub.taxify.dto.assessment.MonthRevenueDTO;
 import br.com.cshub.taxify.dto.assessment.TaxEstimateDTO;
@@ -45,7 +46,7 @@ public final class ReportPdf {
         document.add(new Paragraph("Relatório mensal - " + monthLabel(report.competence()), TITLE));
         document.add(new Paragraph(report.companyName() + (report.companyDocument() == null ? "" : " - " + report.companyDocument())
                 + (report.regime() == null ? "" : " - " + report.regime()), TEXT));
-        document.add(new Paragraph("Gerado em " + LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+        document.add(new Paragraph("Gerado em " + DisplayTime.nowRecife().toLocalDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
                 + " pelo Taxify a partir das notas fiscais importadas.", SMALL));
 
         section(document, "Resumo do mês");

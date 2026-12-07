@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.contract;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import br.com.cshub.taxify.dto.ErrorDetailsDTO;
 import br.com.cshub.taxify.dto.assessment.TaxAssessmentDTO;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,8 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.RecordComponent;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.temporal.Temporal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -95,6 +99,12 @@ class ApiContractSnapshotTest {
         ObjectNode current = describeContract();
         String json = mapper.writerWithDefaultPrettyPrinter().writeValueAsString(current);
         if (Boolean.getBoolean("contract.write")) {
+            if (Files.exists(BASELINE)) {
+                // only what the baseline already tracks: endpoints added later stay out, as the comparison ignores them
+                Set<String> tracked = new TreeSet<>(mapper.readTree(Files.readString(BASELINE)).propertyNames());
+                new ArrayList<>(current.propertyNames()).stream().filter(key -> !tracked.contains(key)).forEach(current::remove);
+                json = mapper.writerWithDefaultPrettyPrinter().writeValueAsString(current);
+            }
             Files.createDirectories(BASELINE.getParent());
             Files.writeString(BASELINE, json + System.lineSeparator());
         }
@@ -341,13 +351,26 @@ class ApiContractSnapshotTest {
             TreeMap<String, tools.jackson.databind.JsonNode> properties = new TreeMap<>();
             for (BeanPropertyDefinition property : properties(type, serialization)) {
                 JavaType propertyType = property.getPrimaryType();
-                properties.put(property.getName(), propertyType == null ? nodes.textNode("?") : shape(propertyType, serialization, visiting));
+                properties.put(property.getName(), propertyType == null ? nodes.textNode("?") : serialization && sentWithOffset(property, propertyType)
+                        ? nodes.textNode(OffsetDateTime.class.getSimpleName()) : shape(propertyType, serialization, visiting));
             }
             properties.forEach(node::set);
             return node;
         } finally {
             visiting.remove(raw);
         }
+    }
+
+    /**
+     * A {@code LocalDateTime} marked UTC or RECIFE ({@link StoredIn}) goes out as an offset date-time in Recife
+     * (-03:00): the contract records it as {@code OffsetDateTime}. SOURCE (the zone of the note) goes out unchanged.
+     */
+    private static boolean sentWithOffset(BeanPropertyDefinition property, JavaType type) {
+        if (type.getRawClass() != LocalDateTime.class) {
+            return false;
+        }
+        StoredIn stored = property.getPrimaryMember() == null ? null : property.getPrimaryMember().getAnnotation(StoredIn.class);
+        return stored != null && stored.value() != StoredZone.SOURCE;
     }
 
     private List<BeanPropertyDefinition> properties(JavaType type, boolean serialization) {

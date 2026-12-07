@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.capture;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -69,6 +71,6 @@ public record CapturePriorityResponseDTO(UUID requestId, String status, Integer 
 
     /** One side of the current month: SIEG's count, the known gap, what the SIEG delivered in any mode, and the rest. */
     public record Side(String side, Integer providerTotal, Integer knownGap, Integer delivered, Integer missing,
-                       LocalDateTime countedAt) {
+                       @StoredIn(StoredZone.RECIFE) LocalDateTime countedAt) {
     }
 }

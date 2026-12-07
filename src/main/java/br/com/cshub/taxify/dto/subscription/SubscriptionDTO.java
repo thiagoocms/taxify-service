@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.subscription;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import br.com.cshub.taxify.enumerated.BillingCycle;
 import br.com.cshub.taxify.enumerated.BillingProviderType;
 import br.com.cshub.taxify.enumerated.SubscriptionStatus;
@@ -39,7 +41,7 @@ public record SubscriptionDTO(
         String externalContractId,
         String externalContractNumber,
         LocalDate nextDueDate,
-        LocalDateTime lastSyncedAt,
+        @StoredIn(StoredZone.UTC) LocalDateTime lastSyncedAt,
         String syncWarning,
         Boolean deleted
 ) {

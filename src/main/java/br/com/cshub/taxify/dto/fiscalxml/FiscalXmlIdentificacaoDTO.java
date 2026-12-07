@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.fiscalxml;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.time.LocalDateTime;
 
 public record FiscalXmlIdentificacaoDTO(
@@ -8,8 +10,8 @@ public record FiscalXmlIdentificacaoDTO(
         String modelo,
         String serie,
         String numero,
-        LocalDateTime dataEmissao,
-        LocalDateTime dataSaidaEntrada,
+        @StoredIn(StoredZone.SOURCE) LocalDateTime dataEmissao,
+        @StoredIn(StoredZone.SOURCE) LocalDateTime dataSaidaEntrada,
         String tipoOperacao,
         String destinoOperacao,
         String codigoMunicipioFatoGerador,

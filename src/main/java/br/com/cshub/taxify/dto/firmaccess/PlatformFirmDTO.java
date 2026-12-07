@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.firmaccess;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import br.com.cshub.taxify.dto.platformplan.FirmPlanDTO;
 import br.com.cshub.taxify.enumerated.PlanCycle;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -15,9 +17,9 @@ import java.util.List;
  * @param currentPlan o plano vinculado agora (VP-RN-16, coluna "Plano"); nulo = "Sem plano"
  * @param plan        só na resposta do {@code release} com plano: o {@code GET …/plan} do escritório
  */
-public record PlatformFirmDTO(String id, String name, String documentNumber, LocalDateTime createdDate, String status,
+public record PlatformFirmDTO(String id, String name, String documentNumber, @StoredIn(StoredZone.UTC) LocalDateTime createdDate, String status,
                       boolean exempt, boolean readOnly, String reason, LocalDate trialEndsOn, LocalDate accessUntil,
-                      LocalDate blockedSince, boolean migrated, boolean reviewed, LocalDateTime reviewedAt,
+                      LocalDate blockedSince, boolean migrated, boolean reviewed, @StoredIn(StoredZone.RECIFE) LocalDateTime reviewedAt,
                       String reviewedBy, long companiesInUse, long companiesInactive, long usersInUse,
                       String contactPhone, String billingEmail, List<FirmAdminContactDTO> admins,
                       CurrentPlan currentPlan, @JsonInclude(JsonInclude.Include.NON_NULL) FirmPlanDTO plan) {

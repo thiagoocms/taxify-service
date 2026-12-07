@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.taxclearance;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -14,7 +16,7 @@ public final class TaxClearanceDTOs {
     /** One certidão, as read from its PDF. {@code status}: VALIDA, A_VENCER or VENCIDA. */
     public record TaxClearance(UUID id, String uf, String tipo, String tipoLabel, String numero, String situacao,
                            String situacaoLabel, LocalDate emitidaEm, LocalDate validaAte, String status, long diasRestantes,
-                           String origem, String fileName, LocalDateTime importedAt, String importedBy, boolean hasPdf) {
+                           String origem, String fileName, @StoredIn(StoredZone.UTC) LocalDateTime importedAt, String importedBy, boolean hasPdf) {
     }
 
     /** The carteira's column for one company: {@code status} SEM_CERTIDAO when there is none yet. */
@@ -23,7 +25,7 @@ public final class TaxClearanceDTOs {
     }
 
     /** The last issue attempt (scheduled or by the button). */
-    public record LastRun(LocalDateTime at, String status, String detail) {
+    public record LastRun(@StoredIn(StoredZone.UTC) LocalDateTime at, String status, String detail) {
     }
 
     /**

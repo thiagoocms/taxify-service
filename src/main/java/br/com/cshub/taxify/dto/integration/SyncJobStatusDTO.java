@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.integration;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import br.com.cshub.taxify.enumerated.IntegrationType;
 import br.com.cshub.taxify.enumerated.SyncStatus;
 
@@ -16,8 +18,8 @@ import java.time.LocalDateTime;
 public record SyncJobStatusDTO<R>(
         IntegrationType type,
         SyncStatus status,
-        LocalDateTime startedAt,
-        LocalDateTime finishedAt,
+        @StoredIn(StoredZone.UTC) LocalDateTime startedAt,
+        @StoredIn(StoredZone.UTC) LocalDateTime finishedAt,
         Integer processed,
         Integer total,
         R result,

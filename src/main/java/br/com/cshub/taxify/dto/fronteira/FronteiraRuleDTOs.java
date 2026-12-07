@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.fronteira;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import br.com.cshub.taxify.enumerated.FronteiraRuleKind;
 
 import java.math.BigDecimal;
@@ -19,8 +21,8 @@ public final class FronteiraRuleDTOs {
     public record Rule(UUID id, UUID companyId, FronteiraRuleKind kind, String descricao, String ncm, String cest,
                        String codigoProduto, String cnpjFornecedor, BigDecimal aliquota, BigDecimal mva, BigDecimal percentual,
                        BigDecimal agregacao, String regiaoOrigem, Boolean fornecedorSimples, String formula, String aplicaEm, String fundamento, String link, LocalDate validFrom, LocalDate validUntil,
-                       boolean enabled, boolean reviewed, String reviewedBy, LocalDateTime reviewedAt,
-                       String createdBy, LocalDateTime createdDate) {
+                       boolean enabled, boolean reviewed, String reviewedBy, @StoredIn(StoredZone.UTC) LocalDateTime reviewedAt,
+                       String createdBy, @StoredIn(StoredZone.UTC) LocalDateTime createdDate) {
     }
 
     /** What the screen sends to create or change a rule. */

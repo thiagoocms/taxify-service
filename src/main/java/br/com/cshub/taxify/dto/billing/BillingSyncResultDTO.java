@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.billing;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -15,7 +17,7 @@ import java.util.List;
  * @param errors                 per-company failures - the rest of the run went on
  */
 public record BillingSyncResultDTO(
-        LocalDateTime startedAt,
+        @StoredIn(StoredZone.UTC) LocalDateTime startedAt,
         int companies,
         int linked,
         int newlyLinked,

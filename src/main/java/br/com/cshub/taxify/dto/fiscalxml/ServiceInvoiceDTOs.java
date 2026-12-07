@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.fiscalxml;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import jakarta.validation.constraints.NotBlank;
 
 import java.math.BigDecimal;
@@ -33,14 +35,14 @@ public final class ServiceInvoiceDTOs {
     }
 
     /** @param totalRetido ISS retained + IRRF + CSLL + INSS + PIS/COFINS when retained */
-    public record Summary(UUID id, String numero, String layout, LocalDateTime issueDate, LocalDate competence,
+    public record Summary(UUID id, String numero, String layout, @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, LocalDate competence,
                           String direction, String prestadorNome, String prestadorDocumento, String tomadorNome,
                           String tomadorDocumento, String descricaoServico, BigDecimal valorServico, BigDecimal valorIss,
                           boolean issRetido, BigDecimal totalRetido, boolean canceled, String origem) {
     }
 
     public record Detail(UUID id, UUID companyId, String accessKey, String layout, String numero, String codigoVerificacao,
-                         LocalDateTime issueDate, LocalDate competence, String direction,
+                         @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, LocalDate competence, String direction,
                          String prestadorDocumento, String prestadorNome, String prestadorMunicipio,
                          String tomadorDocumento, String tomadorNome, String municipioIncidencia,
                          String codigoServico, String codigoTributacaoMunicipal, String descricaoServico,

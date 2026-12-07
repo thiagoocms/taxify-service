@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.retention;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import jakarta.validation.constraints.NotEmpty;
 
 import java.math.BigDecimal;
@@ -16,10 +18,10 @@ public final class RetentionDTOs {
     }
 
     public record Row(String key, UUID companyId, String companyName, String companyDocument, String documentType,
-                      UUID documentId, String numero, LocalDateTime issueDate, String competence, String counterpartName,
+                      UUID documentId, String numero, @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, String competence, String counterpartName,
                       String counterpartDocument, String nature, String tax, BigDecimal amount, BigDecimal serviceValue,
                       LocalDate dueDate, String action, boolean undue, boolean reviewed, String reviewedBy,
-                      LocalDateTime reviewedAt) {
+                      @StoredIn(StoredZone.UTC) LocalDateTime reviewedAt) {
     }
 
     /** One nature's card: total, notes and the amount per tax. */

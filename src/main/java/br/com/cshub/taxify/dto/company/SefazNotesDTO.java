@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.company;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -33,18 +35,18 @@ public record SefazNotesDTO(
             String chave,
             String emitenteDocumento,
             String emitenteNome,
-            LocalDateTime dataEmissao,
+            @StoredIn(StoredZone.SOURCE) LocalDateTime dataEmissao,
             BigDecimal valorTotal,
             /** cSitNFe: 1 autorizada, 2 denegada, 3 cancelada. */
             String situacao,
             /** PENDENTE, ENVIADA or ERRO. */
             String ciencia,
-            LocalDateTime cienciaEm,
+            @StoredIn(StoredZone.UTC) LocalDateTime cienciaEm,
             String cienciaDetalhe,
             int cienciaTentativas,
-            LocalDateTime ultimaBuscaEm,
+            @StoredIn(StoredZone.UTC) LocalDateTime ultimaBuscaEm,
             String buscaDetalhe,
-            LocalDateTime recebidoEm
+            @StoredIn(StoredZone.UTC) LocalDateTime recebidoEm
     ) {
     }
 }

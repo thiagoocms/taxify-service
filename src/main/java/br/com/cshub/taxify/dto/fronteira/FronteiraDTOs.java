@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.fronteira;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlSummaryDTO.DivergenceSummary;
 import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs.NoteCalc;
 
@@ -45,15 +47,15 @@ public final class FronteiraDTOs {
         PENDENTE
     }
 
-    public record Period(String periodo, String numeroExtrato, BigDecimal icmsDevido, int notas, LocalDateTime importedAt) {
+    public record Period(String periodo, String numeroExtrato, BigDecimal icmsDevido, int notas, @StoredIn(StoredZone.UTC) LocalDateTime importedAt) {
     }
 
     public record Extract(String periodo, String numeroExtrato, String inscricaoEstadual, String razaoSocial, String are,
                           String codigoReceita, String credenciamentoAntecipacao, String credenciamentoInterno,
-                          LocalDate dataVencimento, LocalDateTime emitidoEm,
+                          LocalDate dataVencimento, @StoredIn(StoredZone.SOURCE) LocalDateTime emitidoEm,
                           BigDecimal icmsARecolher, BigDecimal icmsPago, BigDecimal icmsEmProcesso, BigDecimal icmsAutuado,
                           BigDecimal icmsMandadoSeguranca, BigDecimal icmsAnistiado, BigDecimal icmsRegDebito,
-                          String fileName, LocalDateTime importedAt, String importedBy,
+                          String fileName, @StoredIn(StoredZone.UTC) LocalDateTime importedAt, String importedBy,
                           /** The PDF is kept: "Ver PDF" opens it. */
                           boolean temPdf) {
     }
@@ -76,7 +78,7 @@ public final class FronteiraDTOs {
     }
 
     /** The Taxify note behind a line of the extract; {@code chaveAcesso} the NF-e's 44-digit key. */
-    public record NoteRef(UUID documentId, String emitenteNome, LocalDateTime issueDate, BigDecimal valorTotalNota,
+    public record NoteRef(UUID documentId, String emitenteNome, @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, BigDecimal valorTotalNota,
                           String naturezaOperacao, List<String> cfops, boolean cancelada, DivergenceSummary divergencias,
                           String chaveAcesso) {
     }
@@ -94,7 +96,7 @@ public final class FronteiraDTOs {
 
     /** An interstate entry issued in the period that the extract doesn't charge - with Taxify's prévia. */
     public record Uncharged(UUID documentId, String numero, String emitenteNome, String emitenteCnpj, String emitenteUf,
-                            LocalDateTime issueDate, BigDecimal valorTotalNota, List<String> cfops, NoteCalc calculo) {
+                            @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, BigDecimal valorTotalNota, List<String> cfops, NoteCalc calculo) {
     }
 
     /**

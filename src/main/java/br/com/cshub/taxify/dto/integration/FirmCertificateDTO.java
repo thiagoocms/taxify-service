@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.integration;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.time.LocalDateTime;
 
 /**
@@ -10,10 +12,10 @@ public record FirmCertificateDTO(
         boolean present,
         String holder,
         String cpf,
-        LocalDateTime validFrom,
-        LocalDateTime validUntil,
+        @StoredIn(StoredZone.UTC) LocalDateTime validFrom,
+        @StoredIn(StoredZone.UTC) LocalDateTime validUntil,
         boolean expired,
-        LocalDateTime lastSyncAt,
+        @StoredIn(StoredZone.UTC) LocalDateTime lastSyncAt,
         String lastSyncStatus,
         String lastSyncDetail
 ) {

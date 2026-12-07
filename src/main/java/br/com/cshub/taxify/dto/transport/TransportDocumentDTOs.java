@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.transport;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -17,7 +19,7 @@ public final class TransportDocumentDTOs {
     }
 
     /** {@code roles}: every role of the company in the CT-e; {@code parsed}: false for a CT-e copied without the parser. */
-    public record Summary(UUID id, String accessKey, String number, String series, LocalDateTime issueDate, String status,
+    public record Summary(UUID id, String accessKey, String number, String series, @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, String status,
                           List<String> roles, String primaryRole, String issuerName, String takerRole, String takerName,
                           String originUf, String destinationUf, BigDecimal serviceTotal, BigDecimal icmsAmount,
                           long nfeRefCount, long linkedNfeCount, boolean parsed, String takerRoleLabel, List<Source> sources) {
@@ -43,17 +45,17 @@ public final class TransportDocumentDTOs {
                          String fiscalDocumentType) {
     }
 
-    public record Event(String type, LocalDateTime date) {
+    public record Event(String type, @StoredIn(StoredZone.SOURCE) LocalDateTime date) {
     }
 
-    public record Detail(UUID id, String accessKey, String number, String series, LocalDateTime issueDate, String status,
+    public record Detail(UUID id, String accessKey, String number, String series, @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, String status,
                          List<String> roles, String primaryRole, String issuerName, String takerRole, String takerName,
                          String originUf, String destinationUf, BigDecimal serviceTotal, BigDecimal icmsAmount,
                          long nfeRefCount, long linkedNfeCount, boolean parsed,
                          String cteType, String serviceType, String modal, String cfop, String operationNature,
                          Participant issuer, Participant sender, Participant shipper, Participant receiver,
                          Participant recipient, Participant taker, Route route, BigDecimal amountReceivable,
-                         BigDecimal cargoValue, Icms icms, LocalDateTime canceledAt, List<NfeRef> nfeRefs, List<Event> events,
+                         BigDecimal cargoValue, Icms icms, @StoredIn(StoredZone.SOURCE) LocalDateTime canceledAt, List<NfeRef> nfeRefs, List<Event> events,
                          boolean xmlAvailable, String cteTypeLabel, String serviceTypeLabel, String modalLabel,
                          String takerRoleLabel, List<Source> sources) {
     }

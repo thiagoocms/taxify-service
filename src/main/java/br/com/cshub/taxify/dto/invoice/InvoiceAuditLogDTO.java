@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.invoice;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.time.LocalDateTime;
 import jakarta.validation.constraints.NotBlank;
 
@@ -19,7 +21,7 @@ public record InvoiceAuditLogDTO(
         String notes,
         Boolean deleted,
         /** Read-only: when and by whom (null = a background job). */
-        LocalDateTime createdDate,
+        @StoredIn(StoredZone.UTC) LocalDateTime createdDate,
         String userLogin
 ) {
 }

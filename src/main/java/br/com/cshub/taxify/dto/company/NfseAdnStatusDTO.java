@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.company;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.time.LocalDateTime;
 
 /**
@@ -9,11 +11,11 @@ import java.time.LocalDateTime;
  */
 public record NfseAdnStatusDTO(
         boolean inPlan,
-        LocalDateTime lastRunAt,
+        @StoredIn(StoredZone.UTC) LocalDateTime lastRunAt,
         String lastStatus,
         String lastDetail,
         Integer lastNewNotes,
-        LocalDateTime nextQueryAt,
+        @StoredIn(StoredZone.UTC) LocalDateTime nextQueryAt,
         Long ultNsu
 ) {
 }
