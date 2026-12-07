@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.common.time.DisplayTime;
 import br.com.cshub.taxify.enumerated.CaptureFailureCode;
 import br.com.cshub.taxify.service.capture.CaptureFailureClassifier;
 import br.com.cshub.taxify.domain.company.Company;
@@ -108,7 +109,7 @@ public class SefazManifestService {
             if (stored.isPresent()) {
                 // FD-RN-31: SEFAZ has the note (a summary of it) - only the first time marks it
                 if (stored.get().firstSeenIn(DocumentSourceKey.SEFAZ_DFE).isEmpty()) {
-                    stored.get().markSeenIn(DocumentSourceKey.SEFAZ_DFE, RetrievalMode.CURSOR, LocalDateTime.now());
+                    stored.get().markSeenIn(DocumentSourceKey.SEFAZ_DFE, RetrievalMode.CURSOR, DisplayTime.nowRecife());
                     documentRepository.save(stored.get());
                 }
                 continue;

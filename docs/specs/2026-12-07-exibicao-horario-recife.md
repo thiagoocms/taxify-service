@@ -27,8 +27,11 @@ A forma de **gravar** não muda: nada de mudar o fuso da JVM, migrar dados ou tr
 | `OffsetDateTime` (instante) | painel de captura (`CaptureCompanyDTO`, `CapturePanelResponseDTO`, `NsuDTOs`, `SyncNowSourceDTO`), certificados em lote, planos, funcionalidades, reforma (`IbsCbs*`, `StockSurvey*`), fechamento do mês, obrigações, portal estadual, cobrança Taxify, `retryAt` de erros. Vários já saíam em `-03:00`; os do NSU (UTC) e qualquer outro offset passam a `-03:00` | `-03:00` (mesmo instante) |
 
 Pontos mistos (a coluna recebe escritas de fusos diferentes; o inventário usa o fuso da escrita dominante):
-- `firstSeenAt` das fontes do documento (`encontradaSiegEm/SefazEm`, `ComparisonKey.firstSeenAt`): `FiscalXmlIntegrationService` grava em Recife;
-  `SefazManifestService:111` grava em UTC (linha isolada, defasagem de 3 h só nessa origem).
+- `firstSeenAt` das fontes do documento (`encontradaSiegEm/SefazEm`, `ComparisonKey.firstSeenAt`): a coluna é Recife.
+  Duas escritas gravavam UTC nela e foram corrigidas para Recife (só linhas novas): `FiscalXmlIntegrationService`
+  (`markSeenIn(SEFAZ_DFE, ...)` com o `createdDate` do resumo, UTC, agora via `DisplayTime.utcToRecife`) e
+  `SefazManifestService:111` (`LocalDateTime.now()` agora `DisplayTime.nowRecife()`). Linhas **antigas** gravadas por essas
+  duas origens continuam 3 h adiantadas (não migramos dados).
 - `PeriodRequestDTO`: `createdAt` é a auditoria (UTC); `finishedAt` (`doneAt`) vem do `Clock` (Recife).
 - `PendencyService`/`PendencyFinder`: tudo `LocalDateTime.now()` (UTC). O painel de captura (`CapturePanelQueryService`) já
   converte para `OffsetDateTime` em Recife por conta própria.
@@ -53,6 +56,9 @@ Fora do escopo desta spec (continuam como estão): campos gravados pelo front em
 - Campos que mudam de formato (de `LocalDateTime` para ISO com offset): ver as linhas `UTC` e `RECIFE` do inventário.
   `new Date(valor)` passa a dar o instante certo sem nenhum ajuste; **remover** qualquer `+3h`/"adicionar Z" feito no front, e
   formatar sempre no fuso de Recife (ou no fuso do navegador, que é o mesmo para o time).
+- Entrada: `LocalDateTime` aceita texto com ou sem offset; com offset converte para o fuso do `@StoredIn` do campo, então o
+  front pode devolver o objeto inteiro (ex.: `PUT /subscriptions/{id}`) e o resultado de jobs salvo em JSON é relido.
+- `EfiscoMemoryService.MemoryDTO.buscadaEm` (UTC) agora tem marca (`UTC`): sai com `-03:00`.
 - Campos `SOURCE` (emissão, eventos, cancelamento) não mudam: continuam sem offset; exibir como vêm.
 - Contrato: `api-contract-baseline.json` agora registra esses campos como `OffsetDateTime` (145 linhas).
 - **Etiqueta do XML**: o detalhe (`GET /xmls/{id}`) e o resumo da lista já expõem `retificada` (boolean: existe XML retificado,
@@ -66,7 +72,8 @@ Fora do escopo desta spec (continuam como estão): campos gravados pelo front em
   inalterado; auditoria JPA sem marca = UTC; `OffsetDateTime`; auditoria da nota (`InvoiceAuditLogDTO.createdDate` 13:35 UTC
   mostra 10:35).
 - `DisplayTimeSpringIT`: o `ObjectMapper` da aplicação usa o módulo.
-- `StoredInGuardTest`: todo `LocalDateTime` de DTO tem `@StoredIn`.
+- `StoredInGuardTest`: todo `LocalDateTime` de DTO e de qualquer tipo alcançável pelas respostas dos controllers tem `@StoredIn`.
+- `DisplayTimeRoundTripTest`: resultado do job de cobrança, corpo do `PUT /subscriptions` e round-trip genérico de todos os DTOs marcados.
 - `FiscalXmlApiMapperRectifiedTest`: `retificada` no detalhe e no resumo.
 - `ApiContractSnapshotTest`: passa a descrever `LocalDateTime` marcado `UTC`/`RECIFE` como `OffsetDateTime`.
 

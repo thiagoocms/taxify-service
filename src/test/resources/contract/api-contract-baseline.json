@@ -2760,7 +2760,7 @@
       }
     },
     "response" : {
-      "buscadaEm" : "LocalDateTime",
+      "buscadaEm" : "OffsetDateTime",
       "chaveAcesso" : "String",
       "icmsTotal" : "BigDecimal",
       "itens" : {
@@ -8060,7 +8060,7 @@
       }
     },
     "response" : {
-      "buscadaEm" : "LocalDateTime",
+      "buscadaEm" : "OffsetDateTime",
       "chaveAcesso" : "String",
       "icmsTotal" : "BigDecimal",
       "itens" : {
