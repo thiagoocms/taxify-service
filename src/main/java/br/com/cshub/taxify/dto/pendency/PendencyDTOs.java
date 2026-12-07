@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.pendency;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -28,9 +30,9 @@ public final class PendencyDTOs {
             String title,
             String detail,
             String status,
-            LocalDateTime firstSeenAt,
-            LocalDateTime lastSeenAt,
-            LocalDateTime closedAt,
+            @StoredIn(StoredZone.UTC) LocalDateTime firstSeenAt,
+            @StoredIn(StoredZone.UTC) LocalDateTime lastSeenAt,
+            @StoredIn(StoredZone.UTC) LocalDateTime closedAt,
             String closedBy,
             String closeComment,
             boolean autoClosed
@@ -52,10 +54,10 @@ public final class PendencyDTOs {
             UUID companyId,
             String companyName,
             String service,
-            LocalDateTime lastRunAt,
+            @StoredIn(StoredZone.UTC) LocalDateTime lastRunAt,
             String lastStatus,
             String lastDetail,
-            LocalDateTime nextQueryAt,
+            @StoredIn(StoredZone.UTC) LocalDateTime nextQueryAt,
             long runsLast7Days,
             long errorsLast7Days
     ) {

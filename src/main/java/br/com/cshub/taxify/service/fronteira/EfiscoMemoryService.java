@@ -1,5 +1,8 @@
 package br.com.cshub.taxify.service.fronteira;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
+import br.com.cshub.taxify.common.time.DisplayTime;
 import br.com.cshub.taxify.domain.certificate.FirmCertificate;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.fronteira.EfiscoMemory;
@@ -37,7 +40,7 @@ public class EfiscoMemoryService {
     }
 
     /** What the screen shows: e-Fisco's steps per item, the calculation types and the whole text. */
-    public record MemoryDTO(String registro, String chaveAcesso, String regras, LocalDateTime buscadaEm,
+    public record MemoryDTO(String registro, String chaveAcesso, String regras, @StoredIn(StoredZone.UTC) LocalDateTime buscadaEm,
                             List<EfiscoMemoryParser.CalculationType> tipos, List<EfiscoMemoryParser.Item> itens,
                             BigDecimal icmsTotal, String texto) {
     }

@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.fiscalxml;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 
@@ -30,7 +32,7 @@ public final class ManifestationDTOs {
             String serie,
             String emitenteNome,
             String emitenteDocumento,
-            LocalDateTime dataEmissao,
+            @StoredIn(StoredZone.SOURCE) LocalDateTime dataEmissao,
             BigDecimal valorTotal,
             boolean xmlCompleto,
             boolean ciencia,

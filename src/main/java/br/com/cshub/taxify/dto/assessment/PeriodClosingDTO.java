@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.assessment;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -10,7 +12,7 @@ import java.time.LocalDateTime;
  */
 public record PeriodClosingDTO(
         String status,
-        LocalDateTime closedAt,
+        @StoredIn(StoredZone.UTC) LocalDateTime closedAt,
         String closedBy,
         boolean guideIssued,
         BigDecimal guideAmount,

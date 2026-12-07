@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.billing;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import br.com.cshub.taxify.enumerated.BillingProviderType;
 
 import java.time.LocalDateTime;
@@ -16,6 +18,6 @@ public record BillingSettingsDTO(
         List<BillingProviderType> availableProviders,
         boolean connected,
         List<String> feeCategoryIds,
-        LocalDateTime lastSyncAt
+        @StoredIn(StoredZone.UTC) LocalDateTime lastSyncAt
 ) {
 }

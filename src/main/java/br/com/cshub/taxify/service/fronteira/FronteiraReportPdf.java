@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.fronteira;
 
+import br.com.cshub.taxify.common.time.DisplayTime;
 import br.com.cshub.taxify.domain.fronteira.FronteiraRule;
 import br.com.cshub.taxify.dto.fronteira.FronteiraDTOs;
 import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs;
@@ -19,7 +20,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.text.NumberFormat;
-import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
@@ -116,7 +116,7 @@ public final class FronteiraReportPdf {
         document.add(new Paragraph("Extrato nº " + text(extract.numeroExtrato()) + " · IE " + text(extract.inscricaoEstadual())
                 + (extract.dataVencimento() == null ? "" : " · vence em " + extract.dataVencimento().format(DAY))
                 + (extract.credenciamentoInterno() == null ? "" : " · credenciamento " + extract.credenciamentoInterno())
-                + " · gerado em " + LocalDateTime.now().format(DAY_TIME) + " pelo Taxify", SMALL));
+                + " · gerado em " + DisplayTime.nowRecife().format(DAY_TIME) + " pelo Taxify", SMALL));
 
         FronteiraDTOs.Summary s = report.summary();
         section(document, "Resumo do mês");

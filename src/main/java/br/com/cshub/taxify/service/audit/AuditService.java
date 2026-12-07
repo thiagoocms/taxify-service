@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.audit;
 
+import br.com.cshub.taxify.common.time.DisplayTime;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.PlatformAdminService;
 import br.com.cshub.taxify.domain.audit.AuditRule;
@@ -234,7 +235,7 @@ public class AuditService {
         document.add(new Paragraph(report.companyName() + (report.companyDocument() == null ? "" : " - CNPJ " + report.companyDocument())
                 + " - competência " + report.competence(), text));
         document.add(new Paragraph(report.run() == null ? "Competência ainda não auditada."
-                : "Auditado em " + report.run().ranAt().format(DAY_TIME) + " por " + report.run().ranBy() + " - "
+                : "Auditado em " + DisplayTime.utcToRecife(report.run().ranAt()).format(DAY_TIME) + " por " + report.run().ranBy() + " - "
                 + report.run().notesChecked() + " nota(s) do mês, " + report.run().findings() + " achado(s).", small));
         document.add(new Paragraph(" "));
         Paragraph warning = new Paragraph("Os achados são indícios para conferência, não infrações. Achados \"a conferir\" vêm de "

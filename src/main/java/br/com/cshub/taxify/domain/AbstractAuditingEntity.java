@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.domain;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.MappedSuperclass;
@@ -22,6 +24,7 @@ public abstract class AbstractAuditingEntity {
 
     @CreatedDate
     @Column(name = "created_date", nullable = false, updatable = false)
+    @StoredIn(StoredZone.UTC)
     private LocalDateTime createdDate;
 
     @LastModifiedBy
@@ -30,6 +33,7 @@ public abstract class AbstractAuditingEntity {
 
     @LastModifiedDate
     @Column(name = "last_modified_date")
+    @StoredIn(StoredZone.UTC)
     private LocalDateTime lastModifiedDate;
 
     @Column(nullable = false)

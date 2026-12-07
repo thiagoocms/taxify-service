@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.integration;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import br.com.cshub.taxify.enumerated.IntegrationType;
 
 import java.time.LocalDateTime;
@@ -18,15 +20,15 @@ public record FirmIntegrationStatusDTO(
         boolean apiKeyBased,
         boolean configured,
         String apiKeyHint,
-        LocalDateTime connectedAt,
-        LocalDateTime lastSyncAt,
+        @StoredIn(StoredZone.UTC) LocalDateTime connectedAt,
+        @StoredIn(StoredZone.UTC) LocalDateTime lastSyncAt,
         String validation,
-        LocalDateTime validatedAt,
+        @StoredIn(StoredZone.RECIFE) LocalDateTime validatedAt,
         Long providerDocuments
 ) {
 
     public FirmIntegrationStatusDTO(IntegrationType type, boolean apiKeyBased, boolean configured, String apiKeyHint,
-                                    LocalDateTime connectedAt, LocalDateTime lastSyncAt) {
+                                    @StoredIn(StoredZone.UTC) LocalDateTime connectedAt, @StoredIn(StoredZone.UTC) LocalDateTime lastSyncAt) {
         this(type, apiKeyBased, configured, apiKeyHint, connectedAt, lastSyncAt, null, null, null);
     }
 }

@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.fiscalxml;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import br.com.cshub.taxify.enumerated.ReviewStatus;
 import br.com.cshub.taxify.enumerated.FiscalDocumentStatus;
 import br.com.cshub.taxify.enumerated.FiscalDirection;
@@ -17,7 +19,7 @@ public record FiscalXmlSummaryDTO(
         UUID id,
         String accessKey,
         String documentType,
-        LocalDateTime issueDate,
+        @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate,
         String modelo,
         String serie,
         String numero,

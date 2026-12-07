@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.signup;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.time.LocalDateTime;
 
 /**
@@ -8,7 +10,7 @@ import java.time.LocalDateTime;
  * {@code canAccept} = the user is an ADMIN; the links come from {@code TAXIFY_TERMS_URL}, {@code TAXIFY_PRIVACY_URL}
  * and {@code TAXIFY_DPA_URL}.
  */
-public record TermsAcceptanceDTO(boolean required, String currentVersion, String acceptedVersion, LocalDateTime acceptedAt,
+public record TermsAcceptanceDTO(boolean required, String currentVersion, String acceptedVersion, @StoredIn(StoredZone.RECIFE) LocalDateTime acceptedAt,
                                  boolean canAccept, String termsUrl, String privacyUrl, String dpaUrl) {
 
     /** {@code POST /terms-acceptance} body. */

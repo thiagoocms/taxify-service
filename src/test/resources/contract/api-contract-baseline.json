@@ -66,17 +66,17 @@
       "sefaz" : {
         "lastDetail" : "String",
         "lastNewNotes" : "Integer",
-        "lastRunAt" : "LocalDateTime",
+        "lastRunAt" : "OffsetDateTime",
         "lastStatus" : "String",
         "lastSummaries" : "Integer",
         "maxNsu" : "String",
-        "nextQueryAt" : "LocalDateTime",
+        "nextQueryAt" : "OffsetDateTime",
         "ultNsu" : "String"
       },
       "sefazInPlan" : "boolean",
       "subjectName" : "String",
-      "validFrom" : "LocalDateTime",
-      "validUntil" : "LocalDateTime"
+      "validFrom" : "OffsetDateTime",
+      "validUntil" : "OffsetDateTime"
     }
   },
   "DELETE /api/v1/companies/{id}/regimes/{regimeId}" : {
@@ -133,7 +133,7 @@
         "enum" : [ "\"COMMERCE\"", "\"SERVICE\"", "\"COMMERCE_AND_SERVICE\"", "\"INDUSTRY\"" ]
       },
       "closing" : {
-        "closedAt" : "LocalDateTime",
+        "closedAt" : "OffsetDateTime",
         "closedBy" : "String",
         "guideAmount" : "BigDecimal",
         "guideDueDate" : "LocalDate",
@@ -227,12 +227,12 @@
       "cpf" : "String",
       "expired" : "boolean",
       "holder" : "String",
-      "lastSyncAt" : "LocalDateTime",
+      "lastSyncAt" : "OffsetDateTime",
       "lastSyncDetail" : "String",
       "lastSyncStatus" : "String",
       "present" : "boolean",
-      "validFrom" : "LocalDateTime",
-      "validUntil" : "LocalDateTime"
+      "validFrom" : "OffsetDateTime",
+      "validUntil" : "OffsetDateTime"
     }
   },
   "DELETE /api/v1/plans/{id}" : {
@@ -374,10 +374,10 @@
         "array" : {
           "autoClosed" : "boolean",
           "closeComment" : "String",
-          "closedAt" : "LocalDateTime",
+          "closedAt" : "OffsetDateTime",
           "closedBy" : "String",
           "detail" : "String",
-          "firstSeenAt" : "LocalDateTime",
+          "firstSeenAt" : "OffsetDateTime",
           "group" : "String",
           "objectId" : "String",
           "objectType" : "String",
@@ -393,7 +393,7 @@
       "run" : {
         "findings" : "int",
         "notesChecked" : "int",
-        "ranAt" : "LocalDateTime",
+        "ranAt" : "OffsetDateTime",
         "ranBy" : "String"
       }
     }
@@ -434,7 +434,7 @@
         "legalBasis" : "String",
         "link" : "String",
         "reviewed" : "boolean",
-        "reviewedAt" : "LocalDateTime",
+        "reviewedAt" : "OffsetDateTime",
         "reviewedBy" : "String",
         "severity" : "String",
         "title" : "String",
@@ -767,7 +767,7 @@
       "feeCategoryIds" : {
         "array" : "String"
       },
-      "lastSyncAt" : "LocalDateTime",
+      "lastSyncAt" : "OffsetDateTime",
       "provider" : {
         "enum" : [ "\"MANUAL\"", "\"CONTA_AZUL\"" ]
       }
@@ -777,7 +777,7 @@
     "params" : { },
     "response" : {
       "error" : "String",
-      "finishedAt" : "LocalDateTime",
+      "finishedAt" : "OffsetDateTime",
       "processed" : "Integer",
       "result" : {
         "chargesSynced" : "int",
@@ -787,7 +787,7 @@
         },
         "linked" : "int",
         "newlyLinked" : "int",
-        "startedAt" : "LocalDateTime",
+        "startedAt" : "OffsetDateTime",
         "subscriptionsUpdated" : "int",
         "unmatched" : {
           "array" : "String"
@@ -799,7 +799,7 @@
           "array" : "String"
         }
       },
-      "startedAt" : "LocalDateTime",
+      "startedAt" : "OffsetDateTime",
       "status" : {
         "enum" : [ "\"RUNNING\"", "\"SUCCEEDED\"", "\"FAILED\"" ]
       },
@@ -1566,7 +1566,7 @@
         "array" : {
           "accessKey" : "String",
           "documentId" : "java.util.UUID",
-          "firstSeenAt" : "LocalDateTime",
+          "firstSeenAt" : "OffsetDateTime",
           "issueDate" : "LocalDateTime",
           "number" : "String"
         }
@@ -1675,10 +1675,10 @@
         "array" : {
           "companyId" : "java.util.UUID",
           "companyName" : "String",
-          "createdAt" : "LocalDateTime",
+          "createdAt" : "OffsetDateTime",
           "documentType" : "String",
           "failureCode" : "String",
-          "finishedAt" : "LocalDateTime",
+          "finishedAt" : "OffsetDateTime",
           "month" : "String",
           "origin" : "String",
           "persistedNew" : "Integer",
@@ -1744,7 +1744,7 @@
         "fileName" : "String",
         "hasPdf" : "boolean",
         "id" : "java.util.UUID",
-        "importedAt" : "LocalDateTime",
+        "importedAt" : "OffsetDateTime",
         "importedBy" : "String",
         "numero" : "String",
         "origem" : "String",
@@ -1763,7 +1763,7 @@
           "fileName" : "String",
           "hasPdf" : "boolean",
           "id" : "java.util.UUID",
-          "importedAt" : "LocalDateTime",
+          "importedAt" : "OffsetDateTime",
           "importedBy" : "String",
           "numero" : "String",
           "origem" : "String",
@@ -1779,7 +1779,7 @@
       "motivo" : "String",
       "paginaEmissao" : "String",
       "ultimaTentativa" : {
-        "at" : "LocalDateTime",
+        "at" : "OffsetDateTime",
         "detail" : "String",
         "status" : "String"
       }
@@ -1970,17 +1970,17 @@
       "sefaz" : {
         "lastDetail" : "String",
         "lastNewNotes" : "Integer",
-        "lastRunAt" : "LocalDateTime",
+        "lastRunAt" : "OffsetDateTime",
         "lastStatus" : "String",
         "lastSummaries" : "Integer",
         "maxNsu" : "String",
-        "nextQueryAt" : "LocalDateTime",
+        "nextQueryAt" : "OffsetDateTime",
         "ultNsu" : "String"
       },
       "sefazInPlan" : "boolean",
       "subjectName" : "String",
-      "validFrom" : "LocalDateTime",
-      "validUntil" : "LocalDateTime"
+      "validFrom" : "OffsetDateTime",
+      "validUntil" : "OffsetDateTime"
     }
   },
   "GET /api/v1/companies/{id}/nfse-nacional" : {
@@ -1994,9 +1994,9 @@
       "inPlan" : "boolean",
       "lastDetail" : "String",
       "lastNewNotes" : "Integer",
-      "lastRunAt" : "LocalDateTime",
+      "lastRunAt" : "OffsetDateTime",
       "lastStatus" : "String",
-      "nextQueryAt" : "LocalDateTime",
+      "nextQueryAt" : "OffsetDateTime",
       "ultNsu" : "Long"
     }
   },
@@ -2043,14 +2043,14 @@
           "chave" : "String",
           "ciencia" : "String",
           "cienciaDetalhe" : "String",
-          "cienciaEm" : "LocalDateTime",
+          "cienciaEm" : "OffsetDateTime",
           "cienciaTentativas" : "int",
           "dataEmissao" : "LocalDateTime",
           "emitenteDocumento" : "String",
           "emitenteNome" : "String",
-          "recebidoEm" : "LocalDateTime",
+          "recebidoEm" : "OffsetDateTime",
           "situacao" : "String",
-          "ultimaBuscaEm" : "LocalDateTime",
+          "ultimaBuscaEm" : "OffsetDateTime",
           "valorTotal" : "BigDecimal"
         }
       },
@@ -2119,7 +2119,7 @@
         "totalImportado" : "int",
         "totalPendente" : "int",
         "totalSieg" : "int",
-        "ultimaVerificacaoEm" : "LocalDateTime"
+        "ultimaVerificacaoEm" : "OffsetDateTime"
       }
     }
   },
@@ -2145,7 +2145,7 @@
           "enum" : [ "\"COMMERCE\"", "\"SERVICE\"", "\"COMMERCE_AND_SERVICE\"", "\"INDUSTRY\"" ]
         },
         "closing" : {
-          "closedAt" : "LocalDateTime",
+          "closedAt" : "OffsetDateTime",
           "closedBy" : "String",
           "guideAmount" : "BigDecimal",
           "guideDueDate" : "LocalDate",
@@ -2237,7 +2237,7 @@
         "enum" : [ "\"COMMERCE\"", "\"SERVICE\"", "\"COMMERCE_AND_SERVICE\"", "\"INDUSTRY\"" ]
       },
       "closing" : {
-        "closedAt" : "LocalDateTime",
+        "closedAt" : "OffsetDateTime",
         "closedBy" : "String",
         "guideAmount" : "BigDecimal",
         "guideDueDate" : "LocalDate",
@@ -2564,7 +2564,7 @@
         "icmsMandadoSeguranca" : "BigDecimal",
         "icmsPago" : "BigDecimal",
         "icmsRegDebito" : "BigDecimal",
-        "importedAt" : "LocalDateTime",
+        "importedAt" : "OffsetDateTime",
         "importedBy" : "String",
         "inscricaoEstadual" : "String",
         "numeroExtrato" : "String",
@@ -2653,7 +2653,7 @@
       "periodos" : {
         "array" : {
           "icmsDevido" : "BigDecimal",
-          "importedAt" : "LocalDateTime",
+          "importedAt" : "OffsetDateTime",
           "notas" : "int",
           "numeroExtrato" : "String",
           "periodo" : "String"
@@ -2760,7 +2760,7 @@
       }
     },
     "response" : {
-      "buscadaEm" : "LocalDateTime",
+      "buscadaEm" : "OffsetDateTime",
       "chaveAcesso" : "String",
       "icmsTotal" : "BigDecimal",
       "itens" : {
@@ -2835,7 +2835,7 @@
         "codigoProduto" : "String",
         "companyId" : "java.util.UUID",
         "createdBy" : "String",
-        "createdDate" : "LocalDateTime",
+        "createdDate" : "OffsetDateTime",
         "descricao" : "String",
         "enabled" : "boolean",
         "formula" : "String",
@@ -2851,7 +2851,7 @@
         "percentual" : "BigDecimal",
         "regiaoOrigem" : "String",
         "reviewed" : "boolean",
-        "reviewedAt" : "LocalDateTime",
+        "reviewedAt" : "OffsetDateTime",
         "reviewedBy" : "String",
         "validFrom" : "LocalDate",
         "validUntil" : "LocalDate"
@@ -2898,13 +2898,13 @@
         "apiKeyBased" : "boolean",
         "apiKeyHint" : "String",
         "configured" : "boolean",
-        "connectedAt" : "LocalDateTime",
-        "lastSyncAt" : "LocalDateTime",
+        "connectedAt" : "OffsetDateTime",
+        "lastSyncAt" : "OffsetDateTime",
         "providerDocuments" : "Long",
         "type" : {
           "enum" : [ "\"SIEG\"", "\"ACESSORIAS\"", "\"CONTA_AZUL\"" ]
         },
-        "validatedAt" : "LocalDateTime",
+        "validatedAt" : "OffsetDateTime",
         "validation" : "String"
       }
     }
@@ -2913,7 +2913,7 @@
     "params" : { },
     "response" : {
       "error" : "String",
-      "finishedAt" : "LocalDateTime",
+      "finishedAt" : "OffsetDateTime",
       "processed" : "Integer",
       "result" : {
         "created" : "int",
@@ -2932,7 +2932,7 @@
         "unchanged" : "int",
         "updated" : "int"
       },
-      "startedAt" : "LocalDateTime",
+      "startedAt" : "OffsetDateTime",
       "status" : {
         "enum" : [ "\"RUNNING\"", "\"SUCCEEDED\"", "\"FAILED\"" ]
       },
@@ -2965,7 +2965,7 @@
     "response" : {
       "configured" : "boolean",
       "connected" : "boolean",
-      "connectedAt" : "LocalDateTime"
+      "connectedAt" : "OffsetDateTime"
     }
   },
   "GET /api/v1/integrations/efisco/certificado" : {
@@ -2974,12 +2974,12 @@
       "cpf" : "String",
       "expired" : "boolean",
       "holder" : "String",
-      "lastSyncAt" : "LocalDateTime",
+      "lastSyncAt" : "OffsetDateTime",
       "lastSyncDetail" : "String",
       "lastSyncStatus" : "String",
       "present" : "boolean",
-      "validFrom" : "LocalDateTime",
-      "validUntil" : "LocalDateTime"
+      "validFrom" : "OffsetDateTime",
+      "validUntil" : "OffsetDateTime"
     }
   },
   "GET /api/v1/integrations/xmls/manifestacao" : {
@@ -3071,8 +3071,8 @@
         "nomeFantasia" : "String",
         "regimeTributario" : "String"
       },
-      "encontradaSefazEm" : "LocalDateTime",
-      "encontradaSiegEm" : "LocalDateTime",
+      "encontradaSefazEm" : "OffsetDateTime",
+      "encontradaSiegEm" : "OffsetDateTime",
       "id" : "java.util.UUID",
       "identificacao" : {
         "ambiente" : "String",
@@ -3106,7 +3106,7 @@
       "reviewStatus" : {
         "enum" : [ "\"PENDING\"", "\"REVIEWED\"", "\"DIVERGENT\"" ]
       },
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "status" : {
         "enum" : [ "\"AUTHORIZED\"", "\"CANCELED\"" ]
@@ -3314,7 +3314,7 @@
       "content" : {
         "array" : {
           "companyId" : "String",
-          "createdDate" : "LocalDateTime",
+          "createdDate" : "OffsetDateTime",
           "deleted" : "Boolean",
           "externalInvoiceKey" : "String",
           "id" : "String",
@@ -3360,7 +3360,7 @@
     },
     "response" : {
       "companyId" : "String",
-      "createdDate" : "LocalDateTime",
+      "createdDate" : "OffsetDateTime",
       "deleted" : "Boolean",
       "externalInvoiceKey" : "String",
       "id" : "String",
@@ -3509,16 +3509,16 @@
         "array" : {
           "autoClosed" : "boolean",
           "closeComment" : "String",
-          "closedAt" : "LocalDateTime",
+          "closedAt" : "OffsetDateTime",
           "closedBy" : "String",
           "companyDocument" : "String",
           "companyId" : "java.util.UUID",
           "companyName" : "String",
           "competence" : "String",
           "detail" : "String",
-          "firstSeenAt" : "LocalDateTime",
+          "firstSeenAt" : "OffsetDateTime",
           "id" : "java.util.UUID",
-          "lastSeenAt" : "LocalDateTime",
+          "lastSeenAt" : "OffsetDateTime",
           "objectId" : "String",
           "objectType" : "String",
           "severity" : "String",
@@ -3568,9 +3568,9 @@
         "companyName" : "String",
         "errorsLast7Days" : "long",
         "lastDetail" : "String",
-        "lastRunAt" : "LocalDateTime",
+        "lastRunAt" : "OffsetDateTime",
         "lastStatus" : "String",
-        "nextQueryAt" : "LocalDateTime",
+        "nextQueryAt" : "OffsetDateTime",
         "runsLast7Days" : "long",
         "service" : "String"
       }
@@ -4819,7 +4819,7 @@
           "companiesInUse" : "long",
           "companiesInactive" : "long",
           "contactPhone" : "String",
-          "createdDate" : "LocalDateTime",
+          "createdDate" : "OffsetDateTime",
           "currentPlan" : {
             "cycle" : {
               "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
@@ -4918,7 +4918,7 @@
           "readOnly" : "boolean",
           "reason" : "String",
           "reviewed" : "boolean",
-          "reviewedAt" : "LocalDateTime",
+          "reviewedAt" : "OffsetDateTime",
           "reviewedBy" : "String",
           "status" : "String",
           "trialEndsOn" : "LocalDate",
@@ -4963,7 +4963,7 @@
       "credential" : {
         "configured" : "boolean",
         "providerDocuments" : "Long",
-        "validatedAt" : "LocalDateTime",
+        "validatedAt" : "OffsetDateTime",
         "validation" : "String"
       },
       "credentialWarning" : "String",
@@ -5063,7 +5063,7 @@
           "mapKey" : "String",
           "mapValue" : "java.lang.Object"
         },
-        "createdDate" : "LocalDateTime",
+        "createdDate" : "OffsetDateTime",
         "id" : "String",
         "reason" : "String",
         "type" : "String"
@@ -6429,7 +6429,7 @@
           "nature" : "String",
           "numero" : "String",
           "reviewed" : "boolean",
-          "reviewedAt" : "LocalDateTime",
+          "reviewedAt" : "OffsetDateTime",
           "reviewedBy" : "String",
           "serviceValue" : "BigDecimal",
           "tax" : "String",
@@ -6495,7 +6495,7 @@
           "externalContractNumber" : "String",
           "fee" : "BigDecimal",
           "id" : "String",
-          "lastSyncedAt" : "LocalDateTime",
+          "lastSyncedAt" : "OffsetDateTime",
           "nextDueDate" : "LocalDate",
           "planId" : "String",
           "source" : {
@@ -6554,7 +6554,7 @@
       "externalContractNumber" : "String",
       "fee" : "BigDecimal",
       "id" : "String",
-      "lastSyncedAt" : "LocalDateTime",
+      "lastSyncedAt" : "OffsetDateTime",
       "nextDueDate" : "LocalDate",
       "planId" : "String",
       "source" : {
@@ -6586,7 +6586,7 @@
       "externalContractNumber" : "String",
       "fee" : "BigDecimal",
       "id" : "String",
-      "lastSyncedAt" : "LocalDateTime",
+      "lastSyncedAt" : "OffsetDateTime",
       "nextDueDate" : "LocalDate",
       "planId" : "String",
       "source" : {
@@ -6602,7 +6602,7 @@
   "GET /api/v1/terms-acceptance" : {
     "params" : { },
     "response" : {
-      "acceptedAt" : "LocalDateTime",
+      "acceptedAt" : "OffsetDateTime",
       "acceptedVersion" : "String",
       "canAccept" : "boolean",
       "currentVersion" : "String",
@@ -7022,10 +7022,10 @@
         "array" : {
           "autoClosed" : "boolean",
           "closeComment" : "String",
-          "closedAt" : "LocalDateTime",
+          "closedAt" : "OffsetDateTime",
           "closedBy" : "String",
           "detail" : "String",
-          "firstSeenAt" : "LocalDateTime",
+          "firstSeenAt" : "OffsetDateTime",
           "group" : "String",
           "objectId" : "String",
           "objectType" : "String",
@@ -7041,7 +7041,7 @@
       "run" : {
         "findings" : "int",
         "notesChecked" : "int",
-        "ranAt" : "LocalDateTime",
+        "ranAt" : "OffsetDateTime",
         "ranBy" : "String"
       }
     }
@@ -7064,7 +7064,7 @@
       "legalBasis" : "String",
       "link" : "String",
       "reviewed" : "boolean",
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "severity" : "String",
       "title" : "String",
@@ -7091,7 +7091,7 @@
       "legalBasis" : "String",
       "link" : "String",
       "reviewed" : "boolean",
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "severity" : "String",
       "title" : "String",
@@ -7211,7 +7211,7 @@
     "params" : { },
     "response" : {
       "error" : "String",
-      "finishedAt" : "LocalDateTime",
+      "finishedAt" : "OffsetDateTime",
       "processed" : "Integer",
       "result" : {
         "chargesSynced" : "int",
@@ -7221,7 +7221,7 @@
         },
         "linked" : "int",
         "newlyLinked" : "int",
-        "startedAt" : "LocalDateTime",
+        "startedAt" : "OffsetDateTime",
         "subscriptionsUpdated" : "int",
         "unmatched" : {
           "array" : "String"
@@ -7233,7 +7233,7 @@
           "array" : "String"
         }
       },
-      "startedAt" : "LocalDateTime",
+      "startedAt" : "OffsetDateTime",
       "status" : {
         "enum" : [ "\"RUNNING\"", "\"SUCCEEDED\"", "\"FAILED\"" ]
       },
@@ -7269,7 +7269,7 @@
       "requestId" : "java.util.UUID",
       "sides" : {
         "array" : {
-          "countedAt" : "LocalDateTime",
+          "countedAt" : "OffsetDateTime",
           "delivered" : "Integer",
           "knownGap" : "Integer",
           "missing" : "Integer",
@@ -7311,7 +7311,7 @@
           "fileName" : "String",
           "hasPdf" : "boolean",
           "id" : "java.util.UUID",
-          "importedAt" : "LocalDateTime",
+          "importedAt" : "OffsetDateTime",
           "importedBy" : "String",
           "numero" : "String",
           "origem" : "String",
@@ -7330,7 +7330,7 @@
             "fileName" : "String",
             "hasPdf" : "boolean",
             "id" : "java.util.UUID",
-            "importedAt" : "LocalDateTime",
+            "importedAt" : "OffsetDateTime",
             "importedBy" : "String",
             "numero" : "String",
             "origem" : "String",
@@ -7346,7 +7346,7 @@
         "motivo" : "String",
         "paginaEmissao" : "String",
         "ultimaTentativa" : {
-          "at" : "LocalDateTime",
+          "at" : "OffsetDateTime",
           "detail" : "String",
           "status" : "String"
         }
@@ -7375,7 +7375,7 @@
         "fileName" : "String",
         "hasPdf" : "boolean",
         "id" : "java.util.UUID",
-        "importedAt" : "LocalDateTime",
+        "importedAt" : "OffsetDateTime",
         "importedBy" : "String",
         "numero" : "String",
         "origem" : "String",
@@ -7394,7 +7394,7 @@
           "fileName" : "String",
           "hasPdf" : "boolean",
           "id" : "java.util.UUID",
-          "importedAt" : "LocalDateTime",
+          "importedAt" : "OffsetDateTime",
           "importedBy" : "String",
           "numero" : "String",
           "origem" : "String",
@@ -7410,7 +7410,7 @@
       "motivo" : "String",
       "paginaEmissao" : "String",
       "ultimaTentativa" : {
-        "at" : "LocalDateTime",
+        "at" : "OffsetDateTime",
         "detail" : "String",
         "status" : "String"
       }
@@ -7537,17 +7537,17 @@
       "sefaz" : {
         "lastDetail" : "String",
         "lastNewNotes" : "Integer",
-        "lastRunAt" : "LocalDateTime",
+        "lastRunAt" : "OffsetDateTime",
         "lastStatus" : "String",
         "lastSummaries" : "Integer",
         "maxNsu" : "String",
-        "nextQueryAt" : "LocalDateTime",
+        "nextQueryAt" : "OffsetDateTime",
         "ultNsu" : "String"
       },
       "sefazInPlan" : "boolean",
       "subjectName" : "String",
-      "validFrom" : "LocalDateTime",
-      "validUntil" : "LocalDateTime"
+      "validFrom" : "OffsetDateTime",
+      "validUntil" : "OffsetDateTime"
     }
   },
   "POST /api/v1/companies/{id}/nfse-nacional/capturar" : {
@@ -7561,9 +7561,9 @@
       "inPlan" : "boolean",
       "lastDetail" : "String",
       "lastNewNotes" : "Integer",
-      "lastRunAt" : "LocalDateTime",
+      "lastRunAt" : "OffsetDateTime",
       "lastStatus" : "String",
-      "nextQueryAt" : "LocalDateTime",
+      "nextQueryAt" : "OffsetDateTime",
       "ultNsu" : "Long"
     }
   },
@@ -7685,17 +7685,17 @@
       "sefaz" : {
         "lastDetail" : "String",
         "lastNewNotes" : "Integer",
-        "lastRunAt" : "LocalDateTime",
+        "lastRunAt" : "OffsetDateTime",
         "lastStatus" : "String",
         "lastSummaries" : "Integer",
         "maxNsu" : "String",
-        "nextQueryAt" : "LocalDateTime",
+        "nextQueryAt" : "OffsetDateTime",
         "ultNsu" : "String"
       },
       "sefazInPlan" : "boolean",
       "subjectName" : "String",
-      "validFrom" : "LocalDateTime",
-      "validUntil" : "LocalDateTime"
+      "validFrom" : "OffsetDateTime",
+      "validUntil" : "OffsetDateTime"
     }
   },
   "POST /api/v1/companies/{id}/sefaz/resumos/{chave}/reenviar-ciencia" : {
@@ -7720,14 +7720,14 @@
           "chave" : "String",
           "ciencia" : "String",
           "cienciaDetalhe" : "String",
-          "cienciaEm" : "LocalDateTime",
+          "cienciaEm" : "OffsetDateTime",
           "cienciaTentativas" : "int",
           "dataEmissao" : "LocalDateTime",
           "emitenteDocumento" : "String",
           "emitenteNome" : "String",
-          "recebidoEm" : "LocalDateTime",
+          "recebidoEm" : "OffsetDateTime",
           "situacao" : "String",
-          "ultimaBuscaEm" : "LocalDateTime",
+          "ultimaBuscaEm" : "OffsetDateTime",
           "valorTotal" : "BigDecimal"
         }
       },
@@ -7760,7 +7760,7 @@
         "enum" : [ "\"COMMERCE\"", "\"SERVICE\"", "\"COMMERCE_AND_SERVICE\"", "\"INDUSTRY\"" ]
       },
       "closing" : {
-        "closedAt" : "LocalDateTime",
+        "closedAt" : "OffsetDateTime",
         "closedBy" : "String",
         "guideAmount" : "BigDecimal",
         "guideDueDate" : "LocalDate",
@@ -7877,7 +7877,7 @@
         "icmsMandadoSeguranca" : "BigDecimal",
         "icmsPago" : "BigDecimal",
         "icmsRegDebito" : "BigDecimal",
-        "importedAt" : "LocalDateTime",
+        "importedAt" : "OffsetDateTime",
         "importedBy" : "String",
         "inscricaoEstadual" : "String",
         "numeroExtrato" : "String",
@@ -7966,7 +7966,7 @@
       "periodos" : {
         "array" : {
           "icmsDevido" : "BigDecimal",
-          "importedAt" : "LocalDateTime",
+          "importedAt" : "OffsetDateTime",
           "notas" : "int",
           "numeroExtrato" : "String",
           "periodo" : "String"
@@ -8060,7 +8060,7 @@
       }
     },
     "response" : {
-      "buscadaEm" : "LocalDateTime",
+      "buscadaEm" : "OffsetDateTime",
       "chaveAcesso" : "String",
       "icmsTotal" : "BigDecimal",
       "itens" : {
@@ -8127,7 +8127,7 @@
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
       "createdBy" : "String",
-      "createdDate" : "LocalDateTime",
+      "createdDate" : "OffsetDateTime",
       "descricao" : "String",
       "enabled" : "boolean",
       "formula" : "String",
@@ -8143,7 +8143,7 @@
       "percentual" : "BigDecimal",
       "regiaoOrigem" : "String",
       "reviewed" : "boolean",
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
@@ -8184,7 +8184,7 @@
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
       "createdBy" : "String",
-      "createdDate" : "LocalDateTime",
+      "createdDate" : "OffsetDateTime",
       "descricao" : "String",
       "enabled" : "boolean",
       "formula" : "String",
@@ -8200,7 +8200,7 @@
       "percentual" : "BigDecimal",
       "regiaoOrigem" : "String",
       "reviewed" : "boolean",
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
@@ -8251,7 +8251,7 @@
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
       "createdBy" : "String",
-      "createdDate" : "LocalDateTime",
+      "createdDate" : "OffsetDateTime",
       "descricao" : "String",
       "enabled" : "boolean",
       "formula" : "String",
@@ -8267,7 +8267,7 @@
       "percentual" : "BigDecimal",
       "regiaoOrigem" : "String",
       "reviewed" : "boolean",
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
@@ -8294,7 +8294,7 @@
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
       "createdBy" : "String",
-      "createdDate" : "LocalDateTime",
+      "createdDate" : "OffsetDateTime",
       "descricao" : "String",
       "enabled" : "boolean",
       "formula" : "String",
@@ -8310,7 +8310,7 @@
       "percentual" : "BigDecimal",
       "regiaoOrigem" : "String",
       "reviewed" : "boolean",
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
@@ -8368,7 +8368,7 @@
           "icmsMandadoSeguranca" : "BigDecimal",
           "icmsPago" : "BigDecimal",
           "icmsRegDebito" : "BigDecimal",
-          "importedAt" : "LocalDateTime",
+          "importedAt" : "OffsetDateTime",
           "importedBy" : "String",
           "inscricaoEstadual" : "String",
           "numeroExtrato" : "String",
@@ -8457,7 +8457,7 @@
         "periodos" : {
           "array" : {
             "icmsDevido" : "BigDecimal",
-            "importedAt" : "LocalDateTime",
+            "importedAt" : "OffsetDateTime",
             "notas" : "int",
             "numeroExtrato" : "String",
             "periodo" : "String"
@@ -8559,7 +8559,7 @@
     "params" : { },
     "response" : {
       "error" : "String",
-      "finishedAt" : "LocalDateTime",
+      "finishedAt" : "OffsetDateTime",
       "processed" : "Integer",
       "result" : {
         "created" : "int",
@@ -8578,7 +8578,7 @@
         "unchanged" : "int",
         "updated" : "int"
       },
-      "startedAt" : "LocalDateTime",
+      "startedAt" : "OffsetDateTime",
       "status" : {
         "enum" : [ "\"RUNNING\"", "\"SUCCEEDED\"", "\"FAILED\"" ]
       },
@@ -8598,7 +8598,7 @@
     "response" : {
       "configured" : "boolean",
       "connected" : "boolean",
-      "connectedAt" : "LocalDateTime"
+      "connectedAt" : "OffsetDateTime"
     }
   },
   "POST /api/v1/integrations/efisco/certificado consumes=[multipart/form-data]" : {
@@ -8616,12 +8616,12 @@
       "cpf" : "String",
       "expired" : "boolean",
       "holder" : "String",
-      "lastSyncAt" : "LocalDateTime",
+      "lastSyncAt" : "OffsetDateTime",
       "lastSyncDetail" : "String",
       "lastSyncStatus" : "String",
       "present" : "boolean",
-      "validFrom" : "LocalDateTime",
-      "validUntil" : "LocalDateTime"
+      "validFrom" : "OffsetDateTime",
+      "validUntil" : "OffsetDateTime"
     }
   },
   "POST /api/v1/integrations/xmls" : {
@@ -9490,7 +9490,7 @@
     },
     "response" : {
       "companyId" : "String",
-      "createdDate" : "LocalDateTime",
+      "createdDate" : "OffsetDateTime",
       "deleted" : "Boolean",
       "externalInvoiceKey" : "String",
       "id" : "String",
@@ -9645,16 +9645,16 @@
     "response" : {
       "autoClosed" : "boolean",
       "closeComment" : "String",
-      "closedAt" : "LocalDateTime",
+      "closedAt" : "OffsetDateTime",
       "closedBy" : "String",
       "companyDocument" : "String",
       "companyId" : "java.util.UUID",
       "companyName" : "String",
       "competence" : "String",
       "detail" : "String",
-      "firstSeenAt" : "LocalDateTime",
+      "firstSeenAt" : "OffsetDateTime",
       "id" : "java.util.UUID",
-      "lastSeenAt" : "LocalDateTime",
+      "lastSeenAt" : "OffsetDateTime",
       "objectId" : "String",
       "objectType" : "String",
       "severity" : "String",
@@ -9674,16 +9674,16 @@
     "response" : {
       "autoClosed" : "boolean",
       "closeComment" : "String",
-      "closedAt" : "LocalDateTime",
+      "closedAt" : "OffsetDateTime",
       "closedBy" : "String",
       "companyDocument" : "String",
       "companyId" : "java.util.UUID",
       "companyName" : "String",
       "competence" : "String",
       "detail" : "String",
-      "firstSeenAt" : "LocalDateTime",
+      "firstSeenAt" : "OffsetDateTime",
       "id" : "java.util.UUID",
-      "lastSeenAt" : "LocalDateTime",
+      "lastSeenAt" : "OffsetDateTime",
       "objectId" : "String",
       "objectType" : "String",
       "severity" : "String",
@@ -9706,16 +9706,16 @@
     "response" : {
       "autoClosed" : "boolean",
       "closeComment" : "String",
-      "closedAt" : "LocalDateTime",
+      "closedAt" : "OffsetDateTime",
       "closedBy" : "String",
       "companyDocument" : "String",
       "companyId" : "java.util.UUID",
       "companyName" : "String",
       "competence" : "String",
       "detail" : "String",
-      "firstSeenAt" : "LocalDateTime",
+      "firstSeenAt" : "OffsetDateTime",
       "id" : "java.util.UUID",
-      "lastSeenAt" : "LocalDateTime",
+      "lastSeenAt" : "OffsetDateTime",
       "objectId" : "String",
       "objectType" : "String",
       "severity" : "String",
@@ -9820,7 +9820,7 @@
       "requestId" : "java.util.UUID",
       "sides" : {
         "array" : {
-          "countedAt" : "LocalDateTime",
+          "countedAt" : "OffsetDateTime",
           "delivered" : "Integer",
           "knownGap" : "Integer",
           "missing" : "Integer",
@@ -9885,7 +9885,7 @@
       "credential" : {
         "configured" : "boolean",
         "providerDocuments" : "Long",
-        "validatedAt" : "LocalDateTime",
+        "validatedAt" : "OffsetDateTime",
         "validation" : "String"
       },
       "credentialWarning" : "String",
@@ -9959,7 +9959,7 @@
       "companiesInUse" : "long",
       "companiesInactive" : "long",
       "contactPhone" : "String",
-      "createdDate" : "LocalDateTime",
+      "createdDate" : "OffsetDateTime",
       "currentPlan" : {
         "cycle" : {
           "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
@@ -10058,7 +10058,7 @@
       "readOnly" : "boolean",
       "reason" : "String",
       "reviewed" : "boolean",
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "status" : "String",
       "trialEndsOn" : "LocalDate",
@@ -10875,7 +10875,7 @@
       "externalContractNumber" : "String",
       "fee" : "BigDecimal",
       "id" : "String",
-      "lastSyncedAt" : "LocalDateTime",
+      "lastSyncedAt" : "OffsetDateTime",
       "nextDueDate" : "LocalDate",
       "planId" : "String",
       "source" : {
@@ -10895,7 +10895,7 @@
       }
     },
     "response" : {
-      "acceptedAt" : "LocalDateTime",
+      "acceptedAt" : "OffsetDateTime",
       "acceptedVersion" : "String",
       "canAccept" : "boolean",
       "currentVersion" : "String",
@@ -11060,7 +11060,7 @@
       "feeCategoryIds" : {
         "array" : "String"
       },
-      "lastSyncAt" : "LocalDateTime",
+      "lastSyncAt" : "OffsetDateTime",
       "provider" : {
         "enum" : [ "\"MANUAL\"", "\"CONTA_AZUL\"" ]
       }
@@ -11207,7 +11207,7 @@
         "enum" : [ "\"COMMERCE\"", "\"SERVICE\"", "\"COMMERCE_AND_SERVICE\"", "\"INDUSTRY\"" ]
       },
       "closing" : {
-        "closedAt" : "LocalDateTime",
+        "closedAt" : "OffsetDateTime",
         "closedBy" : "String",
         "guideAmount" : "BigDecimal",
         "guideDueDate" : "LocalDate",
@@ -11358,7 +11358,7 @@
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
       "createdBy" : "String",
-      "createdDate" : "LocalDateTime",
+      "createdDate" : "OffsetDateTime",
       "descricao" : "String",
       "enabled" : "boolean",
       "formula" : "String",
@@ -11374,7 +11374,7 @@
       "percentual" : "BigDecimal",
       "regiaoOrigem" : "String",
       "reviewed" : "boolean",
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
@@ -11419,7 +11419,7 @@
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
       "createdBy" : "String",
-      "createdDate" : "LocalDateTime",
+      "createdDate" : "OffsetDateTime",
       "descricao" : "String",
       "enabled" : "boolean",
       "formula" : "String",
@@ -11435,7 +11435,7 @@
       "percentual" : "BigDecimal",
       "regiaoOrigem" : "String",
       "reviewed" : "boolean",
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
@@ -11511,8 +11511,8 @@
         "nomeFantasia" : "String",
         "regimeTributario" : "String"
       },
-      "encontradaSefazEm" : "LocalDateTime",
-      "encontradaSiegEm" : "LocalDateTime",
+      "encontradaSefazEm" : "OffsetDateTime",
+      "encontradaSiegEm" : "OffsetDateTime",
       "id" : "java.util.UUID",
       "identificacao" : {
         "ambiente" : "String",
@@ -11546,7 +11546,7 @@
       "reviewStatus" : {
         "enum" : [ "\"PENDING\"", "\"REVIEWED\"", "\"DIVERGENT\"" ]
       },
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "status" : {
         "enum" : [ "\"AUTHORIZED\"", "\"CANCELED\"" ]
@@ -11594,13 +11594,13 @@
       "apiKeyBased" : "boolean",
       "apiKeyHint" : "String",
       "configured" : "boolean",
-      "connectedAt" : "LocalDateTime",
-      "lastSyncAt" : "LocalDateTime",
+      "connectedAt" : "OffsetDateTime",
+      "lastSyncAt" : "OffsetDateTime",
       "providerDocuments" : "Long",
       "type" : {
         "enum" : [ "\"SIEG\"", "\"ACESSORIAS\"", "\"CONTA_AZUL\"" ]
       },
-      "validatedAt" : "LocalDateTime",
+      "validatedAt" : "OffsetDateTime",
       "validation" : "String"
     }
   },
@@ -11820,7 +11820,7 @@
       "credential" : {
         "configured" : "boolean",
         "providerDocuments" : "Long",
-        "validatedAt" : "LocalDateTime",
+        "validatedAt" : "OffsetDateTime",
         "validation" : "String"
       },
       "credentialWarning" : "String",
@@ -11876,7 +11876,7 @@
       "companiesInUse" : "long",
       "companiesInactive" : "long",
       "contactPhone" : "String",
-      "createdDate" : "LocalDateTime",
+      "createdDate" : "OffsetDateTime",
       "currentPlan" : {
         "cycle" : {
           "enum" : [ "\"MONTHLY\"", "\"ANNUAL\"" ]
@@ -11975,7 +11975,7 @@
       "readOnly" : "boolean",
       "reason" : "String",
       "reviewed" : "boolean",
-      "reviewedAt" : "LocalDateTime",
+      "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
       "status" : "String",
       "trialEndsOn" : "LocalDate",
@@ -12554,7 +12554,7 @@
       "externalContractNumber" : "String",
       "fee" : "BigDecimal",
       "id" : "String",
-      "lastSyncedAt" : "LocalDateTime",
+      "lastSyncedAt" : "OffsetDateTime",
       "nextDueDate" : "LocalDate",
       "planId" : "String",
       "source" : {

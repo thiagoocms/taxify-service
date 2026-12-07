@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.pendency;
 
+import br.com.cshub.taxify.common.time.DisplayTime;
 import br.com.cshub.taxify.domain.certificate.CompanyCertificate;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.pendency.Pendency;
@@ -145,14 +146,14 @@ public class PendencyFinder {
             findings.add(new Finding(PendencyType.CERTIFICATE_EXPIRED, PendencyType.CERTIFICATE_EXPIRED.defaultSeverity,
                     key(PendencyType.CERTIFICATE_EXPIRED, certificate.getId()), null, Pendency.OBJECT_COMPANY,
                     company.getId().toString(),
-                    "Certificado A1 vencido em " + certificate.getValidUntil().format(DAY),
+                    "Certificado A1 vencido em " + DisplayTime.utcToRecife(certificate.getValidUntil()).format(DAY),
                     "Envie um certificado novo no cadastro da empresa" + owner + "." + impact));
         } else if (certificate.getValidUntil().isBefore(now.plusDays(CERTIFICATE_WARNING_DAYS))) {
             long days = ChronoUnit.DAYS.between(now.toLocalDate(), certificate.getValidUntil().toLocalDate());
             findings.add(new Finding(PendencyType.CERTIFICATE_EXPIRING, PendencyType.CERTIFICATE_EXPIRING.defaultSeverity,
                     key(PendencyType.CERTIFICATE_EXPIRING, certificate.getId()), null, Pendency.OBJECT_COMPANY,
                     company.getId().toString(),
-                    "Certificado A1 vence em " + days + " dia(s) (" + certificate.getValidUntil().format(DAY) + ")",
+                    "Certificado A1 vence em " + days + " dia(s) (" + DisplayTime.utcToRecife(certificate.getValidUntil()).format(DAY) + ")",
                     "Renove e envie o certificado novo no cadastro da empresa" + owner + "." + impact));
         }
     }
@@ -165,7 +166,7 @@ public class PendencyFinder {
         findings.add(new Finding(PendencyType.SEFAZ_CAPTURE_ERROR, PendencyType.SEFAZ_CAPTURE_ERROR.defaultSeverity,
                 key(PendencyType.SEFAZ_CAPTURE_ERROR, company.getId()), null, Pendency.OBJECT_COMPANY, company.getId().toString(),
                 "Captura pela SEFAZ falhando",
-                (control.getLastRunAt() == null ? "" : "Última tentativa em " + control.getLastRunAt().format(DAY) + ": ")
+                (control.getLastRunAt() == null ? "" : "Última tentativa em " + DisplayTime.utcToRecife(control.getLastRunAt()).format(DAY) + ": ")
                         + (control.getLastDetail() == null ? "sem detalhe." : control.getLastDetail())));
     }
 
@@ -177,7 +178,7 @@ public class PendencyFinder {
         findings.add(new Finding(PendencyType.NFSE_CAPTURE_ERROR, PendencyType.NFSE_CAPTURE_ERROR.defaultSeverity,
                 key(PendencyType.NFSE_CAPTURE_ERROR, company.getId()), null, Pendency.OBJECT_COMPANY, company.getId().toString(),
                 "Captura de NFS-e pelo Ambiente Nacional falhando",
-                (control.getLastRunAt() == null ? "" : "Última tentativa em " + control.getLastRunAt().format(DAY) + ": ")
+                (control.getLastRunAt() == null ? "" : "Última tentativa em " + DisplayTime.utcToRecife(control.getLastRunAt()).format(DAY) + ": ")
                         + (control.getLastDetail() == null ? "sem detalhe." : control.getLastDetail())));
     }
 

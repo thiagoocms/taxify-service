@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.common.time.DisplayTime;
 import br.com.cshub.taxify.common.DocumentNumbers;
 import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlDestinatarioDTO;
 import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlDetailDTO;
@@ -303,7 +304,7 @@ public class DanfePdfService {
             text.append("Existe uma versão retificada desta nota no Taxify, desatualizada em relação às regras atuais; "
                     + "este documento reflete os itens como emitidos. ");
         }
-        text.append("Documento gerado pelo Taxify a partir do XML armazenado em ").append(LocalDateTime.now().format(DATE_TIME)).append('.');
+        text.append("Documento gerado pelo Taxify a partir do XML armazenado em ").append(DisplayTime.nowRecife().format(DATE_TIME)).append('.');
         PdfPTable table = table(new float[]{100});
         PdfPCell cell = field("INFORMAÇÕES COMPLEMENTARES", text.toString());
         cell.setMinimumHeight(40);

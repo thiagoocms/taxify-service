@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.company;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -16,8 +18,8 @@ public record CompanyCertificateDTO(
         String ownerCompanyName,
         String subjectName,
         String cnpj,
-        LocalDateTime validFrom,
-        LocalDateTime validUntil,
+        @StoredIn(StoredZone.UTC) LocalDateTime validFrom,
+        @StoredIn(StoredZone.UTC) LocalDateTime validUntil,
         boolean expired,
         boolean encryptionConfigured,
         /** Today's plan has note import with SEFAZ as a source - without it the capture doesn't run. */
@@ -49,12 +51,12 @@ public record CompanyCertificateDTO(
     }
 
     public record SefazStatus(
-            LocalDateTime lastRunAt,
+            @StoredIn(StoredZone.UTC) LocalDateTime lastRunAt,
             String lastStatus,
             String lastDetail,
             Integer lastNewNotes,
             Integer lastSummaries,
-            LocalDateTime nextQueryAt,
+            @StoredIn(StoredZone.UTC) LocalDateTime nextQueryAt,
             String ultNsu,
             String maxNsu
     ) {

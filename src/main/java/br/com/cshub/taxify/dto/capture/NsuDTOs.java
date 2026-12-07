@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.capture;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -26,8 +28,8 @@ public final class NsuDTOs {
     }
 
     /** A key only one mode delivered (the key is of the user's own portfolio). */
-    public record ComparisonKey(UUID documentId, String accessKey, String number, LocalDateTime issueDate,
-                                LocalDateTime firstSeenAt) {
+    public record ComparisonKey(UUID documentId, String accessKey, String number, @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate,
+                                @StoredIn(StoredZone.RECIFE) LocalDateTime firstSeenAt) {
     }
 
     /** The platform's aggregate of a day - no firm, no company (NSU-RN-12). */
@@ -74,7 +76,7 @@ public final class NsuDTOs {
      * {@code UNVERIFIED} or null (never validated); {@code validatedAt} in Recife; {@code providerDocuments} the size of
      * the account at the validation. Never the key nor its mask.
      */
-    public record Credential(boolean configured, String validation, LocalDateTime validatedAt, Long providerDocuments) {
+    public record Credential(boolean configured, String validation, @StoredIn(StoredZone.RECIFE) LocalDateTime validatedAt, Long providerDocuments) {
     }
 
     /**

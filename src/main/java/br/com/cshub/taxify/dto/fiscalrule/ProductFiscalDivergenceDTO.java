@@ -1,5 +1,7 @@
 package br.com.cshub.taxify.dto.fiscalrule;
 
+import br.com.cshub.taxify.common.time.StoredIn;
+import br.com.cshub.taxify.common.time.StoredZone;
 import java.time.LocalDateTime;
 
 /**
@@ -10,7 +12,7 @@ import java.time.LocalDateTime;
 public record ProductFiscalDivergenceDTO(
         String documentId,
         String accessKey,
-        LocalDateTime issueDate,
+        @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate,
         String codigoProduto,
         String descricaoProduto,
         String cfopAtual,

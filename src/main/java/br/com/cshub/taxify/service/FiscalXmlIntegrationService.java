@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service;
 
+import br.com.cshub.taxify.common.time.DisplayTime;
 import br.com.cshub.taxify.domain.fiscaldocument.Cte;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentAdmission;
 import br.com.cshub.taxify.enumerated.FiscalXmlKind;
@@ -894,7 +895,7 @@ public class FiscalXmlIntegrationService {
                     summaryRepository.save(summary);
                     if (document.firstSeenIn(DocumentSourceKey.SEFAZ_DFE).isEmpty()) {
                         document.markSeenIn(DocumentSourceKey.SEFAZ_DFE, RetrievalMode.CURSOR,
-                                summary.getCreatedDate() != null ? summary.getCreatedDate() : LocalDateTime.now(clock));
+                                summary.getCreatedDate() != null ? DisplayTime.utcToRecife(summary.getCreatedDate()) : LocalDateTime.now(clock));
                     }
                 });
     }
