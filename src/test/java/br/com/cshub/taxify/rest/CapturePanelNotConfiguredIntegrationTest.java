@@ -7,6 +7,7 @@ import br.com.cshub.taxify.enumerated.PlanServiceEnum;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
 import br.com.cshub.taxify.service.capture.nsu.NsuModeService;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
+import br.com.cshub.taxify.support.JvmTime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -629,12 +630,13 @@ class CapturePanelNotConfiguredIntegrationTest {
     private void certMissingRecorded(List<String> companies) {
         Timestamp now = Timestamp.valueOf(NOW);
         Timestamp ran = Timestamp.valueOf(NOW.minusMinutes(40));
+        Timestamp ranInJvmZone = JvmTime.timestamp(NOW.minusMinutes(40));
         List<Object[]> sefaz = new ArrayList<>();
         List<Object[]> adn = new ArrayList<>();
         List<Object[]> stages = new ArrayList<>();
         for (String company : companies) {
-            sefaz.add(new Object[]{UUID.randomUUID().toString(), company, ran, now});
-            adn.add(new Object[]{UUID.randomUUID().toString(), company, ran, now});
+            sefaz.add(new Object[]{UUID.randomUUID().toString(), company, ranInJvmZone, now});
+            adn.add(new Object[]{UUID.randomUUID().toString(), company, ranInJvmZone, now});
             for (String stage : List.of("SEFAZ_DIST", "NFSE_ADN")) {
                 stages.add(new Object[]{UUID.randomUUID().toString(), company, stage, ran, ran, now});
             }
@@ -651,8 +653,9 @@ class CapturePanelNotConfiguredIntegrationTest {
     /** The next round of SEFAZ and ADN with the certificate: OK in the control, the stage resolved. */
     private void nextRoundOk(String company) {
         Timestamp ran = Timestamp.valueOf(NOW.minusMinutes(5));
-        jdbc.update("UPDATE sefaz_dist_control SET last_run_at = ?, last_status = 'OK' WHERE company_id = ?", ran, company);
-        jdbc.update("UPDATE nfse_adn_control SET last_run_at = ?, last_status = 'OK' WHERE company_id = ?", ran, company);
+        Timestamp ranInJvmZone = JvmTime.timestamp(NOW.minusMinutes(5));
+        jdbc.update("UPDATE sefaz_dist_control SET last_run_at = ?, last_status = 'OK' WHERE company_id = ?", ranInJvmZone, company);
+        jdbc.update("UPDATE nfse_adn_control SET last_run_at = ?, last_status = 'OK' WHERE company_id = ?", ranInJvmZone, company);
         jdbc.update("UPDATE capture_stage_status SET last_outcome = 'SUCCESS', last_outcome_at = ?, last_success_at = ?,"
                 + " consecutive_failures = 0 WHERE company_id = ? AND stage IN ('SEFAZ_DIST', 'NFSE_ADN')", ran, ran, company);
     }
@@ -669,14 +672,14 @@ class CapturePanelNotConfiguredIntegrationTest {
         jdbc.update("DELETE FROM " + table + " WHERE company_id = ?", company);
         jdbc.update("INSERT INTO " + table + " (id, company_id, ult_nsu, last_run_at, last_status, deleted, created_by, created_date)"
                         + " VALUES (?, ?, '0', ?, ?, 0, 'it', ?)", UUID.randomUUID().toString(), company,
-                Timestamp.valueOf(NOW.minusMinutes(40)), status, Timestamp.valueOf(NOW));
+                JvmTime.timestamp(NOW.minusMinutes(40)), status, Timestamp.valueOf(NOW));
     }
 
     private void certificate(String company, LocalDateTime validUntil) {
         jdbc.update("DELETE FROM company_certificates WHERE company_id = ?", company);
         jdbc.update("INSERT INTO company_certificates (id, company_id, file_path, password_encrypted, valid_until, deleted, created_by,"
                         + " created_date) VALUES (?, ?, 'certificados/ficticio.pfx', 'senha-cifrada-ficticia', ?, 0, 'it', ?)",
-                UUID.randomUUID().toString(), company, Timestamp.valueOf(validUntil), Timestamp.valueOf(NOW));
+                UUID.randomUUID().toString(), company, JvmTime.timestamp(validUntil), Timestamp.valueOf(NOW));
     }
 
     private void setActive(List<String> companies, boolean active) {

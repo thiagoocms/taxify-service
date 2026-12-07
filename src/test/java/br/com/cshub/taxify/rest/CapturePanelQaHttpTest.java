@@ -18,6 +18,7 @@ import br.com.cshub.taxify.service.capture.CapturePriorityService;
 import br.com.cshub.taxify.service.capture.CaptureStageRecorder;
 import br.com.cshub.taxify.service.firmaccess.FirmAccessService;
 import br.com.cshub.taxify.service.firmaccess.MutableClock;
+import br.com.cshub.taxify.support.JvmTime;
 import br.com.cshub.taxify.support.TaxifySpringBootTest;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -1036,21 +1037,21 @@ class CapturePanelQaHttpTest {
         jdbc.update("DELETE FROM company_certificates WHERE company_id = ?", company);
         jdbc.update("INSERT INTO company_certificates (id, company_id, file_path, password_encrypted, valid_until, deleted, created_by,"
                         + " created_date) VALUES (?, ?, 'certificados/ficticio.pfx', 'senha-cifrada-ficticia', ?, 0, 'qa', ?)",
-                UUID.randomUUID().toString(), company, Timestamp.valueOf(validUntil), Timestamp.valueOf(NOW));
+                UUID.randomUUID().toString(), company, JvmTime.timestamp(validUntil), Timestamp.valueOf(NOW));
     }
 
     private void sefazControl(String company, LocalDateTime lastRunAt, String status, String detail) {
         jdbc.update("DELETE FROM sefaz_dist_control WHERE company_id = ?", company);
         jdbc.update("INSERT INTO sefaz_dist_control (id, company_id, ult_nsu, last_run_at, last_status, last_detail, deleted, created_by,"
                         + " created_date) VALUES (?, ?, 1, ?, ?, ?, 0, 'qa', ?)", UUID.randomUUID().toString(), company,
-                Timestamp.valueOf(lastRunAt), status, detail, Timestamp.valueOf(NOW));
+                JvmTime.timestamp(lastRunAt), status, detail, Timestamp.valueOf(NOW));
     }
 
     private void adnControl(String company, LocalDateTime lastRunAt, String status) {
         jdbc.update("DELETE FROM nfse_adn_control WHERE company_id = ?", company);
         jdbc.update("INSERT INTO nfse_adn_control (id, company_id, ult_nsu, last_run_at, last_status, last_detail, deleted, created_by,"
                         + " created_date) VALUES (?, ?, 1, ?, ?, 'detalhe antigo do ADN', 0, 'qa', ?)", UUID.randomUUID().toString(), company,
-                Timestamp.valueOf(lastRunAt), status, Timestamp.valueOf(NOW));
+                JvmTime.timestamp(lastRunAt), status, Timestamp.valueOf(NOW));
     }
 
     private void removeFirm(String firm) {
