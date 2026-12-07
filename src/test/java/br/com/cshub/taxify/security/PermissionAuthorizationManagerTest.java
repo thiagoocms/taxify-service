@@ -85,6 +85,8 @@ class PermissionAuthorizationManagerTest {
             "FronteiraResource#fetchEfiscoMemory", "FronteiraResource#check",
             "ServiceInvoiceResource#search", "ServiceInvoiceResource#totals",
             "XmlExportResource#exportNotes", "XmlExportResource#exportServiceInvoices",
+            // the Domínio export reads and builds a file; its history line is technical (spec 2026-12-07)
+            "DominioExportResource#preview", "DominioExportResource#export",
             // the IBS/CBS calculator only computes and writes nothing (spec 2026-11-28, CA-RN-10 and CA-RN-12)
             "ReformResource#simulateIbsCbs",
             // @AllowedWhenBlocked
@@ -176,6 +178,21 @@ class PermissionAuthorizationManagerTest {
             }
         }
         assertThat(unguarded).as("endpoints without @RequiresPermission / @AdminOnly").isEmpty();
+    }
+
+    /** Spec 2026-12-07 (DOM-RN-30): reading is INVOICES_VIEW; the accumulators are FISCAL_RULES_VIEW / FISCAL_RULES_MANAGE. */
+    @Test
+    void dominioExportRoutesDeclareTheirRule() {
+        for (String endpoint : java.util.List.of("settings", "preview", "export", "history")) {
+            assertThat(rule(br.com.cshub.taxify.rest.DominioExportResource.class, endpoint))
+                    .contains(Requirement.anyOf(Permission.INVOICES_VIEW));
+        }
+        assertThat(rule(br.com.cshub.taxify.rest.DominioExportResource.class, "accumulators"))
+                .contains(Requirement.anyOf(Permission.FISCAL_RULES_VIEW));
+        for (String endpoint : java.util.List.of("createAccumulator", "updateAccumulator", "deleteAccumulator")) {
+            assertThat(rule(br.com.cshub.taxify.rest.DominioExportResource.class, endpoint))
+                    .contains(Requirement.anyOf(Permission.FISCAL_RULES_MANAGE));
+        }
     }
 
     /** Guard: the list of writes that still go through for a read-only firm is exactly the reviewed one. */

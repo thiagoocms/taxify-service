@@ -211,6 +211,37 @@ public class FiscalXmlQueryService {
                 maxDocuments, () -> exportSupport.readAll(index -> documentRepository.searchSlice(screen.filter(), XmlExportSupport.page(index))));
     }
 
+    /**
+     * The notes of the list for this body, as the predicate and its company (spec 2026-12-07, DOM-RN-02): the export to
+     * the Domínio reads them with its own projections instead of entities. {@code onlyDocumentIds} is set only by the
+     * {@code divergencia} filter, which runs in memory, as in the list; null = no restriction.
+     */
+    public record ListScope(Company company, FiscalDocumentSearchFilter filter, boolean matchesNothing, Set<UUID> onlyDocumentIds,
+                            List<String> activeFilterNames) {
+    }
+
+    @Transactional(readOnly = true)
+    public ListScope listScope(XmlSearchFilterDTO dto) {
+        Company company = companyValidation.checkExist(RequestIds.parse(dto.companyId(), messageService));
+        ScreenFilter screen = screenFilter(dto, company);
+        Set<UUID> onlyIds = null;
+        if (dto.onlyDivergent() && !screen.matchesNothing()) {
+            List<FiscalDocument> all = documentRepository.search(screen.filter(), Pageable.unpaged(XmlExportSupport.ORDER)).getContent();
+            onlyIds = keepDivergent(all, divergenceService.summarize(company.getId(), all)).stream()
+                    .map(FiscalDocument::getId).collect(Collectors.toSet());
+        }
+        List<String> names = new ArrayList<>();
+        for (String name : screen.activeFilterNames().split(",")) {
+            if (!name.isBlank()) {
+                names.add(name.strip());
+            }
+        }
+        if (dto.onlyDivergent()) {
+            names.add("divergencia");
+        }
+        return new ListScope(company, screen.filter(), screen.matchesNothing(), onlyIds, names);
+    }
+
     /** EXZ-RN-02: every filter of the screen, in text for {@code _filtros.txt} (the names only, for the log). */
     private FilterLines exportFilters(XmlSearchFilterDTO dto, ScreenFilter screen) {
         FiscalDocumentSearchFilter filter = screen.filter();

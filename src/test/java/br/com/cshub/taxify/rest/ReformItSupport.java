@@ -116,6 +116,7 @@ final class ReformItSupport {
     void removeFirm(String firm) {
         // the cleanup runs in @AfterEach even when the assume of @BeforeEach aborted: never outside a local MySQL
         LocalDatabaseOnly.requireLocal(jdbc);
+        jdbc.update("DELETE FROM dominio_accumulator_mappings WHERE accounting_firm_id = ?", firm);
         List<String> companies = jdbc.queryForList("SELECT id FROM companies WHERE accounting_firm_id = ?", String.class, firm);
         for (String company : companies) {
             jdbc.update("DELETE e FROM stock_credit_survey_events e JOIN stock_credit_surveys s ON s.id = e.survey_id"
@@ -127,7 +128,7 @@ final class ReformItSupport {
             for (String table : List.of("company_obligations", "company_obligation_settings", "efisco_extracts",
                     "fiscal_document_sources", "fiscal_documents", "company_tax_regimes", "users_companies",
                     "retention_reviews", "assessment_month_cfop_totals", "assessment_month_totals", "assessment_summary_changes",
-                    "assessment_summary_companies")) {
+                    "assessment_summary_companies", "dominio_exports")) {
                 jdbc.update("DELETE FROM " + table + " WHERE company_id = ?", company);
             }
         }
