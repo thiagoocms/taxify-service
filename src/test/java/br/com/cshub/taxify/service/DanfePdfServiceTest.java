@@ -61,7 +61,7 @@ class DanfePdfServiceTest {
         FiscalXmlQueryService queryService = mock(FiscalXmlQueryService.class);
         FiscalXmlDetailDTO detail = detail("1");
         when(queryService.findDetail(detail.id())).thenReturn(detail);
-        when(queryService.findProdutos(detail.id())).thenReturn(produtos(60));
+        when(queryService.findDanfeItems(detail.id())).thenReturn(new FiscalXmlQueryService.DanfeItems(produtos(60), null));
 
         DanfePdfService.DanfePdf pdf = new DanfePdfService(queryService).generate(detail.id());
 
@@ -90,5 +90,25 @@ class DanfePdfServiceTest {
         assertThat(DocumentNumbers.format("12345678000199")).isEqualTo("12.345.678/0001-99");
         assertThat(DocumentNumbers.format("12345678901")).isEqualTo("123.456.789-01");
         assertThat(DanfePdfService.formatMoney(new BigDecimal("1234.5"))).isEqualTo("1.234,50");
+    }
+
+    @Test
+    void rectifiedVersionCarriesTheNoticeAndTheOtherDoesNot() throws Exception {
+        DanfePdfService service = new DanfePdfService(mock(FiscalXmlQueryService.class));
+        FiscalXmlDetailDTO detail = detail("1");
+
+        assertThat(text(service.render(detail, produtos(2), java.time.LocalDate.of(2026, 12, 7))))
+                .contains("Versão retificada pelo Taxify em 07/12/2026").contains("difere do XML autorizado na SEFAZ");
+        assertThat(text(service.render(detail, produtos(2)))).doesNotContain("retificada");
+        for (byte[] pdf : List.of(service.render(detail, produtos(2), java.time.LocalDate.of(2026, 12, 7)), service.render(detail, produtos(2)))) {
+            assertThat(text(pdf).replaceAll("\\s+", " ")).doesNotContain("reflete o XML original");
+        }
+        assertThat(text(service.render(detail, produtos(2), java.time.LocalDate.of(2026, 12, 7))).replaceAll("\\s+", " "))
+                .contains("reflete a versão retificada pelo Taxify");
+    }
+
+    private static String text(byte[] pdf) throws Exception {
+        com.lowagie.text.pdf.PdfReader reader = new com.lowagie.text.pdf.PdfReader(pdf);
+        return new com.lowagie.text.pdf.parser.PdfTextExtractor(reader).getTextFromPage(1);
     }
 }
