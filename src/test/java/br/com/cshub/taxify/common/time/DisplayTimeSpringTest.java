@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** The mapper of the application (the one of the HTTP responses) uses the module, over the default java.time one. */
 @TaxifySpringBootTest
-class DisplayTimeSpringIT {
+class DisplayTimeSpringTest {
 
     @Autowired
     private ObjectMapper mapper;
