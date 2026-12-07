@@ -36,7 +36,7 @@ class ProductFiscalRuleServiceEventTest {
         ProductFiscalRuleDTO dto = mock(ProductFiscalRuleDTO.class);
         when(dto.companyId()).thenReturn(company.toString());
         when(dto.codigoProduto()).thenReturn("P1");
-        when(dto.documentoFornecedor()).thenReturn("15584967000135");
+        when(dto.documentoFornecedor()).thenReturn("11222333000181");
         when(repository.save(any())).thenAnswer(invocation -> {
             ProductFiscalRule saved = invocation.getArgument(0);
             if (saved.getId() == null) {
@@ -55,7 +55,7 @@ class ProductFiscalRuleServiceEventTest {
         assertThat(captor.getAllValues()).allSatisfy(event -> {
             assertThat(event.companyId()).isEqualTo(company);
             assertThat(event.codigoProduto()).isEqualTo("P1");
-            assertThat(event.documentoFornecedor()).isEqualTo("15584967000135");
+            assertThat(event.documentoFornecedor()).isEqualTo("11222333000181");
         });
     }
 }

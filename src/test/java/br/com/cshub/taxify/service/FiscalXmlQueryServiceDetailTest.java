@@ -74,7 +74,7 @@ class FiscalXmlQueryServiceDetailTest {
                 companyValidation, tenantAccessService, messageService, eventService, fileStorage, null, null, null);
         document = TestNotes.note(TestNotes.company(TestNotes.COMPANY_CNPJ)).xml("s3://bucket/fiscal-xml/note.xml")
                 .metadataVersion(null).build();
-        when(documentRepository.findXmlDocument(document.getId())).thenReturn(Optional.of(document));
+        org.mockito.Mockito.lenient().when(documentRepository.findXmlDocument(document.getId())).thenReturn(Optional.of(document));
     }
 
     @Test
@@ -167,5 +167,38 @@ class FiscalXmlQueryServiceDetailTest {
 
         assertThat(new String(service.findXml(document.getId(), true).content(), StandardCharsets.UTF_8)).isEqualTo("<r/>");
         assertThat(new String(service.findXml(document.getId(), false).content(), StandardCharsets.UTF_8)).isEqualTo("<o/>");
+    }
+
+    @Test
+    void danfeNoticeDateIsTheDayInRecifeNearMidnight() {
+        java.util.TimeZone before = java.util.TimeZone.getDefault();
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        try {
+            // 00:30 UTC on the 8th is 21:30 of the 7th in Recife
+            assertThat(FiscalXmlQueryService.recifeDate(java.time.LocalDateTime.of(2026, 12, 8, 0, 30)))
+                    .isEqualTo(java.time.LocalDate.of(2026, 12, 7));
+            assertThat(FiscalXmlQueryService.recifeDate(java.time.LocalDateTime.of(2026, 12, 8, 3, 0)))
+                    .isEqualTo(java.time.LocalDate.of(2026, 12, 8));
+        } finally {
+            java.util.TimeZone.setDefault(before);
+        }
+    }
+
+    @Test
+    void danfeFallsBackToTheEffectiveCfopWhenTheRectifiedXmlIsUnreadableOrHasNoItems() throws IOException {
+        document.setRectifiedFilePath("s3://bucket/fiscal-xml/retificado.xml");
+        document.setLastRectificationCheckedAt(java.time.LocalDateTime.of(2026, 12, 7, 13, 35));
+        FiscalDocumentItem item = TestNotes.item(1).code("P1").cfop("6105").build();
+        document.addItem(item);
+        document.refreshEffectiveCfops(i -> "2556");
+        when(itemRepository.findByDocument_IdOrderByItemNumberAsc(document.getId())).thenReturn(java.util.List.of(item));
+
+        when(fileStorage.read("s3://bucket/fiscal-xml/retificado.xml")).thenThrow(new IOException("gone"));
+        assertThat(service.findDanfeItems(document.getId()).produtos().get(0).cfop()).isEqualTo("2556");
+
+        org.mockito.Mockito.doReturn(XML.getBytes(StandardCharsets.UTF_8)).when(fileStorage).read("s3://bucket/fiscal-xml/retificado.xml"); // no <det>
+        var items = service.findDanfeItems(document.getId());
+        assertThat(items.produtos().get(0).cfop()).isEqualTo("2556");
+        assertThat(items.rectifiedOn()).isNotNull();
     }
 }

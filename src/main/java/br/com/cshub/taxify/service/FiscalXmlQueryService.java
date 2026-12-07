@@ -460,7 +460,7 @@ public class FiscalXmlQueryService {
         if (!(document instanceof GoodsInvoice goods) || goods.getRectifiedFilePath() == null) {
             return new DanfeItems(findProdutos(documentId), null);
         }
-        java.time.LocalDate rectifiedOn = goods.getLastRectificationCheckedAt() == null ? null : goods.getLastRectificationCheckedAt().toLocalDate();
+        java.time.LocalDate rectifiedOn = recifeDate(goods.getLastRectificationCheckedAt());
         try {
             List<FiscalXmlProdutoDTO> produtos = metadataParser.parse(fileStorage.read(goods.getRectifiedFilePath())).produtos();
             if (produtos != null && !produtos.isEmpty()) {
@@ -470,6 +470,12 @@ public class FiscalXmlQueryService {
             log.info("Rectified XML of document {} not readable, DANFE falls back to the effective CFOP", document.getId());
         }
         return new DanfeItems(findProdutosAsRectified(documentId), rectifiedOn);
+    }
+
+    /** The audit date-time (JVM zone, UTC in the container) as the day in Recife, where every date is shown. */
+    static java.time.LocalDate recifeDate(java.time.LocalDateTime auditDateTime) {
+        return auditDateTime == null ? null : auditDateTime.atZone(java.time.ZoneId.systemDefault())
+                .withZoneSameInstant(java.time.ZoneId.of("America/Recife")).toLocalDate();
     }
 
     public record StoredXml(String fileName, byte[] content) {
