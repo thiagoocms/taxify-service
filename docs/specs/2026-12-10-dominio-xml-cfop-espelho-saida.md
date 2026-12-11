@@ -179,8 +179,8 @@ Resposta 200:
     { "code": "RETIFICACAO_ANTERIOR_A_REGRA", "notes": 1, "items": 0 }
   ],
   "mirrorSummary": [
-    { "supplierCfop": "6102", "rectifiedCfop": "2556", "mirrorCfop": "6556", "sameAsSupplier": false, "notes": 7, "items": 9 },
-    { "supplierCfop": "6124", "rectifiedCfop": "2124", "mirrorCfop": "6124", "sameAsSupplier": true, "notes": 11, "items": 32 }
+    { "supplierCfop": "6102", "rectifiedCfop": "2556", "mirrorCfop": "6556", "sameAsSupplier": false, "operationChanged": true, "notes": 7, "items": 9 },
+    { "supplierCfop": "6124", "rectifiedCfop": "2124", "mirrorCfop": "6124", "sameAsSupplier": true, "operationChanged": false, "notes": 11, "items": 32 }
   ],
   "items": {
     "content": [
@@ -190,7 +190,7 @@ Resposta 200:
         "supplierDocument": "11444777000161", "supplierName": "FORNECEDOR EXEMPLO LTDA",
         "itemNumber": 1, "productCode": "KIT-01", "description": "KIT EXEMPLO",
         "supplierCfop": "6124", "rectifiedCfop": "2124", "mirrorCfop": "6124",
-        "sameAsSupplier": true, "status": "ESPELHO"
+        "sameAsSupplier": true, "operationChanged": false, "status": "ESPELHO"
       }
     ],
     "page": 0, "size": 50, "totalElements": 47
@@ -198,6 +198,7 @@ Resposta 200:
   "limit": 5000
 }
 ```
+- `operationChanged` (em cada item e em cada linha de `mirrorSummary`): `true` quando os 3 últimos dígitos do CFOP no XML diferem dos do CFOP do fornecedor (decisão P-XES-02). É o flag do selo de alerta da tela; `sameAsSupplier` compara o CFOP inteiro e não serve para isso (ex.: 5102 retificado 2102 vai como 6102: `sameAsSupplier = false`, `operationChanged = false`). Bate com o aviso `ESPELHO_DIFERENTE_DO_FORNECEDOR`.
 - `items` lista os itens com CFOP retificado (XES-RN-07) das notas da seleção que não saíram por motivo anterior ao CFOP (`CANCELADA` … `DIVERGENTE`). `status`: `ESPELHO`, `CFOP_RETIFICADO_SAIDA` (`mirrorCfop` = `null`) ou `CFOP_RETIFICADO_INVALIDO` (`mirrorCfop` = `null`).
 - **Ordenação:** `items` por emissão crescente, número, série e `itemNumber`; `mirrorSummary` por `rectifiedCfop`, depois `supplierCfop`; `excludedByReason` na ordem da XES-RN-05; `warnings` na ordem da 4.3.
 - `byVersion` não conta as notas de fora. `notesInFilter = exportableNotes + Σ excludedByReason.notes`.
@@ -270,7 +271,7 @@ Nunca: CNPJ, chave, número da nota, nome, código de produto, CFOP por nota, va
   3. Cartões: "No filtro", "Vão para o arquivo" (com "{a} originais · {b} retificadas · {c} com CFOP espelho") e "Ficam de fora".
   4. Caixa "Incluir notas marcadas com divergência" (refaz a prévia).
   5. Avisos da 4.3.
-  6. Tabela "CFOPs trocados" (`mirrorSummary`): CFOP do fornecedor, CFOP retificado, CFOP no XML, notas, itens; linha com `sameAsSupplier = false` marcada "diferente do fornecedor".
+  6. Tabela "CFOPs trocados" (`mirrorSummary`): CFOP do fornecedor, CFOP retificado, CFOP no XML, notas, itens; linha com `operationChanged = true` marcada "diferente do fornecedor".
   7. Tabela paginada "Itens retificados" (`items`, 50 por página): nota (número/série), emissão, fornecedor, item, produto, CFOP do fornecedor, CFOP retificado, **CFOP no XML**; `status` diferente de `ESPELHO` em vermelho com o texto do motivo e link para a nota.
   8. "Ficam de fora" por motivo.
   9. "Cancelar" e "Exportar" (desabilitado com 0 exportáveis).

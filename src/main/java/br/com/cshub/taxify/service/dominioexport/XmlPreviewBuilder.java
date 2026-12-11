@@ -124,6 +124,11 @@ public final class XmlPreviewBuilder {
                 && !rule.getCorrectCfop().isBlank());
     }
 
+    /** P-XES-02: the last three digits of the mirror differ from the supplier's CFOP. */
+    private static boolean operationChanged(String supplier, String mirror) {
+        return supplier.length() == 4 && !mirror.substring(1).equals(supplier.substring(1));
+    }
+
     /** One line per (supplier CFOP, rectified CFOP, mirror) of the notes that go, by rectified then supplier CFOP. */
     static List<MirrorSummaryLine> summary(List<XmlNote> exportable) {
         record Key(String rectified, String supplier, String mirror) {
@@ -141,7 +146,7 @@ public final class XmlPreviewBuilder {
         }
         List<MirrorSummaryLine> lines = new ArrayList<>();
         tallies.forEach((key, tally) -> lines.add(new MirrorSummaryLine(key.supplier(), key.rectified(), key.mirror(),
-                key.mirror().equals(key.supplier()), tally.notes().size(), tally.items()[0])));
+                key.mirror().equals(key.supplier()), operationChanged(key.supplier(), key.mirror()), tally.notes().size(), tally.items()[0])));
         return lines;
     }
 
@@ -166,7 +171,7 @@ public final class XmlPreviewBuilder {
         return new MirrorItemLine(row.id().toString(), row.number(), row.series(), row.issueDate().toLocalDate(), row.accessKey(),
                 row.supplierDocument(), row.supplierName(), item.item().itemNumber(), item.item().productCode(),
                 item.item().description(), item.supplierCfop(), item.rectifiedCfop(), item.result().mirror(),
-                item.sameAsSupplier(), item.status());
+                item.sameAsSupplier(), item.operationChanged(), item.status());
     }
 
     private static String nullToEmpty(String value) {

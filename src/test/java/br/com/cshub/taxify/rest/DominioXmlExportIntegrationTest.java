@@ -143,6 +143,9 @@ class DominioXmlExportIntegrationTest {
         assertThat(first.get("rectifiedCfop").asText()).isEqualTo("2124");
         assertThat(first.get("mirrorCfop").asText()).isEqualTo("6124");
         assertThat(first.get("sameAsSupplier").asBoolean()).isTrue();
+        assertThat(first.get("operationChanged").asBoolean()).isFalse();
+        assertThat(items.get("content").get(1).get("operationChanged").asBoolean()).isTrue(); // 9102: 6102 -> 6556
+        assertThat(preview.get("mirrorSummary").toString()).contains("\"operationChanged\":true");
         assertThat(first.get("status").asText()).isEqualTo("ESPELHO");
         JsonNode exit = items.get("content").get(2);
         assertThat(exit.get("status").asText()).isEqualTo("CFOP_RETIFICADO_SAIDA");
@@ -164,6 +167,7 @@ class DominioXmlExportIntegrationTest {
     @Test
     void theZipHasTheXmlsTheMemoryAndWhatStayedOut(CapturedOutput output) throws Exception {
         Map<String, byte[]> before = snapshot();
+        long filesBefore = storageFiles();
         String retifiedBefore = jdbc.queryForObject("SELECT rectified_file_path FROM fiscal_documents WHERE id = ?", String.class, ids.get("9101"));
         MvcResult result = it.call(post(EXPORTS + "/xml").contentType(MediaType.APPLICATION_JSON).content(body(Map.of())), admin);
         assertThat(ReformItSupport.status(result)).isEqualTo(200);
@@ -202,6 +206,7 @@ class DominioXmlExportIntegrationTest {
         assertThat(new String(zip.get("_leia-me.txt"), StandardCharsets.UTF_8)).contains("assinatura digital").contains("NÃO é válida");
 
         // CT-XES-12: nothing stored, nothing changed
+        assertThat(storageFiles()).isEqualTo(filesBefore);
         assertThat(snapshot()).containsAllEntriesOf(before.entrySet().stream().filter(entry -> Files.exists(Path.of(entry.getKey())))
                 .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
         assertThat(jdbc.queryForObject("SELECT rectified_file_path FROM fiscal_documents WHERE id = ?", String.class, ids.get("9101")))
@@ -248,6 +253,17 @@ class DominioXmlExportIntegrationTest {
 
     private String nameOf(String number) {
         return jdbc.queryForObject("SELECT access_key FROM fiscal_documents WHERE id = ?", String.class, ids.get(number)) + ".xml";
+    }
+
+    /** Files in the folders of the fictitious notes (the storage must not gain any, XES-RN-12). */
+    private long storageFiles() throws Exception {
+        long total = 0;
+        for (Path folder : java.util.stream.Stream.concat(originals.values().stream(), rectified.values().stream()).map(Path::getParent).distinct().toList()) {
+            try (var files = Files.walk(folder)) {
+                total += files.filter(Files::isRegularFile).count();
+            }
+        }
+        return total;
     }
 
     private Map<String, byte[]> snapshot() throws Exception {

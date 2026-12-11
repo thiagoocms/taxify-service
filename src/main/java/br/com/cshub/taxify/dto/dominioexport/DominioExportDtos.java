@@ -132,7 +132,7 @@ public final class DominioExportDtos {
     public record XmlWarning(String code, long notes, long items) {
     }
 
-    public record MirrorSummaryLine(String supplierCfop, String rectifiedCfop, String mirrorCfop, boolean sameAsSupplier,
+    public record MirrorSummaryLine(String supplierCfop, String rectifiedCfop, String mirrorCfop, boolean sameAsSupplier, boolean operationChanged,
                                     long notes, long items) {
     }
 
@@ -140,7 +140,7 @@ public final class DominioExportDtos {
     public record MirrorItemLine(String documentId, String number, String series, LocalDate issueDate, String accessKey,
                                  String supplierDocument, String supplierName, Integer itemNumber, String productCode,
                                  String description, String supplierCfop, String rectifiedCfop, String mirrorCfop,
-                                 boolean sameAsSupplier, String status) {
+                                 boolean sameAsSupplier, boolean operationChanged, String status) {
     }
 
     public record MirrorItemsPage(List<MirrorItemLine> content, int page, int size, long totalElements) {

@@ -12,6 +12,7 @@ import br.com.cshub.taxify.domain.dominioexport.ExclusionReason;
 import br.com.cshub.taxify.domain.user.User;
 import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.Filter;
 import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.XmlRequest;
+import br.com.cshub.taxify.exception.BusinessException;
 import br.com.cshub.taxify.exception.TooManyRequestsException;
 import br.com.cshub.taxify.exception.UnprocessableEntityException;
 import br.com.cshub.taxify.integration.sieg.FiscalXmlFileStorage;
@@ -119,8 +120,14 @@ public class DominioXmlExportService {
             firmId = selection.firmId();
             return build(selection, filter, started);
         } catch (RuntimeException failure) {
-            log.error("dominio.xmlExport.failed firmId={} companyId={} error={} ms={}", firmId, companyId,
-                    failure.getClass().getSimpleName(), millis(started));
+            // a refusal of the business (404, 422, 429) is expected traffic; anything else is a failure
+            if (failure instanceof BusinessException) {
+                log.warn("dominio.xmlExport.failed firmId={} companyId={} error={} ms={}", firmId, companyId,
+                        failure.getClass().getSimpleName(), millis(started));
+            } else {
+                log.error("dominio.xmlExport.failed firmId={} companyId={} error={} ms={}", firmId, companyId,
+                        failure.getClass().getSimpleName(), millis(started));
+            }
             throw failure;
         } finally {
             capacity.slots().release();

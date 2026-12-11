@@ -23,8 +23,14 @@ public class ExportOpenInViewConfig {
      * with open-in-view they would share the request's EntityManager and read a stale certificate from its cache.
      */
     /** DOM-RN-24: the Domínio export builds its ZIP in a temp file and streams it - no connection held for the response. */
-    private static final Pattern DOMINIO_EXPORT_ROUTES = Pattern.compile(".*/dominio-exports");
+    private static final Pattern DOMINIO_EXPORT_ROUTES = Pattern.compile(".*/dominio-exports(/xml)?");
     private static final Pattern CERTIFICATE_IMPORT_ROUTES = Pattern.compile(".*/certificate-imports(/.*)?");
+
+    /** The routes that never hold the open-in-view connection (the Domínio export, TXT and XML, included). */
+    static boolean skips(String uri) {
+        return EXPORT_ROUTES.matcher(uri).matches() || DOMINIO_EXPORT_ROUTES.matcher(uri).matches()
+                || CERTIFICATE_IMPORT_ROUTES.matcher(uri).matches();
+    }
 
     @Bean
     public OpenEntityManagerInViewInterceptor openEntityManagerInViewInterceptor() {
@@ -44,7 +50,7 @@ public class ExportOpenInViewConfig {
             }
 
             private boolean matches(String uri) {
-                return EXPORT_ROUTES.matcher(uri).matches() || DOMINIO_EXPORT_ROUTES.matcher(uri).matches() || CERTIFICATE_IMPORT_ROUTES.matcher(uri).matches();
+                return skips(uri);
             }
 
             private boolean skipped(WebRequest request) {
