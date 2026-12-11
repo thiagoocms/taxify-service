@@ -22,6 +22,20 @@ public class DominioExportGate {
         return properties.isEnabled();
     }
 
+    static final String XML_MIRROR_DISABLED = "error.dominioExport.xmlMirror.disabled";
+
+    public boolean xmlMirrorEnabled() {
+        return properties.isEnabled() && properties.isXmlMirrorEnabled();
+    }
+
+    /** The general key first (404 disabled), then the key of the XML with the mirror CFOP (spec 2026-12-10, 6.5). */
+    public void requireXmlMirrorEnabled() {
+        requireEnabled();
+        if (!properties.isXmlMirrorEnabled()) {
+            throw new ResourceNotFoundException(XML_MIRROR_DISABLED, messages.getMessage(XML_MIRROR_DISABLED));
+        }
+    }
+
     public void requireEnabled() {
         if (!properties.isEnabled()) {
             throw new ResourceNotFoundException(DISABLED, messages.getMessage(DISABLED));

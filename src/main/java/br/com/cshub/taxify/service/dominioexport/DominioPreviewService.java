@@ -5,9 +5,13 @@ import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.Filter;
 import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.Preview;
 import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.Settings;
 import br.com.cshub.taxify.service.dominioexport.DominioExportSelector.Selection;
+import br.com.cshub.taxify.domain.dominioexport.DominioExport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /** {@code GET /settings} and {@code POST /preview} (DOM-RN-19): reads only the database - no XML, no slot. */
 @Service
@@ -29,9 +33,20 @@ public class DominioPreviewService {
     }
 
     public Settings settings() {
-        return gate.enabled()
-                ? new Settings(true, properties.getMaxDocuments(), properties.isAccumulatorRequired())
-                : Settings.off();
+        if (!gate.enabled()) {
+            return Settings.off();
+        }
+        boolean xml = gate.xmlMirrorEnabled();
+        boolean txt = properties.isTxtLayoutConfigured();
+        List<String> formats = new ArrayList<>();
+        if (xml) {
+            formats.add(DominioExport.FORMAT_XML_MIRROR);
+        }
+        if (txt) {
+            formats.add(DominioExport.FORMAT_TXT);
+        }
+        return new Settings(true, properties.getMaxDocuments(), properties.isAccumulatorRequired(), formats,
+                formats.isEmpty() ? null : formats.get(0), txt, xml);
     }
 
     public Preview preview(Filter filter) {

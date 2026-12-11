@@ -69,8 +69,13 @@ public class DominioExportSelector {
         this.messages = messages;
     }
 
+    /** What both formats read before they judge the notes: the company, the notes of the list, their items and the rules. */
+    public record Loaded(Company company, UUID firmId, LocalDate periodStart, LocalDate periodEnd, List<NoteRow> rows,
+                         Map<UUID, List<ItemRow>> items, ProductRules rules, List<String> filterNames) {
+    }
+
     @Transactional(readOnly = true)
-    public Selection select(Filter filter) {
+    public Loaded load(Filter filter) {
         // the company first: another firm's or an out-of-portfolio company is a 404 before anything else (DOM-RN-26)
         companyValidation.checkExist(RequestIds.parse(filter.companyId(), messages));
         checkPeriod(filter.dataEmissaoInicio(), filter.dataEmissaoFim());
@@ -82,7 +87,18 @@ public class DominioExportSelector {
         }
         Map<UUID, List<ItemRow>> items = itemsOf(rows);
         ProductRules productRules = ProductRules.of(rules.findByCompany_IdAndDeletedIsFalse(company.getId()));
-        UUID firmId = company.getAccountingFirm().getId();
+        return new Loaded(company, company.getAccountingFirm().getId(), filter.dataEmissaoInicio(), filter.dataEmissaoFim(), rows,
+                items, productRules, scope.activeFilterNames());
+    }
+
+    @Transactional(readOnly = true)
+    public Selection select(Filter filter) {
+        Loaded loaded = load(filter);
+        Company company = loaded.company();
+        List<NoteRow> rows = loaded.rows();
+        Map<UUID, List<ItemRow>> items = loaded.items();
+        ProductRules productRules = loaded.rules();
+        UUID firmId = loaded.firmId();
         AccumulatorTable accumulators = accumulatorsOf(firmId, company.getId());
         List<EvaluatedNote> notes = new ArrayList<>(rows.size());
         for (NoteRow row : rows) {
@@ -90,7 +106,7 @@ public class DominioExportSelector {
                     filter.includesDivergent(), properties.isAccumulatorRequired()));
         }
         return new Selection(company, company.getName(), company.getDocument().getNumber(), firmId, filter.dataEmissaoInicio(), filter.dataEmissaoFim(), rows.size(), notes, accumulators,
-                scope.activeFilterNames(), filter.includesDivergent());
+                loaded.filterNames(), filter.includesDivergent());
     }
 
     private List<NoteRow> noteRows(ListScope scope) {

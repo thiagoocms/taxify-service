@@ -35,6 +35,7 @@ final class DominioFiles {
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private static final ZoneId RECIFE = ZoneId.of("America/Recife");
 
+    // row, withBom and day are shared with DominioXmlFiles (same CSV conventions)
     /** A note that went to the file with how its blocks were built. */
     record ExportedNote(EvaluatedNote evaluated, Grouping grouping) {
     }
@@ -111,11 +112,11 @@ final class DominioFiles {
         return String.join(EOL, lines).concat(EOL).getBytes(StandardCharsets.UTF_8);
     }
 
-    private static byte[] withBom(StringBuilder csv) {
+    static byte[] withBom(StringBuilder csv) {
         return ("﻿" + csv).getBytes(StandardCharsets.UTF_8);
     }
 
-    private static void row(StringBuilder csv, String... cells) {
+    static void row(StringBuilder csv, String... cells) {
         for (int index = 0; index < cells.length; index++) {
             if (index > 0) {
                 csv.append(SEP);
@@ -125,7 +126,7 @@ final class DominioFiles {
         csv.append(EOL);
     }
 
-    private static String day(LocalDateTime moment) {
+    static String day(LocalDateTime moment) {
         return moment == null ? "" : DAY.format(moment);
     }
 

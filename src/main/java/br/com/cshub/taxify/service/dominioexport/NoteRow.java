@@ -15,7 +15,29 @@ import java.util.UUID;
 public record NoteRow(UUID id, String number, String series, LocalDateTime issueDate, String accessKey,
                       FiscalDocumentStatus status, CompanyDocumentRole companyRole, ReviewStatus reviewStatus,
                       String supplierDocument, String xmlFilePath, LocalDateTime xmlPurgedAt, BigDecimal totalAmount,
-                      String idDest) {
+                      String idDest, String rectifiedFilePath, LocalDateTime lastRectificationCheckedAt, String supplierName) {
+
+    /** The note has a rectified file (XES-RN-02): the one in effect, whatever the rules say today. */
+    public boolean isRectified() {
+        return rectifiedFilePath != null && !rectifiedFilePath.isBlank();
+    }
+
+    /** The constructor of before the XML format (the TXT never reads the rectified version). */
+    public NoteRow(UUID id, String number, String series, LocalDateTime issueDate, String accessKey, FiscalDocumentStatus status,
+                   CompanyDocumentRole companyRole, ReviewStatus reviewStatus, String supplierDocument, String xmlFilePath,
+                   LocalDateTime xmlPurgedAt, BigDecimal totalAmount, String idDest) {
+        this(id, number, series, issueDate, accessKey, status, companyRole, reviewStatus, supplierDocument, xmlFilePath,
+                xmlPurgedAt, totalAmount, idDest, null, null, null);
+    }
+
+    public NoteRow(UUID id, String number, String series, LocalDateTime issueDate, String accessKey, FiscalDocumentStatus status,
+                   CompanyDocumentRole companyRole, ReviewStatus reviewStatus, String supplierDocument, String xmlFilePath,
+                   LocalDateTime xmlPurgedAt, BigDecimal totalAmount, String idDest, String rectifiedFilePath,
+                   LocalDateTime lastRectificationCheckedAt) {
+        this(id, number, series, issueDate, accessKey, status, companyRole, reviewStatus, supplierDocument, xmlFilePath,
+                xmlPurgedAt, totalAmount, idDest, rectifiedFilePath, lastRectificationCheckedAt, null);
+    }
+
 
     public boolean hasXmlFile() {
         return xmlPurgedAt == null && xmlFilePath != null && !xmlFilePath.isBlank();

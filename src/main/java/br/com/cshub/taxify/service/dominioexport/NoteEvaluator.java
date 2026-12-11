@@ -67,7 +67,7 @@ public final class NoteEvaluator {
     }
 
     /** The reasons that do not depend on the rules, in the order of DOM-RN-04. */
-    private static ExclusionReason early(NoteRow note, List<ItemRow> items, boolean includeDivergent) {
+    static ExclusionReason early(NoteRow note, List<ItemRow> items, boolean includeDivergent) {
         if (note.status() == FiscalDocumentStatus.CANCELED) {
             return ExclusionReason.CANCELADA;
         }

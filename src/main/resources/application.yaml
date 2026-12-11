@@ -196,6 +196,7 @@ taxify:
     charset: ${TAXIFY_DOMINIO_EXPORT_CHARSET:windows-1252}
     accumulator-required: ${TAXIFY_DOMINIO_EXPORT_ACCUMULATOR_REQUIRED:true}
     read-parallelism: ${TAXIFY_DOMINIO_EXPORT_READ_PARALLELISM:16}
+    xml-mirror-enabled: ${TAXIFY_DOMINIO_XML_MIRROR_ENABLED:false}
     layout:
       species-code-nfe: ${TAXIFY_DOMINIO_EXPORT_LAYOUT_SPECIES_CODE_NFE:}
       situation-code-regular: ${TAXIFY_DOMINIO_EXPORT_LAYOUT_SITUATION_CODE_REGULAR:}

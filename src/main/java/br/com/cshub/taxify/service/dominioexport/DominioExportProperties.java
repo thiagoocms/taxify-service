@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 public class DominioExportProperties {
 
     private boolean enabled = false;
+    /** The XML with the mirror CFOP (spec 2026-12-10): off by default, on only after the homologation in the Domínio. */
+    private boolean xmlMirrorEnabled = false;
     private int maxDocuments = 5000;
     private int maxConcurrent = 2;
     private String charset = "windows-1252";
@@ -96,6 +98,31 @@ public class DominioExportProperties {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public boolean isXmlMirrorEnabled() {
+        return xmlMirrorEnabled;
+    }
+
+    public void setXmlMirrorEnabled(boolean xmlMirrorEnabled) {
+        this.xmlMirrorEnabled = xmlMirrorEnabled;
+    }
+
+    /** The TXT needs the three required codes and a known charset (DOM-RN-21); the same test as the 503 of the export. */
+    public boolean isTxtLayoutConfigured() {
+        if (blank(layout.getSpeciesCodeNfe()) || blank(layout.getSituationCodeRegular()) || blank(layout.getTaxCodeIcms())) {
+            return false;
+        }
+        try {
+            java.nio.charset.Charset.forName(charset);
+            return true;
+        } catch (IllegalArgumentException unknown) {
+            return false;
+        }
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
     }
 
     public int getMaxDocuments() {

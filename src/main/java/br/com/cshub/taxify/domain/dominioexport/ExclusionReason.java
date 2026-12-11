@@ -15,7 +15,13 @@ public enum ExclusionReason {
     REGRA_INVALIDA,
     SEM_IDDEST,
     SEM_ACUMULADOR,
-    XML_ILEGIVEL;
+    XML_ILEGIVEL,
+    /** XML format (spec 2026-12-10): the rectified CFOP of an item is an exit CFOP (5, 6 or 7). */
+    CFOP_RETIFICADO_SAIDA,
+    /** XML format: the rectified CFOP of an item is not a 4-digit entry CFOP. */
+    CFOP_RETIFICADO_INVALIDO,
+    /** XML format: the rectified file does not agree with the items stored for the note (XES-RN-10). */
+    RETIFICADA_INCONSISTENTE;
 
     /** The i18n key of the screen text of the reason. */
     public String messageKey() {

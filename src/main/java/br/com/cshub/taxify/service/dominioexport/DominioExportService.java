@@ -24,7 +24,6 @@ import br.com.cshub.taxify.service.dominioexport.DominioExportSelector.Selection
 import br.com.cshub.taxify.service.dominioexport.DominioXmlReader.NfeValues;
 import br.com.cshub.taxify.service.dominioexport.NoteEvaluator.EvaluatedItem;
 import br.com.cshub.taxify.service.dominioexport.NoteEvaluator.EvaluatedNote;
-import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -50,7 +49,6 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -83,7 +81,7 @@ public class DominioExportService {
 
     public DominioExportService(DominioExportProperties properties, DominioExportGate gate, DominioExportSelector selector,
                                 DominioExportHistoryService history, FiscalXmlFileStorage storage,
-                                CurrentUserService currentUser, MessageService messages, Clock clock) {
+                                CurrentUserService currentUser, MessageService messages, Clock clock, ExportCapacity capacity) {
         this.properties = properties;
         this.gate = gate;
         this.selector = selector;
@@ -92,18 +90,8 @@ public class DominioExportService {
         this.currentUser = currentUser;
         this.messages = messages;
         this.clock = clock;
-        this.slots = new ExportSlots(properties.getMaxConcurrent());
-        this.readers = Executors.newFixedThreadPool(Math.max(1, properties.getReadParallelism()) * Math.max(1, properties.getMaxConcurrent()),
-                runnable -> {
-                    Thread thread = new Thread(runnable, "dominio-export-reader");
-                    thread.setDaemon(true);
-                    return thread;
-                });
-    }
-
-    @PreDestroy
-    void shutdown() {
-        readers.shutdownNow();
+        this.slots = capacity.slots();
+        this.readers = capacity.readers();
     }
 
     public int slotsInUse() {
@@ -263,15 +251,10 @@ public class DominioExportService {
 
     /** DOM-RN-21 and the section 7 of the spec: a required code left empty is a 503 - the preview does not need it. */
     private Charset requireLayout() {
-        DominioExportProperties.Layout layout = properties.getLayout();
-        if (blank(layout.getSpeciesCodeNfe()) || blank(layout.getSituationCodeRegular()) || blank(layout.getTaxCodeIcms())) {
+        if (!properties.isTxtLayoutConfigured()) {
             throw notConfigured();
         }
-        try {
-            return Charset.forName(properties.getCharset());
-        } catch (IllegalArgumentException unknown) {
-            throw notConfigured();
-        }
+        return Charset.forName(properties.getCharset());
     }
 
     /** The IPI and ST codes are needed only when a block carries IPI or ST. */

@@ -15,6 +15,7 @@
 | **Bloqueia o gerador do TXT (B-DOM-05) e o go-live** | Homologação do leiaute no Domínio (**D-DOM-01**, feita pelo Fiscal numa empresa de teste) e as perguntas **P-DOM-02** (acumulador), **P-DOM-03** (nota com mais de um CFOP) e **P-DOM-04** (valor contábil por CFOP) |
 | Decisão separada e urgente do Tony | **P-DOM-01:** o ZIP de XML volta a entregar o **original** por padrão (entrega 0, B-DOM-00). É o que evita o erro da NF-e 508 hoje, mesmo antes desta feature existir |
 | Recomendação provisória ao time | Seção 1.4: importar no Domínio **só o XML original** e ajustar a tabela de conversão de CFOP do Domínio |
+| **Revogação parcial (decisão do Tony de 10/12/2026)** | A regra de que esta saída não altera o XML assinado (linha acima, DOM-RN-18 e a última história da seção 4) fica **revogada só para o formato XML** do botão "Exportar para o Domínio": a nota retificada sai com o CFOP espelho de saída do CFOP retificado (2124 → 6124). Ver [2026-12-10-dominio-xml-cfop-espelho-saida.md](2026-12-10-dominio-xml-cfop-espelho-saida.md). O TXT desta spec não muda |
 
 ## 1. Problema e objetivo
 

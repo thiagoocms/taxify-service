@@ -8,6 +8,8 @@ import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.Filter;
 import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.History;
 import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.Preview;
 import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.Settings;
+import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.XmlPreview;
+import br.com.cshub.taxify.dto.dominioexport.DominioExportDtos.XmlRequest;
 import br.com.cshub.taxify.enumerated.Permission;
 import br.com.cshub.taxify.security.ReadOnlyOperation;
 import br.com.cshub.taxify.security.RequiresPermission;
@@ -16,6 +18,8 @@ import br.com.cshub.taxify.service.dominioexport.DominioExportGate;
 import br.com.cshub.taxify.service.dominioexport.DominioExportHistoryService;
 import br.com.cshub.taxify.service.dominioexport.DominioExportService;
 import br.com.cshub.taxify.service.dominioexport.DominioPreviewService;
+import br.com.cshub.taxify.service.dominioexport.DominioXmlExportService;
+import br.com.cshub.taxify.service.dominioexport.DominioXmlPreviewService;
 import br.com.cshub.taxify.service.dominioexport.PreparedDominioExport;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -51,15 +55,22 @@ public class DominioExportResource {
     static final String NOTES_HEADER = "X-Export-Notes";
     static final String ITEMS_HEADER = "X-Export-Items";
     static final String EXCLUDED_HEADER = "X-Export-Excluded";
+    static final String MIRRORED_NOTES_HEADER = "X-Export-Mirrored-Notes";
+    static final String MIRRORED_ITEMS_HEADER = "X-Export-Mirrored-Items";
 
     private final DominioExportGate gate;
     private final DominioPreviewService previewService;
     private final DominioExportService exportService;
     private final DominioExportHistoryService historyService;
     private final DominioAccumulatorService accumulatorService;
+    private final DominioXmlPreviewService xmlPreviewService;
+    private final DominioXmlExportService xmlExportService;
 
     public DominioExportResource(DominioExportGate gate, DominioPreviewService previewService, DominioExportService exportService,
-                                 DominioExportHistoryService historyService, DominioAccumulatorService accumulatorService) {
+                                 DominioExportHistoryService historyService, DominioAccumulatorService accumulatorService,
+                                 DominioXmlPreviewService xmlPreviewService, DominioXmlExportService xmlExportService) {
+        this.xmlPreviewService = xmlPreviewService;
+        this.xmlExportService = xmlExportService;
         this.gate = gate;
         this.previewService = previewService;
         this.exportService = exportService;
@@ -92,6 +103,33 @@ public class DominioExportResource {
             }
             response.setHeader(NOTES_HEADER, String.valueOf(export.notes()));
             response.setHeader(ITEMS_HEADER, String.valueOf(export.items()));
+            response.setHeader(EXCLUDED_HEADER, String.valueOf(export.excluded()));
+            response.setContentLengthLong(export.size());
+            export.writeTo(response.getOutputStream());
+        }
+    }
+
+    /** Spec 2026-12-10: the XML with the mirror CFOP for the Importação Padrão. Reads only the database. */
+    @ReadOnlyOperation
+    @PostMapping("/xml/preview")
+    public ResponseEntity<XmlPreview> xmlPreview(@Valid @RequestBody XmlRequest request) {
+        return ResponseEntity.ok(xmlPreviewService.preview(request));
+    }
+
+    /** The ZIP of the XMLs (rectified ones with the mirror CFOP) + CSVs + read-me; refusals leave as JSON before any byte. */
+    @ReadOnlyOperation
+    @PostMapping("/xml")
+    public void exportXml(@Valid @RequestBody XmlRequest request, HttpServletResponse response) throws IOException {
+        try (PreparedDominioExport export = xmlExportService.export(request)) {
+            response.setContentType("application/zip");
+            response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + export.fileName() + "\"");
+            response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+            if (export.exportId() != null) {
+                response.setHeader(EXPORT_ID_HEADER, export.exportId().toString());
+            }
+            response.setHeader(NOTES_HEADER, String.valueOf(export.notes()));
+            response.setHeader(MIRRORED_NOTES_HEADER, String.valueOf(export.mirroredNotes()));
+            response.setHeader(MIRRORED_ITEMS_HEADER, String.valueOf(export.items()));
             response.setHeader(EXCLUDED_HEADER, String.valueOf(export.excluded()));
             response.setContentLengthLong(export.size());
             export.writeTo(response.getOutputStream());

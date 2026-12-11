@@ -21,7 +21,7 @@ public interface DominioExportReadRepository extends Repository<Nfe, UUID> {
     String NOTE = "select new br.com.cshub.taxify.service.dominioexport.NoteRow(d.id, d.number, d.series, d.issueDate,"
             + " d.accessKey, d.status, d.companyRole,"
             + " coalesce(d.review.status, br.com.cshub.taxify.enumerated.ReviewStatus.PENDING),"
-            + " d.issuer.document, d.xmlFilePath, d.xmlPurgedAt, d.totalAmount, d.header.destinationType) from Nfe d where";
+            + " d.issuer.document, d.xmlFilePath, d.xmlPurgedAt, d.totalAmount, d.header.destinationType, d.rectifiedFilePath, d.lastRectificationCheckedAt, d.issuer.name) from Nfe d where";
 
     @Query("select count(d) from Nfe d where" + FiscalDocumentSearchFilter.WHERE)
     long count(@Param(FiscalDocumentSearchFilter.PARAM) FiscalDocumentSearchFilter filter);
@@ -30,7 +30,7 @@ public interface DominioExportReadRepository extends Repository<Nfe, UUID> {
     List<NoteRow> notes(@Param(FiscalDocumentSearchFilter.PARAM) FiscalDocumentSearchFilter filter);
 
     @Query("select new br.com.cshub.taxify.service.dominioexport.ItemRow(i.document.id, i.itemNumber, i.product.code,"
-            + " i.product.description, i.product.cfop, i.totalAmount) from FiscalDocumentItem i"
+            + " i.product.description, i.product.cfop, i.totalAmount, i.effectiveCfop) from FiscalDocumentItem i"
             + " where i.document.id in :documentIds order by i.document.id, i.itemNumber")
     List<ItemRow> items(@Param("documentIds") Collection<UUID> documentIds);
 }

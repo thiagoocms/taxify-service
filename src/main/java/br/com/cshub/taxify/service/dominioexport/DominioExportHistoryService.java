@@ -67,6 +67,7 @@ public class DominioExportHistoryService {
                 Sort.by(Sort.Direction.DESC, "createdDate").and(Sort.by(Sort.Direction.DESC, "id")));
         return repository.findByCompanyId(company.getId(), request).map(export -> new History(export.getId().toString(),
                 export.getCreatedDate(), export.getUserName(), export.getPeriodStart(), export.getPeriodEnd(),
-                export.getExportedNotes(), export.getExportedItems(), export.getExcludedNotes(), export.getFileSha256()));
+                export.getExportedNotes(), export.getExportedItems(), export.getExcludedNotes(), export.getFileSha256(), export.getFormat(),
+                export.getMirroredNotes(), export.getMirroredItems()));
     }
 }

@@ -86,7 +86,7 @@ class PermissionAuthorizationManagerTest {
             "ServiceInvoiceResource#search", "ServiceInvoiceResource#totals",
             "XmlExportResource#exportNotes", "XmlExportResource#exportServiceInvoices",
             // the Domínio export reads and builds a file; its history line is technical (spec 2026-12-07)
-            "DominioExportResource#preview", "DominioExportResource#export",
+            "DominioExportResource#preview", "DominioExportResource#export", "DominioExportResource#xmlPreview", "DominioExportResource#exportXml",
             // the IBS/CBS calculator only computes and writes nothing (spec 2026-11-28, CA-RN-10 and CA-RN-12)
             "ReformResource#simulateIbsCbs",
             // @AllowedWhenBlocked

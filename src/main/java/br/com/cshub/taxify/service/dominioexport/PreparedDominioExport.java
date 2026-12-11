@@ -18,8 +18,15 @@ public final class PreparedDominioExport implements AutoCloseable {
     private final int notes;
     private final int items;
     private final int excluded;
+    private final int mirroredNotes;
 
     PreparedDominioExport(Path file, String fileName, UUID exportId, int notes, int items, int excluded) {
+        this(file, fileName, exportId, notes, items, excluded, 0);
+    }
+
+    /** The XML export: {@code items} are the items with a mirror CFOP, {@code mirroredNotes} the notes that have some. */
+    PreparedDominioExport(Path file, String fileName, UUID exportId, int notes, int items, int excluded, int mirroredNotes) {
+        this.mirroredNotes = mirroredNotes;
         this.file = file;
         this.fileName = fileName;
         this.exportId = exportId;
@@ -43,6 +50,10 @@ public final class PreparedDominioExport implements AutoCloseable {
 
     public int items() {
         return items;
+    }
+
+    public int mirroredNotes() {
+        return mirroredNotes;
     }
 
     public int excluded() {
