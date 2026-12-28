@@ -149,8 +149,8 @@ public final class FronteiraCalculator {
 
         // the entry CFOP the company books: its product fiscal rule's, else the supplier's turned into an entry
         // (worked out first: a rule may be valid only for some CFOPs, FR-CF-08)
-        String ruleCfop = productRuleCfop(document, item, context.productRules());
-        String entry = ruleCfop != null ? ruleCfop : EntryCfops.fromSupplier(item.cfop());
+        EntryCfop deciding = decidingCfop(document, item, context.productRules());
+        String entry = deciding.cfop();
         Subject subject = new Subject(document, item, entry, v.supplierSimples);
 
         Optional<FronteiraRule> interna = bestMatch(context.rules(), FronteiraRuleKind.ALIQUOTA_INTERNA, subject);
@@ -161,8 +161,11 @@ public final class FronteiraCalculator {
         BigDecimal credito = inter == null ? v.icmsOrigem : credit(v, inter);
 
         String operation = entry != null && entry.length() == 4 ? entry.substring(1) : "";
-        if (ruleCfop != null) {
-            memoria.add("CFOP de entrada %s, da regra fiscal do produto (o fornecedor emitiu %s)".formatted(ruleCfop, item.cfop()));
+        switch (deciding.source()) {
+            case RECTIFIED -> memoria.add("CFOP de entrada %s, do CFOP efetivo da nota retificada %s (o fornecedor emitiu %s) - decide o tratamento"
+                    .formatted(entry, item.getEffectiveCfop(), item.cfop()));
+            case PRODUCT_RULE -> memoria.add("CFOP de entrada %s, da regra fiscal do produto (o fornecedor emitiu %s)".formatted(entry, item.cfop()));
+            case SUPPLIER -> { }
         }
 
         // devolução, remessa and ST already withheld are never antecipação - no formula changes that
@@ -463,10 +466,32 @@ public final class FronteiraCalculator {
         return productRule.map(ProductFiscalRule::getCorrectCfop).map(String::strip).filter(cfop -> cfop.length() == 4).orElse(null);
     }
 
-    /** The entry CFOP the calculation uses for the item: the product rule's, else the supplier's turned into an entry. */
-    public static String entryCfop(GoodsInvoice document, FiscalDocumentItem item, ProductRules productRules) {
+    /** Where the CFOP that decides the treatment comes from (P-01, option b): the rectified note's, the product rule's, the supplier's. */
+    enum CfopSource { RECTIFIED, PRODUCT_RULE, SUPPLIER }
+
+    record EntryCfop(String cfop, CfopSource source) {
+    }
+
+    /**
+     * The entry CFOP that decides the treatment (devolução, remessa, uso e consumo...), first match wins: the effective
+     * CFOP of a rectified note, when the rectification changed it (FD-RN-57) - "retificada = tudo com a versão nova"; the
+     * entry CFOP of the company's product fiscal rule; the supplier's CFOP turned into an entry one. A note that isn't
+     * rectified never takes the first.
+     */
+    static EntryCfop decidingCfop(GoodsInvoice document, FiscalDocumentItem item, ProductRules productRules) {
+        String effective = cfopOrNull(item.getEffectiveCfop());
+        if (document.getRectifiedFilePath() != null && effective != null && effective.length() == 4
+                && !effective.equals(cfopOrNull(item.cfop()))) {
+            return new EntryCfop(EntryCfops.fromSupplier(effective), CfopSource.RECTIFIED);
+        }
         String ruleCfop = productRuleCfop(document, item, productRules);
-        return ruleCfop != null ? ruleCfop : EntryCfops.fromSupplier(item.cfop());
+        return ruleCfop != null ? new EntryCfop(ruleCfop, CfopSource.PRODUCT_RULE)
+                : new EntryCfop(EntryCfops.fromSupplier(item.cfop()), CfopSource.SUPPLIER);
+    }
+
+    /** The entry CFOP the calculation uses for the item (what decides the treatment, and what a rule's CFOP is compared to). */
+    public static String entryCfop(GoodsInvoice document, FiscalDocumentItem item, ProductRules productRules) {
+        return decidingCfop(document, item, productRules).cfop();
     }
 
     /** Whether the supplier of the item is of the Simples (what an AGREGACAO rule and the credit look at). */

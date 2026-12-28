@@ -196,6 +196,48 @@ class FronteiraCfopRuleTest {
         assertThat(r.rulesUsed()).doesNotContain(formula.getId());
     }
 
+    // ---- P-01 (Entrega C): the rectified note's effective CFOP decides the treatment
+
+    private static FiscalDocumentItem rectified(GoodsInvoice d, String supplierCfop, String effective) {
+        d.setRectifiedFilePath("rect/exemplo.xml");
+        FiscalDocumentItem i = item(d, "85044010", supplierCfop);
+        ReflectionTestUtils.setField(i, "effectiveCfop", effective);
+        return i;
+    }
+
+    @Test
+    void rectifiedNoteChangesToUsoConsumoByTheEffectiveCfop() {
+        GoodsInvoice d = doc();
+        ItemResult r = calc(d, rectified(d, "6102", "2556"));
+        assertThat(r.treatment()).isEqualTo(Treatment.USO_CONSUMO);
+        assertThat(r.value()).isEqualByComparingTo("135.00");
+        assertThat(r.memoria()).anySatisfy(l -> assertThat(l).contains("CFOP de entrada 2556, do CFOP efetivo da nota retificada 2556 (o fornecedor emitiu 6102)"));
+    }
+
+    @Test
+    void rectifiedNoteToReturnHasNoAntecipacao() {
+        GoodsInvoice d = doc();
+        ItemResult r = calc(d, rectified(d, "6102", "6202"));
+        assertThat(r.treatment()).isEqualTo(Treatment.SEM_ANTECIPACAO);
+        assertThat(r.value()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void rectifiedNoteWithTheSameCfopCalculatesAsBefore() {
+        GoodsInvoice d = doc();
+        ItemResult r = calc(d, rectified(d, "6102", "6102"));
+        assertThat(r.treatment()).isEqualTo(Treatment.SEM_ENCERRAMENTO);
+        assertThat(r.memoria()).noneSatisfy(l -> assertThat(l).contains("efetivo da nota retificada"));
+    }
+
+    @Test
+    void unrectifiedNoteIgnoresTheEffectiveCfop() {
+        GoodsInvoice d = doc();
+        FiscalDocumentItem i = item(d, "85044010", "6102");
+        ReflectionTestUtils.setField(i, "effectiveCfop", "2556");
+        assertThat(calc(d, i).treatment()).isEqualTo(Treatment.SEM_ENCERRAMENTO);
+    }
+
     // ---- validation (CT-09)
 
     private static FronteiraRuleService service() {
