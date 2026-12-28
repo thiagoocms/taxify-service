@@ -88,6 +88,11 @@ public final class FronteiraReportPdf {
         if (rule.getNcm() != null && !rule.getNcm().isBlank()) {
             parts.add("NCM " + rule.getNcm());
         }
+        if (!rule.getCfopList().isEmpty()) {
+            List<String> cfops = rule.getCfopList();
+            parts.add("CFOP " + String.join(", ", cfops.subList(0, Math.min(3, cfops.size())))
+                    + (cfops.size() > 3 ? " +" + (cfops.size() - 3) : ""));
+        }
         if (rule.getProductCode() != null && !rule.getProductCode().isBlank()) {
             parts.add("produto " + rule.getProductCode());
         }

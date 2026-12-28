@@ -10,6 +10,8 @@ import org.hibernate.type.SqlTypes;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -55,6 +57,10 @@ public class FronteiraRule extends AbstractAuditingEntity {
 
     @Column(name = "cnpj_fornecedor", length = 14)
     private String supplierCnpj;
+
+    /** The CFOPs it is valid for (supplier's, effective or entry), normalized, ascending, comma separated; null = any. */
+    @Column(name = "cfops", length = 100)
+    private String cfops;
 
     @Column(name = "aliquota", precision = 9, scale = 4)
     private BigDecimal rate;
@@ -113,6 +119,11 @@ public class FronteiraRule extends AbstractAuditingEntity {
         return day == null || ((validFrom == null || !day.isBefore(validFrom)) && (validUntil == null || !day.isAfter(validUntil)));
     }
 
+    /** The CFOPs of the rule, in order; empty = valid for any CFOP. */
+    public List<String> getCfopList() {
+        return cfops == null || cfops.isBlank() ? List.of() : Arrays.stream(cfops.split(",")).map(String::strip).filter(cfop -> !cfop.isEmpty()).toList();
+    }
+
     public boolean isReviewed() {
         return reviewedAt != null;
     }
@@ -133,6 +144,8 @@ public class FronteiraRule extends AbstractAuditingEntity {
     public void setProductCode(String productCode) { this.productCode = productCode; }
     public String getSupplierCnpj() { return supplierCnpj; }
     public void setSupplierCnpj(String supplierCnpj) { this.supplierCnpj = supplierCnpj; }
+    public String getCfops() { return cfops; }
+    public void setCfops(String cfops) { this.cfops = cfops; }
     public BigDecimal getRate() { return rate; }
     public void setRate(BigDecimal rate) { this.rate = rate; }
     public BigDecimal getMva() { return mva; }

@@ -139,7 +139,6 @@ public final class FronteiraCalculator {
     // ---------------------------------------------------------------- one item
 
     static ItemResult item(GoodsInvoice document, FiscalDocumentItem item, Context context) {
-        LocalDate day = document.getIssueDate() == null ? null : document.getIssueDate().toLocalDate();
         Values v = values(document, item);
         List<String> memoria = new ArrayList<>();
         List<UUID> used = new ArrayList<>();
@@ -148,18 +147,19 @@ public final class FronteiraCalculator {
         memoria.add("Partida: produto %s + IPI %s + frete %s + seguro e outras despesas %s = %s (frete e despesas rateados pelo valor do produto)"
                 .formatted(money(v.valorProduto), money(v.ipi), money(v.frete), money(v.despesas.subtract(v.frete)), money(v.partida)));
 
-        Optional<FronteiraRule> interna = bestMatch(context.rules(), FronteiraRuleKind.ALIQUOTA_INTERNA, document, item, day);
-        Optional<FronteiraRule> st = bestMatch(context.rules(), FronteiraRuleKind.ST_MVA, document, item, day);
-        Optional<FronteiraRule> agregacao = agregacaoRule(context.rules(), document, item, day, v.supplierSimples);
-        Optional<FronteiraRule> carga = cargaLiquidaRule(context, document, item, day);
+        // the entry CFOP the company books: its product fiscal rule's, else the supplier's turned into an entry
+        // (worked out first: a rule may be valid only for some CFOPs, FR-CF-08)
+        String ruleCfop = productRuleCfop(document, item, context.productRules());
+        String entry = ruleCfop != null ? ruleCfop : EntryCfops.fromSupplier(item.cfop());
+        Subject subject = new Subject(document, item, entry, v.supplierSimples);
+
+        Optional<FronteiraRule> interna = bestMatch(context.rules(), FronteiraRuleKind.ALIQUOTA_INTERNA, subject);
+        Optional<FronteiraRule> st = bestMatch(context.rules(), FronteiraRuleKind.ST_MVA, subject);
+        Optional<FronteiraRule> agregacao = bestMatch(context.rules(), FronteiraRuleKind.AGREGACAO, subject);
+        Optional<FronteiraRule> carga = cargaLiquidaRule(context, subject);
         BigDecimal inter = interstateRate(document, item);
         BigDecimal credito = inter == null ? v.icmsOrigem : credit(v, inter);
 
-        // the entry CFOP the company books: its product fiscal rule's, else the supplier's turned into an entry
-        Optional<ProductFiscalRule> productRule = context.productRules() == null ? Optional.empty()
-                : context.productRules().find(item.getProduct().code(), ProductRules.supplierOf(document));
-        String ruleCfop = productRule.map(ProductFiscalRule::getCorrectCfop).map(String::strip).filter(cfop -> cfop.length() == 4).orElse(null);
-        String entry = ruleCfop != null ? ruleCfop : EntryCfops.fromSupplier(item.cfop());
         String operation = entry != null && entry.length() == 4 ? entry.substring(1) : "";
         if (ruleCfop != null) {
             memoria.add("CFOP de entrada %s, da regra fiscal do produto (o fornecedor emitiu %s)".formatted(ruleCfop, item.cfop()));
@@ -208,10 +208,11 @@ public final class FronteiraCalculator {
         // the accountant's own formula for this treatment (or for all of them) wins over the standard calculation
         Optional<FronteiraRule> formula = bestMatch(context.rules().stream()
                 .filter(rule -> rule.getAppliesTo() == null || rule.getAppliesTo().isBlank() || rule.getAppliesTo().equals(standard.name()))
-                .toList(), FronteiraRuleKind.FORMULA, document, item, day);
+                .toList(), FronteiraRuleKind.FORMULA, subject);
         if (formula.isPresent()) {
             FronteiraRule rule = formula.get();
             used.add(rule.getId());
+            cfopLine(memoria, rule, subject);
             memoria.add("Fórmula própria no lugar de \"%s\" (%s): %s".formatted(standard.label, scope(rule), rule.getFormula()));
             for (String name : FormulaEvaluator.variablesIn(rule.getFormula())) {
                 memoria.add("  %s = %s".formatted(name, plain(variables.get(name))));
@@ -234,6 +235,7 @@ public final class FronteiraCalculator {
             }
             FronteiraRule rule = carga.get();
             used.add(rule.getId());
+            cfopLine(memoria, rule, subject);
             BigDecimal percentual = fraction(rule.getPercentage());
             BigDecimal raw = v.partida.multiply(percentual, MC);
             BigDecimal up = raw.setScale(2, RoundingMode.HALF_UP);
@@ -252,6 +254,7 @@ public final class FronteiraCalculator {
         }
         BigDecimal internalRate = fraction(interna.get().getRate());
         used.add(interna.get().getId());
+        cfopLine(memoria, interna.get(), subject);
         memoria.add("Alíquota interna de PE: %s (%s)".formatted(percent(internalRate), scope(interna.get())));
         boolean reviewed = interna.get().isReviewed();
         memoria.add(creditLine(v, inter, credito));
@@ -259,6 +262,7 @@ public final class FronteiraCalculator {
         if (standard == Treatment.ST) {
             FronteiraRule rule = st.get();
             used.add(rule.getId());
+            cfopLine(memoria, rule, subject);
             reviewed &= rule.isReviewed();
             BigDecimal mva = fraction(rule.getMva());
             BigDecimal[] range = range(r -> stValue(v, credito, mva, inter, internalRate, r, false),
@@ -274,6 +278,7 @@ public final class FronteiraCalculator {
         // e-Fisco "sem carga líquida": base = partida × (1 + agregação); ICMS = base × interna − crédito
         if (standard == Treatment.MERCADORIA) {
             used.add(agregacao.get().getId());
+            cfopLine(memoria, agregacao.get(), subject);
             reviewed &= agregacao.get().isReviewed();
             memoria.add("Mercadoria com agregação (%s): coeficiente %s".formatted(scope(agregacao.get()), plain(BigDecimal.ONE.add(coef))));
         } else if (standard == Treatment.USO_CONSUMO) {
@@ -377,49 +382,124 @@ public final class FronteiraCalculator {
     // ---------------------------------------------------------------- rule matching
 
     /**
-     * The most specific rule of that kind in force on the day that matches the item: every criterion
-     * filled in must match; product beats supplier beats CEST beats a longer NCM prefix, and the
-     * company's own rule beats a global one.
+     * What a rule is matched against: the item's NCM, CEST, code, supplier, origin region, Simples supplier, the day it was
+     * issued and the CFOPs it carries (FR-CF-04: the supplier's, the effective one - the rectified note's - and the entry
+     * one the calculation uses). One place for the criteria, so the calculation and the "items a rule catches" search of
+     * the screen can never disagree (FR-CF-21).
      */
-    static Optional<FronteiraRule> bestMatch(List<FronteiraRule> rules, FronteiraRuleKind kind, GoodsInvoice document,
-                                             FiscalDocumentItem item, LocalDate day) {
-        String ncm = digits(item.getProduct().ncm());
-        String cest = item.hasTaxDetail() ? digits(item.getProduct().cest()) : "";
-        String codigo = item.getProduct().code() == null ? "" : item.getProduct().code().strip();
-        String supplier = digits(document.getIssuer().cnpj());
+    static final class Subject {
+        private final String ncm;
+        private final String cest;
+        private final String code;
+        private final String supplier;
+        private final String region;
+        private final boolean supplierSimples;
+        private final LocalDate day;
+        private final String supplierCfop;
+        private final String effectiveCfop;
+        private final String entryCfop;
+
+        Subject(GoodsInvoice document, FiscalDocumentItem item, String entryCfop, boolean supplierSimples) {
+            this.ncm = digits(item.getProduct().ncm());
+            this.cest = item.hasTaxDetail() ? digits(item.getProduct().cest()) : "";
+            this.code = item.getProduct().code() == null ? "" : item.getProduct().code().strip();
+            this.supplier = digits(document.getIssuer().cnpj());
+            String uf = document.getIssuer().uf() == null ? "" : document.getIssuer().uf().strip().toUpperCase(Locale.ROOT);
+            this.region = SUL_SUDESTE_UFS.contains(uf) ? SUL_SUDESTE : DEMAIS_REGIOES;
+            this.supplierSimples = supplierSimples;
+            this.day = document.getIssueDate() == null ? null : document.getIssueDate().toLocalDate();
+            this.supplierCfop = cfopOrNull(item.cfop());
+            this.effectiveCfop = cfopOrNull(item.getEffectiveCfop());
+            this.entryCfop = cfopOrNull(entryCfop);
+        }
+
+        /** The item's CFOPs (up to 3, no blank, no repeat), in the order the memory shows them. */
+        Set<String> cfops() {
+            Set<String> cfops = new java.util.LinkedHashSet<>();
+            for (String cfop : new String[]{supplierCfop, effectiveCfop, entryCfop}) {
+                if (cfop != null) {
+                    cfops.add(cfop);
+                }
+            }
+            return cfops;
+        }
+
+        /** The CFOPs of the rule that the item has (none: the rule has no CFOP, or none of them is the item's). */
+        List<String> matchedCfops(FronteiraRule rule) {
+            Set<String> own = cfops();
+            return rule.getCfopList().stream().filter(own::contains).toList();
+        }
+
+        /** Every criterion the rule fills in has to match; the kind isn't one of them. */
+        boolean accepts(FronteiraRule rule) {
+            return rule.isEnabled() && !rule.isDeleted() && rule.validOn(day)
+                    && (blank(rule.getNcm()) || ncm.startsWith(digits(rule.getNcm())))
+                    && (blank(rule.getCest()) || cest.equals(digits(rule.getCest())))
+                    && (blank(rule.getProductCode()) || code.equalsIgnoreCase(rule.getProductCode().strip()))
+                    && (blank(rule.getSupplierCnpj()) || supplier.equals(digits(rule.getSupplierCnpj())))
+                    && (rule.getCfopList().isEmpty() || !matchedCfops(rule).isEmpty())
+                    && (rule.getKind() != FronteiraRuleKind.AGREGACAO || acceptsAggregation(rule));
+        }
+
+        private boolean acceptsAggregation(FronteiraRule rule) {
+            return (blank(rule.getOriginRegion()) || rule.getOriginRegion().equals(region))
+                    && (rule.getSimplesSupplier() == null || rule.getSimplesSupplier() == supplierSimples);
+        }
+    }
+
+    /**
+     * FR-CF-21: whether the rule's criteria (product, supplier, CEST, NCM, CFOP, validity and - for an AGREGACAO - region and
+     * Simples supplier) are met by the item. The kind and the other rules are not looked at.
+     */
+    public static boolean matchesCriteria(FronteiraRule rule, GoodsInvoice document, FiscalDocumentItem item, String entryCfop,
+                                          boolean supplierSimples) {
+        return new Subject(document, item, entryCfop, supplierSimples).accepts(rule);
+    }
+
+    /** The entry CFOP of the product fiscal rule (4 digits), null when the company has none for the item. */
+    static String productRuleCfop(GoodsInvoice document, FiscalDocumentItem item, ProductRules productRules) {
+        Optional<ProductFiscalRule> productRule = productRules == null ? Optional.empty()
+                : productRules.find(item.getProduct().code(), ProductRules.supplierOf(document));
+        return productRule.map(ProductFiscalRule::getCorrectCfop).map(String::strip).filter(cfop -> cfop.length() == 4).orElse(null);
+    }
+
+    /** The entry CFOP the calculation uses for the item: the product rule's, else the supplier's turned into an entry. */
+    public static String entryCfop(GoodsInvoice document, FiscalDocumentItem item, ProductRules productRules) {
+        String ruleCfop = productRuleCfop(document, item, productRules);
+        return ruleCfop != null ? ruleCfop : EntryCfops.fromSupplier(item.cfop());
+    }
+
+    /** Whether the supplier of the item is of the Simples (what an AGREGACAO rule and the credit look at). */
+    public static boolean supplierSimples(GoodsInvoice document, FiscalDocumentItem item) {
+        return values(document, item).supplierSimples;
+    }
+
+    private static String cfopOrNull(String cfop) {
+        return cfop == null || cfop.isBlank() ? null : cfop.strip();
+    }
+
+    /**
+     * The most specific rule of that kind that matches the item: every criterion filled in must match; product beats
+     * supplier beats CEST beats a longer NCM prefix beats a CFOP, and the company's own rule beats a global one.
+     */
+    static Optional<FronteiraRule> bestMatch(List<FronteiraRule> rules, FronteiraRuleKind kind, Subject subject) {
         return rules.stream()
-                .filter(rule -> rule.getKind() == kind && rule.isEnabled() && !rule.isDeleted() && rule.validOn(day))
-                .filter(rule -> blank(rule.getNcm()) || ncm.startsWith(digits(rule.getNcm())))
-                .filter(rule -> blank(rule.getCest()) || cest.equals(digits(rule.getCest())))
-                .filter(rule -> blank(rule.getProductCode()) || codigo.equalsIgnoreCase(rule.getProductCode().strip()))
-                .filter(rule -> blank(rule.getSupplierCnpj()) || supplier.equals(digits(rule.getSupplierCnpj())))
+                .filter(rule -> rule.getKind() == kind)
+                .filter(subject::accepts)
                 .max(Comparator.comparingInt(FronteiraCalculator::specificity)
                         .thenComparing(rule -> rule.getCreatedDate() == null ? java.time.LocalDateTime.MIN : rule.getCreatedDate()));
     }
 
-    private static int specificity(FronteiraRule rule) {
+    /** FR-CF-06: product 1000, supplier 500, CEST 100, NCM 10 + its length, CFOP 5 (any size of list), company 1. */
+    static int specificity(FronteiraRule rule) {
         int score = 0;
         if (!blank(rule.getProductCode())) score += 1000;
         if (!blank(rule.getSupplierCnpj())) score += 500;
         if (!blank(rule.getCest())) score += 100;
         if (!blank(rule.getNcm())) score += 10 + digits(rule.getNcm()).length();
+        if (!rule.getCfopList().isEmpty()) score += 5;
         if (rule.getCompany() != null) score += 1;
         return score;
-    }
-
-    /**
-     * The mercadoria com agregação of the item: matched like the other rules (product, supplier, CEST, NCM), and
-     * also by the origin region (blank = any) and whether the supplier is of the Simples (blank = any).
-     */
-    private static Optional<FronteiraRule> agregacaoRule(List<FronteiraRule> rules, GoodsInvoice document, FiscalDocumentItem item,
-                                                         LocalDate day, boolean supplierSimples) {
-        String uf = document.getIssuer().uf() == null ? "" : document.getIssuer().uf().strip().toUpperCase(Locale.ROOT);
-        String region = SUL_SUDESTE_UFS.contains(uf) ? SUL_SUDESTE : DEMAIS_REGIOES;
-        return bestMatch(rules.stream()
-                .filter(rule -> rule.getKind() == FronteiraRuleKind.AGREGACAO)
-                .filter(rule -> blank(rule.getOriginRegion()) || rule.getOriginRegion().equals(region))
-                .filter(rule -> rule.getSimplesSupplier() == null || rule.getSimplesSupplier() == supplierSimples)
-                .toList(), FronteiraRuleKind.AGREGACAO, document, item, day);
     }
 
     /**
@@ -428,16 +508,15 @@ public final class FronteiraCalculator {
      * credenciamento that gives it; a Simples company with no credenciamento match takes the rule
      * without description (art. 363-A), or the only one there is.
      */
-    private static Optional<FronteiraRule> cargaLiquidaRule(Context context, GoodsInvoice document, FiscalDocumentItem item,
-                                                            LocalDate day) {
+    private static Optional<FronteiraRule> cargaLiquidaRule(Context context, Subject subject) {
         List<FronteiraRule> candidates = context.rules().stream()
-                .filter(rule -> rule.getKind() == FronteiraRuleKind.SIMPLES_PERCENTUAL && rule.isEnabled() && !rule.isDeleted() && rule.validOn(day))
+                .filter(rule -> rule.getKind() == FronteiraRuleKind.SIMPLES_PERCENTUAL && subject.accepts(rule))
                 .toList();
         if (context.credenciamento() != null) {
             String wanted = plainText(context.credenciamento());
             List<FronteiraRule> named = candidates.stream()
                     .filter(rule -> !blank(rule.getDescription()) && plainText(rule.getDescription()).equals(wanted)).toList();
-            Optional<FronteiraRule> match = bestMatch(named, FronteiraRuleKind.SIMPLES_PERCENTUAL, document, item, day);
+            Optional<FronteiraRule> match = bestMatch(named, FronteiraRuleKind.SIMPLES_PERCENTUAL, subject);
             if (match.isPresent()) {
                 return match;
             }
@@ -447,7 +526,7 @@ public final class FronteiraCalculator {
         }
         List<FronteiraRule> unnamed = candidates.stream().filter(rule -> blank(rule.getDescription())).toList();
         return bestMatch(unnamed.isEmpty() && candidates.size() == 1 ? candidates : unnamed,
-                FronteiraRuleKind.SIMPLES_PERCENTUAL, document, item, day);
+                FronteiraRuleKind.SIMPLES_PERCENTUAL, subject);
     }
 
     // ---------------------------------------------------------------- values
@@ -530,9 +609,24 @@ public final class FronteiraCalculator {
         if (!blank(rule.getSupplierCnpj())) parts.add("fornecedor " + rule.getSupplierCnpj());
         if (!blank(rule.getCest())) parts.add("CEST " + rule.getCest());
         if (!blank(rule.getNcm())) parts.add("NCM " + rule.getNcm());
+        if (!rule.getCfopList().isEmpty()) parts.add("CFOP " + String.join(", ", rule.getCfopList()));
         if (rule.getCompany() != null) parts.add("desta empresa");
         String where = parts.isEmpty() ? "geral" : String.join(", ", parts);
         return rule.isReviewed() ? where : where + ", a conferir";
+    }
+
+    /** FR-CF-09: when the rule used is valid for some CFOPs, says the item's three and which one made it match. */
+    private static void cfopLine(List<String> memoria, FronteiraRule rule, Subject subject) {
+        if (rule.getCfopList().isEmpty()) {
+            return;
+        }
+        memoria.add("Regra por CFOP: o item tem fornecedor %s, efetivo %s, entrada %s; a regra vale para %s; casou com %s".formatted(
+                orDash(subject.supplierCfop), orDash(subject.effectiveCfop), orDash(subject.entryCfop),
+                String.join(", ", rule.getCfopList()), String.join(", ", subject.matchedCfops(rule))));
+    }
+
+    private static String orDash(String cfop) {
+        return cfop == null ? "-" : cfop;
     }
 
     static BigDecimal fraction(BigDecimal percent) {

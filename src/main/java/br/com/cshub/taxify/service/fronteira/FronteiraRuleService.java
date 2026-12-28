@@ -3,6 +3,7 @@ package br.com.cshub.taxify.service.fronteira;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.PlatformAdminService;
 import br.com.cshub.taxify.domain.company.Company;
+import br.com.cshub.taxify.domain.fiscaldocument.CfopFilter;
 import br.com.cshub.taxify.domain.fronteira.FronteiraRule;
 import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs;
 import br.com.cshub.taxify.enumerated.FronteiraRuleKind;
@@ -219,6 +220,7 @@ public class FronteiraRuleService {
         rule.setCest(digitsOrNull(input.cest(), 10));
         rule.setProductCode(text(input.codigoProduto(), 60));
         rule.setSupplierCnpj(digitsOrNull(input.cnpjFornecedor(), 14));
+        rule.setCfops(cfops(input.cfops()));
         rule.setLegalBasis(text(input.fundamento(), 500));
         rule.setLink(text(input.link(), 500));
         rule.setValidFrom(input.validFrom());
@@ -273,6 +275,18 @@ public class FronteiraRuleService {
         }
     }
 
+    /** FR-CF-02: same normalization and limits as the CFOP filter; stored ascending, comma separated, null when none. */
+    String cfops(List<String> raw) {
+        try {
+            List<String> values = CfopFilter.of(raw).values();
+            return values.isEmpty() ? null : String.join(",", values);
+        } catch (CfopFilter.Invalid e) {
+            throw invalid(e.reason() == CfopFilter.Invalid.Reason.TOO_MANY
+                    ? "até " + CfopFilter.MAX_ITEMS + " CFOPs por regra."
+                    : "CFOP " + e.invalidValues().get(0).strip() + " inválido - use 4 dígitos (ex.: 6102).");
+        }
+    }
+
     /** Blank or TODOS = any standard treatment; devolução, remessa and ST already withheld can't be replaced. */
     private String appliesTo(String value) {
         if (value == null || value.isBlank() || "TODOS".equalsIgnoreCase(value.strip())) {
@@ -324,7 +338,7 @@ public class FronteiraRuleService {
 
     static FronteiraRuleDTOs.Rule toDto(FronteiraRule rule) {
         return new FronteiraRuleDTOs.Rule(rule.getId(), rule.getCompany() == null ? null : rule.getCompany().getId(), rule.getKind(),
-                rule.getDescription(), rule.getNcm(), rule.getCest(), rule.getProductCode(), rule.getSupplierCnpj(), rule.getRate(),
+                rule.getDescription(), rule.getNcm(), rule.getCest(), rule.getProductCode(), rule.getSupplierCnpj(), rule.getCfopList(), rule.getRate(),
                 rule.getMva(), rule.getPercentage(), rule.getAggregationRate(), rule.getOriginRegion(), rule.getSimplesSupplier(),
                 rule.getFormula(), rule.getAppliesTo(), rule.getLegalBasis(), rule.getLink(), rule.getValidFrom(),
                 rule.getValidUntil(), rule.isEnabled(), rule.isReviewed(), rule.getReviewedBy(), rule.getReviewedAt(),

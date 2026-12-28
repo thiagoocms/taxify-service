@@ -2831,6 +2831,9 @@
         "aliquota" : "BigDecimal",
         "aplicaEm" : "String",
         "cest" : "String",
+        "cfops" : {
+          "array" : "String"
+        },
         "cnpjFornecedor" : "String",
         "codigoProduto" : "String",
         "companyId" : "java.util.UUID",
@@ -8099,6 +8102,9 @@
         "aliquota" : "BigDecimal",
         "aplicaEm" : "String",
         "cest" : "String",
+        "cfops" : {
+          "array" : "String"
+        },
         "cnpjFornecedor" : "String",
         "codigoProduto" : "String",
         "companyId" : "java.util.UUID",
@@ -8123,6 +8129,9 @@
       "aliquota" : "BigDecimal",
       "aplicaEm" : "String",
       "cest" : "String",
+      "cfops" : {
+        "array" : "String"
+      },
       "cnpjFornecedor" : "String",
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
@@ -8156,6 +8165,9 @@
         "aliquota" : "BigDecimal",
         "aplicaEm" : "String",
         "cest" : "String",
+        "cfops" : {
+          "array" : "String"
+        },
         "cnpjFornecedor" : "String",
         "codigoProduto" : "String",
         "companyId" : "java.util.UUID",
@@ -8180,6 +8192,9 @@
       "aliquota" : "BigDecimal",
       "aplicaEm" : "String",
       "cest" : "String",
+      "cfops" : {
+        "array" : "String"
+      },
       "cnpjFornecedor" : "String",
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
@@ -8247,6 +8262,9 @@
       "aliquota" : "BigDecimal",
       "aplicaEm" : "String",
       "cest" : "String",
+      "cfops" : {
+        "array" : "String"
+      },
       "cnpjFornecedor" : "String",
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
@@ -8290,6 +8308,9 @@
       "aliquota" : "BigDecimal",
       "aplicaEm" : "String",
       "cest" : "String",
+      "cfops" : {
+        "array" : "String"
+      },
       "cnpjFornecedor" : "String",
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
@@ -11330,6 +11351,9 @@
         "aliquota" : "BigDecimal",
         "aplicaEm" : "String",
         "cest" : "String",
+        "cfops" : {
+          "array" : "String"
+        },
         "cnpjFornecedor" : "String",
         "codigoProduto" : "String",
         "companyId" : "java.util.UUID",
@@ -11354,6 +11378,9 @@
       "aliquota" : "BigDecimal",
       "aplicaEm" : "String",
       "cest" : "String",
+      "cfops" : {
+        "array" : "String"
+      },
       "cnpjFornecedor" : "String",
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
@@ -11391,6 +11418,9 @@
         "aliquota" : "BigDecimal",
         "aplicaEm" : "String",
         "cest" : "String",
+        "cfops" : {
+          "array" : "String"
+        },
         "cnpjFornecedor" : "String",
         "codigoProduto" : "String",
         "companyId" : "java.util.UUID",
@@ -11415,6 +11445,9 @@
       "aliquota" : "BigDecimal",
       "aplicaEm" : "String",
       "cest" : "String",
+      "cfops" : {
+        "array" : "String"
+      },
       "cnpjFornecedor" : "String",
       "codigoProduto" : "String",
       "companyId" : "java.util.UUID",
