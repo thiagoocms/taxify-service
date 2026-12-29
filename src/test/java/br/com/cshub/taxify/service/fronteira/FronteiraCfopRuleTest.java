@@ -102,8 +102,9 @@ class FronteiraCfopRuleTest {
         assertThat(r.value()).isEqualByComparingTo("110.00");
     }
 
+    /** CT-04 at the rule level only: the note is not marked rectified, so the effective CFOP matches the rule but doesn't decide the treatment. */
     @Test
-    void ct04RectifiedNoteMatchesTheEffectiveCfop() {
+    void ct04EffectiveCfopMatchesTheRuleOnAnUnmarkedNote() {
         GoodsInvoice d = doc();
         FiscalDocumentItem i = item(d, "85044010", "6102");
         ReflectionTestUtils.setField(i, "effectiveCfop", "2910");
@@ -236,6 +237,22 @@ class FronteiraCfopRuleTest {
         FiscalDocumentItem i = item(d, "85044010", "6102");
         ReflectionTestUtils.setField(i, "effectiveCfop", "2556");
         assertThat(calc(d, i).treatment()).isEqualTo(Treatment.SEM_ENCERRAMENTO);
+    }
+
+    /** Reviewer's case: the "only one there is" shortcut counts the rules in force, not the ones the item's NCM matches. */
+    @Test
+    void onlyOneCargaShortcutIgnoresTheItemsCriteria() {
+        FronteiraRule a = interna(null, null, "5", false, null);
+        a.setKind(FronteiraRuleKind.SIMPLES_PERCENTUAL);
+        a.setDescription("Credenciamento A");
+        a.setPercentage(new BigDecimal("5"));
+        FronteiraRule b = interna("2203", null, "5", false, null);
+        b.setKind(FronteiraRuleKind.SIMPLES_PERCENTUAL);
+        b.setDescription("Credenciamento B");
+        b.setPercentage(new BigDecimal("6"));
+        GoodsInvoice d = doc();
+        ItemResult r = FronteiraCalculator.item(d, item(d, "85044010", "6102"), new Context(List.of(modal(), a, b), true, null));
+        assertThat(r.treatment()).isEqualTo(Treatment.SEM_REGRA);
     }
 
     // ---- validation (CT-09)

@@ -435,13 +435,18 @@ public final class FronteiraCalculator {
 
         /** Every criterion the rule fills in has to match; the kind isn't one of them. */
         boolean accepts(FronteiraRule rule) {
-            return rule.isEnabled() && !rule.isDeleted() && rule.validOn(day)
+            return inForce(rule)
                     && (blank(rule.getNcm()) || ncm.startsWith(digits(rule.getNcm())))
                     && (blank(rule.getCest()) || cest.equals(digits(rule.getCest())))
                     && (blank(rule.getProductCode()) || code.equalsIgnoreCase(rule.getProductCode().strip()))
                     && (blank(rule.getSupplierCnpj()) || supplier.equals(digits(rule.getSupplierCnpj())))
                     && (rule.getCfopList().isEmpty() || !matchedCfops(rule).isEmpty())
                     && (rule.getKind() != FronteiraRuleKind.AGREGACAO || acceptsAggregation(rule));
+        }
+
+        /** Enabled, not deleted and valid on the issue day - before any other criterion. */
+        boolean inForce(FronteiraRule rule) {
+            return rule.isEnabled() && !rule.isDeleted() && rule.validOn(day);
         }
 
         private boolean acceptsAggregation(FronteiraRule rule) {
@@ -535,7 +540,7 @@ public final class FronteiraCalculator {
      */
     private static Optional<FronteiraRule> cargaLiquidaRule(Context context, Subject subject) {
         List<FronteiraRule> candidates = context.rules().stream()
-                .filter(rule -> rule.getKind() == FronteiraRuleKind.SIMPLES_PERCENTUAL && subject.accepts(rule))
+                .filter(rule -> rule.getKind() == FronteiraRuleKind.SIMPLES_PERCENTUAL && subject.inForce(rule))
                 .toList();
         if (context.credenciamento() != null) {
             String wanted = plainText(context.credenciamento());
