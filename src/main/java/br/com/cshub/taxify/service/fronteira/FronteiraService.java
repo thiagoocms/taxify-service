@@ -326,13 +326,17 @@ public class FronteiraService {
                 matchingEntries.stream().map(FronteiraDTOs.Uncharged::documentId).toList(), withoutXml, totals);
     }
 
-    private FronteiraDTOs.Report report(Company company, YearMonth month) {
-        List<FronteiraDTOs.Period> periods = extractRepository.findByCompany_IdAndDeletedIsFalseOrderByPeriodDesc(company.getId())
-                .stream()
-                .map(extract -> new FronteiraDTOs.Period(extract.getPeriod(), extract.getExtractNumber(),
-                        extract.getNotes().stream().map(EfiscoExtractNote::getIcmsDue).reduce(BigDecimal.ZERO, BigDecimal::add),
-                        extract.getNotes().size(), extract.getImportedAt()))
-                .toList();
+    /**
+     * What the month's report and the "items a rule catches" search both calculate on: the extract, the notes it charged
+     * (matched with the XMLs), the month's interstate entries it doesn't charge, their items and the calculation of each
+     * note that isn't canceled - nothing else is read, so the two never disagree.
+     */
+    record MonthData(EfiscoExtract extract, List<EfiscoExtractNote> notes, Map<String, GoodsInvoice> documents,
+                     List<GoodsInvoice> entries, List<GoodsInvoice> all, FronteiraCalculator.Context context,
+                     Map<UUID, List<FiscalDocumentItem>> items, Map<UUID, FronteiraRuleDTOs.NoteCalc> calcs) {
+    }
+
+    MonthData loadMonth(Company company, YearMonth month) {
         EfiscoExtract extract = extractRepository
                 .findByCompany_IdAndPeriodAndDeletedIsFalse(company.getId(), month.toString()).orElse(null);
         List<EfiscoExtractNote> notes = extract == null ? List.of() : extract.getNotes();
@@ -360,6 +364,37 @@ public class FronteiraService {
                         itemsByDocument.getOrDefault(document.getId(), List.of()), context)));
             }
         }
+        return new MonthData(extract, notes, documents, entries, all, context, itemsByDocument, calcs);
+    }
+
+    /** The requested month ("2026-11"), or the latest imported one, or the current month when nothing was imported. */
+    YearMonth monthOf(UUID companyId, String requestedPeriod) {
+        if (requestedPeriod != null && !requestedPeriod.isBlank()) {
+            return month(requestedPeriod);
+        }
+        List<EfiscoExtract> extracts = extractRepository.findByCompany_IdAndDeletedIsFalseOrderByPeriodDesc(companyId);
+        return extracts.isEmpty() ? YearMonth.now(clock) : YearMonth.parse(extracts.get(0).getPeriod());
+    }
+
+    /** issuer CNPJ + number, the key the extract's lines and the notes are matched by. */
+    static String noteKey(String cnpj, String number) {
+        return key(cnpj, number);
+    }
+
+    private FronteiraDTOs.Report report(Company company, YearMonth month) {
+        List<FronteiraDTOs.Period> periods = extractRepository.findByCompany_IdAndDeletedIsFalseOrderByPeriodDesc(company.getId())
+                .stream()
+                .map(extract -> new FronteiraDTOs.Period(extract.getPeriod(), extract.getExtractNumber(),
+                        extract.getNotes().stream().map(EfiscoExtractNote::getIcmsDue).reduce(BigDecimal.ZERO, BigDecimal::add),
+                        extract.getNotes().size(), extract.getImportedAt()))
+                .toList();
+        MonthData data = loadMonth(company, month);
+        EfiscoExtract extract = data.extract();
+        List<EfiscoExtractNote> notes = data.notes();
+        Map<String, GoodsInvoice> documents = data.documents();
+        List<GoodsInvoice> entries = data.entries();
+        List<GoodsInvoice> all = data.all();
+        Map<UUID, FronteiraRuleDTOs.NoteCalc> calcs = data.calcs();
         Map<UUID, List<String>> cfops = cfopsOf(all.stream().map(GoodsInvoice::getId).toList());
 
         List<FronteiraDTOs.Uncharged> uncharged = entries.stream()

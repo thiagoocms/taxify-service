@@ -82,7 +82,7 @@ class PermissionAuthorizationManagerTest {
             // @ReadOnlyOperation
             "FiscalXmlResource#buscarXmls", "FiscalXmlResource#totais",
             "FiscalXmlResource#exportarXmls", "FiscalXmlResource#exportarXmlsZip",
-            "FronteiraResource#fetchEfiscoMemory", "FronteiraResource#check",
+            "FronteiraResource#fetchEfiscoMemory", "FronteiraResource#check", "FronteiraResource#ruleItems",
             "ServiceInvoiceResource#search", "ServiceInvoiceResource#totals",
             "XmlExportResource#exportNotes", "XmlExportResource#exportServiceInvoices",
             // the Domínio export reads and builds a file; its history line is technical (spec 2026-12-07)

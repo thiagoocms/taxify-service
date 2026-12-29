@@ -8,6 +8,7 @@ import br.com.cshub.taxify.enumerated.Permission;
 import br.com.cshub.taxify.security.RequiresPermission;
 import br.com.cshub.taxify.service.fronteira.EfiscoMemoryService;
 import br.com.cshub.taxify.service.fronteira.EfiscoSyncService;
+import br.com.cshub.taxify.service.fronteira.FronteiraRuleItemsService;
 import br.com.cshub.taxify.service.fronteira.FronteiraRuleService;
 import br.com.cshub.taxify.service.fronteira.FronteiraService;
 import org.springframework.http.MediaType;
@@ -35,11 +36,13 @@ public class FronteiraResource {
 
     private final FronteiraService service;
     private final FronteiraRuleService ruleService;
+    private final FronteiraRuleItemsService ruleItemsService;
     private final EfiscoSyncService efiscoSyncService;
     private final EfiscoMemoryService efiscoMemoryService;
 
     public FronteiraResource(FronteiraService service, FronteiraRuleService ruleService, EfiscoSyncService efiscoSyncService,
-                             EfiscoMemoryService efiscoMemoryService) {
+                             EfiscoMemoryService efiscoMemoryService, FronteiraRuleItemsService ruleItemsService) {
+        this.ruleItemsService = ruleItemsService;
         this.service = service;
         this.ruleService = ruleService;
         this.efiscoSyncService = efiscoSyncService;
@@ -179,6 +182,20 @@ public class FronteiraResource {
     }
 
     public record FormulaTest(String formula, Map<String, java.math.BigDecimal> variaveis) {
+    }
+
+    /**
+     * The month's items that satisfy the criteria of the rule being drafted (the body is never saved; its values are not read),
+     * with the treatment they have today and the month's CFOPs as suggestion. Read only: works in a blocked firm.
+     */
+    @ReadOnlyOperation
+    @PostMapping("/regras/itens")
+    public ResponseEntity<FronteiraRuleDTOs.RuleItems> ruleItems(@RequestParam String companyId,
+                                                                 @RequestParam(name = "periodo", required = false) String period,
+                                                                 @RequestParam(required = false) Integer page,
+                                                                 @RequestParam(required = false) Integer size,
+                                                                 @RequestBody FronteiraRuleDTOs.RuleInput input) {
+        return ResponseEntity.ok(ruleItemsService.search(companyId, period, input, page, size));
     }
 
     @RequiresPermission(Permission.INVOICES_AUDIT)

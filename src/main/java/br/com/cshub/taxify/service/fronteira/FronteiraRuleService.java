@@ -275,6 +275,33 @@ public class FronteiraRuleService {
         }
     }
 
+    /**
+     * The criteria of a rule being drafted, as a rule that is never saved: the values (rates, formula) are not read and not
+     * checked, so the items can be searched before they are filled in. Only the kind and the CFOPs are validated.
+     */
+    public FronteiraRule draft(FronteiraRuleDTOs.RuleInput input) {
+        if (input.kind() == null) {
+            throw invalid("Escolha o tipo da regra.");
+        }
+        FronteiraRule rule = new FronteiraRule();
+        rule.setDeleted(false);
+        rule.setEnabled(true);
+        rule.setKind(input.kind());
+        rule.setNcm(digitsOrNull(input.ncm(), 10));
+        rule.setCest(digitsOrNull(input.cest(), 10));
+        rule.setProductCode(text(input.codigoProduto(), 60));
+        rule.setSupplierCnpj(digitsOrNull(input.cnpjFornecedor(), 14));
+        rule.setCfops(cfops(input.cfops()));
+        rule.setValidFrom(input.validFrom());
+        rule.setValidUntil(input.validUntil());
+        if (input.kind() == FronteiraRuleKind.AGREGACAO) {
+            rule.setOriginRegion(input.regiaoOrigem() == null || input.regiaoOrigem().isBlank() ? null
+                    : input.regiaoOrigem().strip().toUpperCase(java.util.Locale.ROOT));
+            rule.setSimplesSupplier(input.fornecedorSimples());
+        }
+        return rule;
+    }
+
     /** FR-CF-02: same normalization and limits as the CFOP filter; stored ascending, comma separated, null when none. */
     String cfops(List<String> raw) {
         try {
