@@ -113,16 +113,22 @@ public final class FronteiraDTOs {
      */
     public record Report(UUID companyId, String companyName, String periodo, Extract extract, Summary summary,
                          List<Line> lines, List<Uncharged> semCobranca, BigDecimal previaIcms, List<Period> periodos,
-                         CfopSelection cfopFilter) {
+                         CfopSelection cfopFilter, FronteiraAdjustmentDTOs.AdjustmentSummary ajustes) {
 
-        /** Without a CFOP filter. */
+        /** Without a CFOP filter and without adjustments. */
         public Report(UUID companyId, String companyName, String periodo, Extract extract, Summary summary,
                       List<Line> lines, List<Uncharged> semCobranca, BigDecimal previaIcms, List<Period> periodos) {
-            this(companyId, companyName, periodo, extract, summary, lines, semCobranca, previaIcms, periodos, null);
+            this(companyId, companyName, periodo, extract, summary, lines, semCobranca, previaIcms, periodos, null,
+                    FronteiraAdjustmentDTOs.AdjustmentSummary.EMPTY);
         }
 
         public Report withCfopFilter(CfopSelection selection) {
-            return new Report(companyId, companyName, periodo, extract, summary, lines, semCobranca, previaIcms, periodos, selection);
+            return new Report(companyId, companyName, periodo, extract, summary, lines, semCobranca, previaIcms, periodos, selection, ajustes);
+        }
+
+        /** The month's manual ICMS adjustments, in totals (AJ-RN-22). */
+        public Report withAdjustments(FronteiraAdjustmentDTOs.AdjustmentSummary adjustments) {
+            return new Report(companyId, companyName, periodo, extract, summary, lines, semCobranca, previaIcms, periodos, cfopFilter, adjustments);
         }
     }
 

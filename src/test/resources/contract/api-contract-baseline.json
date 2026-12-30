@@ -2530,6 +2530,24 @@
       }
     },
     "response" : {
+      "ajustes" : {
+        "linhas" : {
+          "calculoMudou" : "int",
+          "diferenca" : "BigDecimal",
+          "icmsAjustado" : "BigDecimal",
+          "icmsCalculadoOriginal" : "BigDecimal",
+          "itens" : "int",
+          "notas" : "int"
+        },
+        "semCobranca" : {
+          "calculoMudou" : "int",
+          "diferenca" : "BigDecimal",
+          "icmsAjustado" : "BigDecimal",
+          "icmsCalculadoOriginal" : "BigDecimal",
+          "itens" : "int",
+          "notas" : "int"
+        }
+      },
       "cfopFilter" : {
         "cfops" : {
           "array" : "String"
@@ -2583,9 +2601,53 @@
       "lines" : {
         "array" : {
           "calculo" : {
+            "ajustado" : "boolean",
+            "ajuste" : {
+              "ajustadoEm" : "OffsetDateTime",
+              "ajustadoPor" : "String",
+              "calculoMudou" : "boolean",
+              "criadoEm" : "OffsetDateTime",
+              "criadoPor" : "String",
+              "id" : "java.util.UUID",
+              "modo" : {
+                "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+              },
+              "motivo" : "String",
+              "nivel" : {
+                "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+              },
+              "numeroItem" : "Integer",
+              "selo" : "String",
+              "valorAjustado" : "BigDecimal",
+              "valorCalculadoAtual" : "BigDecimal",
+              "valorCalculadoNoAjuste" : "BigDecimal",
+              "versao" : "long"
+            },
+            "calculoMudou" : "boolean",
             "conferido" : "boolean",
             "itens" : {
               "array" : {
+                "ajuste" : {
+                  "ajustadoEm" : "OffsetDateTime",
+                  "ajustadoPor" : "String",
+                  "calculoMudou" : "boolean",
+                  "criadoEm" : "OffsetDateTime",
+                  "criadoPor" : "String",
+                  "id" : "java.util.UUID",
+                  "modo" : {
+                    "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+                  },
+                  "motivo" : "String",
+                  "nivel" : {
+                    "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+                  },
+                  "numeroItem" : "Integer",
+                  "selo" : "String",
+                  "valorAjustado" : "BigDecimal",
+                  "valorCalculadoAtual" : "BigDecimal",
+                  "valorCalculadoNoAjuste" : "BigDecimal",
+                  "versao" : "long"
+                },
                 "cfop" : "String",
                 "cfopEfetivo" : "String",
                 "cfopEntrada" : "String",
@@ -2606,20 +2668,25 @@
                 "regras" : {
                   "array" : "java.util.UUID"
                 },
+                "selo" : "String",
                 "semRegraMotivo" : "String",
                 "tratamento" : "String",
                 "tratamentoLabel" : "String",
                 "valor" : "BigDecimal",
+                "valorCalculado" : "BigDecimal",
                 "variaveis" : {
                   "mapKey" : "String",
                   "mapValue" : "BigDecimal"
                 }
               }
             },
+            "itensAjustados" : "int",
             "maximo" : "BigDecimal",
             "minimo" : "BigDecimal",
+            "selo" : "String",
             "semRegra" : "boolean",
-            "valor" : "BigDecimal"
+            "valor" : "BigDecimal",
+            "valorCalculado" : "BigDecimal"
           },
           "cnpjEmitente" : "String",
           "conferido" : "boolean",
@@ -2684,9 +2751,53 @@
       "semCobranca" : {
         "array" : {
           "calculo" : {
+            "ajustado" : "boolean",
+            "ajuste" : {
+              "ajustadoEm" : "OffsetDateTime",
+              "ajustadoPor" : "String",
+              "calculoMudou" : "boolean",
+              "criadoEm" : "OffsetDateTime",
+              "criadoPor" : "String",
+              "id" : "java.util.UUID",
+              "modo" : {
+                "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+              },
+              "motivo" : "String",
+              "nivel" : {
+                "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+              },
+              "numeroItem" : "Integer",
+              "selo" : "String",
+              "valorAjustado" : "BigDecimal",
+              "valorCalculadoAtual" : "BigDecimal",
+              "valorCalculadoNoAjuste" : "BigDecimal",
+              "versao" : "long"
+            },
+            "calculoMudou" : "boolean",
             "conferido" : "boolean",
             "itens" : {
               "array" : {
+                "ajuste" : {
+                  "ajustadoEm" : "OffsetDateTime",
+                  "ajustadoPor" : "String",
+                  "calculoMudou" : "boolean",
+                  "criadoEm" : "OffsetDateTime",
+                  "criadoPor" : "String",
+                  "id" : "java.util.UUID",
+                  "modo" : {
+                    "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+                  },
+                  "motivo" : "String",
+                  "nivel" : {
+                    "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+                  },
+                  "numeroItem" : "Integer",
+                  "selo" : "String",
+                  "valorAjustado" : "BigDecimal",
+                  "valorCalculadoAtual" : "BigDecimal",
+                  "valorCalculadoNoAjuste" : "BigDecimal",
+                  "versao" : "long"
+                },
                 "cfop" : "String",
                 "cfopEfetivo" : "String",
                 "cfopEntrada" : "String",
@@ -2707,20 +2818,25 @@
                 "regras" : {
                   "array" : "java.util.UUID"
                 },
+                "selo" : "String",
                 "semRegraMotivo" : "String",
                 "tratamento" : "String",
                 "tratamentoLabel" : "String",
                 "valor" : "BigDecimal",
+                "valorCalculado" : "BigDecimal",
                 "variaveis" : {
                   "mapKey" : "String",
                   "mapValue" : "BigDecimal"
                 }
               }
             },
+            "itensAjustados" : "int",
             "maximo" : "BigDecimal",
             "minimo" : "BigDecimal",
+            "selo" : "String",
             "semRegra" : "boolean",
-            "valor" : "BigDecimal"
+            "valor" : "BigDecimal",
+            "valorCalculado" : "BigDecimal"
           },
           "cfopRetificado" : "boolean",
           "cfopTrocas" : {
@@ -7877,6 +7993,24 @@
       }
     },
     "response" : {
+      "ajustes" : {
+        "linhas" : {
+          "calculoMudou" : "int",
+          "diferenca" : "BigDecimal",
+          "icmsAjustado" : "BigDecimal",
+          "icmsCalculadoOriginal" : "BigDecimal",
+          "itens" : "int",
+          "notas" : "int"
+        },
+        "semCobranca" : {
+          "calculoMudou" : "int",
+          "diferenca" : "BigDecimal",
+          "icmsAjustado" : "BigDecimal",
+          "icmsCalculadoOriginal" : "BigDecimal",
+          "itens" : "int",
+          "notas" : "int"
+        }
+      },
       "cfopFilter" : {
         "cfops" : {
           "array" : "String"
@@ -7930,9 +8064,53 @@
       "lines" : {
         "array" : {
           "calculo" : {
+            "ajustado" : "boolean",
+            "ajuste" : {
+              "ajustadoEm" : "OffsetDateTime",
+              "ajustadoPor" : "String",
+              "calculoMudou" : "boolean",
+              "criadoEm" : "OffsetDateTime",
+              "criadoPor" : "String",
+              "id" : "java.util.UUID",
+              "modo" : {
+                "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+              },
+              "motivo" : "String",
+              "nivel" : {
+                "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+              },
+              "numeroItem" : "Integer",
+              "selo" : "String",
+              "valorAjustado" : "BigDecimal",
+              "valorCalculadoAtual" : "BigDecimal",
+              "valorCalculadoNoAjuste" : "BigDecimal",
+              "versao" : "long"
+            },
+            "calculoMudou" : "boolean",
             "conferido" : "boolean",
             "itens" : {
               "array" : {
+                "ajuste" : {
+                  "ajustadoEm" : "OffsetDateTime",
+                  "ajustadoPor" : "String",
+                  "calculoMudou" : "boolean",
+                  "criadoEm" : "OffsetDateTime",
+                  "criadoPor" : "String",
+                  "id" : "java.util.UUID",
+                  "modo" : {
+                    "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+                  },
+                  "motivo" : "String",
+                  "nivel" : {
+                    "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+                  },
+                  "numeroItem" : "Integer",
+                  "selo" : "String",
+                  "valorAjustado" : "BigDecimal",
+                  "valorCalculadoAtual" : "BigDecimal",
+                  "valorCalculadoNoAjuste" : "BigDecimal",
+                  "versao" : "long"
+                },
                 "cfop" : "String",
                 "cfopEfetivo" : "String",
                 "cfopEntrada" : "String",
@@ -7953,20 +8131,25 @@
                 "regras" : {
                   "array" : "java.util.UUID"
                 },
+                "selo" : "String",
                 "semRegraMotivo" : "String",
                 "tratamento" : "String",
                 "tratamentoLabel" : "String",
                 "valor" : "BigDecimal",
+                "valorCalculado" : "BigDecimal",
                 "variaveis" : {
                   "mapKey" : "String",
                   "mapValue" : "BigDecimal"
                 }
               }
             },
+            "itensAjustados" : "int",
             "maximo" : "BigDecimal",
             "minimo" : "BigDecimal",
+            "selo" : "String",
             "semRegra" : "boolean",
-            "valor" : "BigDecimal"
+            "valor" : "BigDecimal",
+            "valorCalculado" : "BigDecimal"
           },
           "cnpjEmitente" : "String",
           "conferido" : "boolean",
@@ -8031,9 +8214,53 @@
       "semCobranca" : {
         "array" : {
           "calculo" : {
+            "ajustado" : "boolean",
+            "ajuste" : {
+              "ajustadoEm" : "OffsetDateTime",
+              "ajustadoPor" : "String",
+              "calculoMudou" : "boolean",
+              "criadoEm" : "OffsetDateTime",
+              "criadoPor" : "String",
+              "id" : "java.util.UUID",
+              "modo" : {
+                "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+              },
+              "motivo" : "String",
+              "nivel" : {
+                "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+              },
+              "numeroItem" : "Integer",
+              "selo" : "String",
+              "valorAjustado" : "BigDecimal",
+              "valorCalculadoAtual" : "BigDecimal",
+              "valorCalculadoNoAjuste" : "BigDecimal",
+              "versao" : "long"
+            },
+            "calculoMudou" : "boolean",
             "conferido" : "boolean",
             "itens" : {
               "array" : {
+                "ajuste" : {
+                  "ajustadoEm" : "OffsetDateTime",
+                  "ajustadoPor" : "String",
+                  "calculoMudou" : "boolean",
+                  "criadoEm" : "OffsetDateTime",
+                  "criadoPor" : "String",
+                  "id" : "java.util.UUID",
+                  "modo" : {
+                    "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+                  },
+                  "motivo" : "String",
+                  "nivel" : {
+                    "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+                  },
+                  "numeroItem" : "Integer",
+                  "selo" : "String",
+                  "valorAjustado" : "BigDecimal",
+                  "valorCalculadoAtual" : "BigDecimal",
+                  "valorCalculadoNoAjuste" : "BigDecimal",
+                  "versao" : "long"
+                },
                 "cfop" : "String",
                 "cfopEfetivo" : "String",
                 "cfopEntrada" : "String",
@@ -8054,20 +8281,25 @@
                 "regras" : {
                   "array" : "java.util.UUID"
                 },
+                "selo" : "String",
                 "semRegraMotivo" : "String",
                 "tratamento" : "String",
                 "tratamentoLabel" : "String",
                 "valor" : "BigDecimal",
+                "valorCalculado" : "BigDecimal",
                 "variaveis" : {
                   "mapKey" : "String",
                   "mapValue" : "BigDecimal"
                 }
               }
             },
+            "itensAjustados" : "int",
             "maximo" : "BigDecimal",
             "minimo" : "BigDecimal",
+            "selo" : "String",
             "semRegra" : "boolean",
-            "valor" : "BigDecimal"
+            "valor" : "BigDecimal",
+            "valorCalculado" : "BigDecimal"
           },
           "cfopRetificado" : "boolean",
           "cfopTrocas" : {
@@ -8432,6 +8664,24 @@
     },
     "response" : {
       "report" : {
+        "ajustes" : {
+          "linhas" : {
+            "calculoMudou" : "int",
+            "diferenca" : "BigDecimal",
+            "icmsAjustado" : "BigDecimal",
+            "icmsCalculadoOriginal" : "BigDecimal",
+            "itens" : "int",
+            "notas" : "int"
+          },
+          "semCobranca" : {
+            "calculoMudou" : "int",
+            "diferenca" : "BigDecimal",
+            "icmsAjustado" : "BigDecimal",
+            "icmsCalculadoOriginal" : "BigDecimal",
+            "itens" : "int",
+            "notas" : "int"
+          }
+        },
         "cfopFilter" : {
           "cfops" : {
             "array" : "String"
@@ -8485,9 +8735,53 @@
         "lines" : {
           "array" : {
             "calculo" : {
+              "ajustado" : "boolean",
+              "ajuste" : {
+                "ajustadoEm" : "OffsetDateTime",
+                "ajustadoPor" : "String",
+                "calculoMudou" : "boolean",
+                "criadoEm" : "OffsetDateTime",
+                "criadoPor" : "String",
+                "id" : "java.util.UUID",
+                "modo" : {
+                  "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+                },
+                "motivo" : "String",
+                "nivel" : {
+                  "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+                },
+                "numeroItem" : "Integer",
+                "selo" : "String",
+                "valorAjustado" : "BigDecimal",
+                "valorCalculadoAtual" : "BigDecimal",
+                "valorCalculadoNoAjuste" : "BigDecimal",
+                "versao" : "long"
+              },
+              "calculoMudou" : "boolean",
               "conferido" : "boolean",
               "itens" : {
                 "array" : {
+                  "ajuste" : {
+                    "ajustadoEm" : "OffsetDateTime",
+                    "ajustadoPor" : "String",
+                    "calculoMudou" : "boolean",
+                    "criadoEm" : "OffsetDateTime",
+                    "criadoPor" : "String",
+                    "id" : "java.util.UUID",
+                    "modo" : {
+                      "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+                    },
+                    "motivo" : "String",
+                    "nivel" : {
+                      "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+                    },
+                    "numeroItem" : "Integer",
+                    "selo" : "String",
+                    "valorAjustado" : "BigDecimal",
+                    "valorCalculadoAtual" : "BigDecimal",
+                    "valorCalculadoNoAjuste" : "BigDecimal",
+                    "versao" : "long"
+                  },
                   "cfop" : "String",
                   "cfopEfetivo" : "String",
                   "cfopEntrada" : "String",
@@ -8508,20 +8802,25 @@
                   "regras" : {
                     "array" : "java.util.UUID"
                   },
+                  "selo" : "String",
                   "semRegraMotivo" : "String",
                   "tratamento" : "String",
                   "tratamentoLabel" : "String",
                   "valor" : "BigDecimal",
+                  "valorCalculado" : "BigDecimal",
                   "variaveis" : {
                     "mapKey" : "String",
                     "mapValue" : "BigDecimal"
                   }
                 }
               },
+              "itensAjustados" : "int",
               "maximo" : "BigDecimal",
               "minimo" : "BigDecimal",
+              "selo" : "String",
               "semRegra" : "boolean",
-              "valor" : "BigDecimal"
+              "valor" : "BigDecimal",
+              "valorCalculado" : "BigDecimal"
             },
             "cnpjEmitente" : "String",
             "conferido" : "boolean",
@@ -8586,9 +8885,53 @@
         "semCobranca" : {
           "array" : {
             "calculo" : {
+              "ajustado" : "boolean",
+              "ajuste" : {
+                "ajustadoEm" : "OffsetDateTime",
+                "ajustadoPor" : "String",
+                "calculoMudou" : "boolean",
+                "criadoEm" : "OffsetDateTime",
+                "criadoPor" : "String",
+                "id" : "java.util.UUID",
+                "modo" : {
+                  "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+                },
+                "motivo" : "String",
+                "nivel" : {
+                  "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+                },
+                "numeroItem" : "Integer",
+                "selo" : "String",
+                "valorAjustado" : "BigDecimal",
+                "valorCalculadoAtual" : "BigDecimal",
+                "valorCalculadoNoAjuste" : "BigDecimal",
+                "versao" : "long"
+              },
+              "calculoMudou" : "boolean",
               "conferido" : "boolean",
               "itens" : {
                 "array" : {
+                  "ajuste" : {
+                    "ajustadoEm" : "OffsetDateTime",
+                    "ajustadoPor" : "String",
+                    "calculoMudou" : "boolean",
+                    "criadoEm" : "OffsetDateTime",
+                    "criadoPor" : "String",
+                    "id" : "java.util.UUID",
+                    "modo" : {
+                      "enum" : [ "\"ZERAR\"", "\"VALOR\"" ]
+                    },
+                    "motivo" : "String",
+                    "nivel" : {
+                      "enum" : [ "\"NOTA\"", "\"ITEM\"" ]
+                    },
+                    "numeroItem" : "Integer",
+                    "selo" : "String",
+                    "valorAjustado" : "BigDecimal",
+                    "valorCalculadoAtual" : "BigDecimal",
+                    "valorCalculadoNoAjuste" : "BigDecimal",
+                    "versao" : "long"
+                  },
                   "cfop" : "String",
                   "cfopEfetivo" : "String",
                   "cfopEntrada" : "String",
@@ -8609,20 +8952,25 @@
                   "regras" : {
                     "array" : "java.util.UUID"
                   },
+                  "selo" : "String",
                   "semRegraMotivo" : "String",
                   "tratamento" : "String",
                   "tratamentoLabel" : "String",
                   "valor" : "BigDecimal",
+                  "valorCalculado" : "BigDecimal",
                   "variaveis" : {
                     "mapKey" : "String",
                     "mapValue" : "BigDecimal"
                   }
                 }
               },
+              "itensAjustados" : "int",
               "maximo" : "BigDecimal",
               "minimo" : "BigDecimal",
+              "selo" : "String",
               "semRegra" : "boolean",
-              "valor" : "BigDecimal"
+              "valor" : "BigDecimal",
+              "valorCalculado" : "BigDecimal"
             },
             "cfopRetificado" : "boolean",
             "cfopTrocas" : {

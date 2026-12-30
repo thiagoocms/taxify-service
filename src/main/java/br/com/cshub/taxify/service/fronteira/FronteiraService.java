@@ -7,6 +7,9 @@ import br.com.cshub.taxify.domain.company.StateRegistration;
 import br.com.cshub.taxify.domain.fronteira.EfiscoExtract;
 import br.com.cshub.taxify.domain.fronteira.EfiscoExtractNote;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
+import br.com.cshub.taxify.domain.fronteira.FronteiraAdjustment;
+import br.com.cshub.taxify.dto.fronteira.FronteiraAdjustmentDTOs;
+import br.com.cshub.taxify.repository.FronteiraAdjustmentRepository;
 import br.com.cshub.taxify.dto.fiscalxml.FiscalXmlSummaryDTO.DivergenceSummary;
 import br.com.cshub.taxify.dto.fronteira.FronteiraDTOs;
 import br.com.cshub.taxify.dto.fronteira.FronteiraDTOs.Flag;
@@ -47,6 +50,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -91,6 +95,7 @@ public class FronteiraService {
     private final br.com.cshub.taxify.integration.sieg.FiscalXmlFileStorage storage;
     private final CfopFilterValidation cfopFilterValidation;
     private final UfFilterValidation ufFilterValidation;
+    private final FronteiraAdjustmentRepository adjustmentRepository;
     /** America/Recife (ClockConfig): the current month when no period comes. */
     private final Clock clock;
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FronteiraService.class);
@@ -102,7 +107,9 @@ public class FronteiraService {
                             br.com.cshub.taxify.repository.ProductFiscalRuleRepository productRuleRepository,
                             CompanyValidation companyValidation, MessageService messageService, AuditorAware<String> auditorAware,
                             br.com.cshub.taxify.integration.sieg.FiscalXmlFileStorage storage,
-                            CfopFilterValidation cfopFilterValidation, UfFilterValidation ufFilterValidation, Clock clock) {
+                            CfopFilterValidation cfopFilterValidation, UfFilterValidation ufFilterValidation, Clock clock,
+                            FronteiraAdjustmentRepository adjustmentRepository) {
+        this.adjustmentRepository = adjustmentRepository;
         this.storage = storage;
         this.clock = clock;
         this.cfopFilterValidation = cfopFilterValidation;
@@ -387,25 +394,15 @@ public class FronteiraService {
     }
 
     MonthData loadMonth(Company company, YearMonth month) {
-        EfiscoExtract extract = extractRepository
-                .findByCompany_IdAndPeriodAndDeletedIsFalse(company.getId(), month.toString()).orElse(null);
+        EfiscoExtract extract = extractOf(company, month);
         List<EfiscoExtractNote> notes = extract == null ? List.of() : extract.getNotes();
-        if (extract != null) {
-            ruleService.ensureCargaLiquida(company, extract.getCredenciamentoInterno(), predominantRate(notes), extract.getExtractNumber());
-        }
 
         Map<String, GoodsInvoice> documents = documentsOf(company.getId(), notes);
         List<GoodsInvoice> entries = interstateEntries(company.getId(), month, new HashSet<>(documents.keySet()));
         List<GoodsInvoice> all = new ArrayList<>(documents.values());
         all.addAll(entries);
 
-        // the month's credenciamento, or - for the prévia - the latest one the company had
-        String credenciamento = extract != null ? extract.getCredenciamentoInterno()
-                : extractRepository.findByCompany_IdAndDeletedIsFalseOrderByPeriodDesc(company.getId()).stream()
-                        .map(EfiscoExtract::getCredenciamentoInterno).filter(java.util.Objects::nonNull).findFirst().orElse(null);
-        FronteiraCalculator.Context context = new FronteiraCalculator.Context(ruleService.rulesFor(company.getId()),
-                company.getTaxRegimeType() == TaxRegime.SIMPLES_NACIONAL, credenciamento,
-                br.com.cshub.taxify.domain.fiscalrule.ProductRules.of(productRuleRepository.findByCompany_IdAndDeletedIsFalse(company.getId())));
+        FronteiraCalculator.Context context = contextOf(company, extract, notes);
         Map<UUID, List<FiscalDocumentItem>> itemsByDocument = itemsOf(all);
         Map<UUID, FronteiraRuleDTOs.NoteCalc> calcs = new HashMap<>();
         for (GoodsInvoice document : all) {
@@ -415,6 +412,53 @@ public class FronteiraService {
             }
         }
         return new MonthData(extract, notes, documents, entries, all, context, itemsByDocument, calcs);
+    }
+
+    private EfiscoExtract extractOf(Company company, YearMonth month) {
+        return extractRepository.findByCompany_IdAndPeriodAndDeletedIsFalse(company.getId(), month.toString()).orElse(null);
+    }
+
+    /** The rules, the company's regime and the credenciamento the calculation of the month uses (the report and the adjustments alike). */
+    private FronteiraCalculator.Context contextOf(Company company, EfiscoExtract extract, List<EfiscoExtractNote> notes) {
+        if (extract != null) {
+            ruleService.ensureCargaLiquida(company, extract.getCredenciamentoInterno(), predominantRate(notes), extract.getExtractNumber());
+        }
+        // the month's credenciamento, or - for the prévia - the latest one the company had
+        String credenciamento = extract != null ? extract.getCredenciamentoInterno()
+                : extractRepository.findByCompany_IdAndDeletedIsFalseOrderByPeriodDesc(company.getId()).stream()
+                        .map(EfiscoExtract::getCredenciamentoInterno).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+        return new FronteiraCalculator.Context(ruleService.rulesFor(company.getId()),
+                company.getTaxRegimeType() == TaxRegime.SIMPLES_NACIONAL, credenciamento,
+                br.com.cshub.taxify.domain.fiscalrule.ProductRules.of(productRuleRepository.findByCompany_IdAndDeletedIsFalse(company.getId())));
+    }
+
+    /**
+     * A note of the period's report with Taxify's own calculation of it (no adjustment) - what "Ajustar ICMS" compares with (AJ-RN-01, 04).
+     * {@code calc} is null for a canceled note, which the report does not calculate.
+     */
+    record ReportedNote(GoodsInvoice document, FronteiraRuleDTOs.NoteCalc calc) {
+    }
+
+    /**
+     * AJ-RN-01: the note, if it is in the period's report - a line of the extract (same issuer CNPJ + number) or an interstate entry
+     * the extract does not charge - with the calculation of that note only, on the same context as the report's.
+     */
+    Optional<ReportedNote> reportedNote(Company company, YearMonth month, GoodsInvoice document) {
+        EfiscoExtract extract = extractOf(company, month);
+        List<EfiscoExtractNote> notes = extract == null ? List.of() : extract.getNotes();
+        Map<String, GoodsInvoice> documents = documentsOf(company.getId(), notes);
+        boolean inReport = documents.values().stream().anyMatch(found -> found.getId().equals(document.getId()))
+                || interstateEntries(company.getId(), month, new HashSet<>(documents.keySet())).stream()
+                .anyMatch(found -> found.getId().equals(document.getId()));
+        if (!inReport) {
+            return Optional.empty();
+        }
+        if (document.isCanceled()) {
+            return Optional.of(new ReportedNote(document, null));
+        }
+        FronteiraCalculator.Context context = contextOf(company, extract, notes);
+        List<FiscalDocumentItem> items = itemRepository.findByDocument_IdIn(List.of(document.getId()));
+        return Optional.of(new ReportedNote(document, toDto(FronteiraCalculator.calculate(document, items, context))));
     }
 
     /** The requested month ("2026-11"), or the latest imported one, or the current month when nothing was imported. */
@@ -444,7 +488,8 @@ public class FronteiraService {
         Map<String, GoodsInvoice> documents = data.documents();
         List<GoodsInvoice> entries = data.entries();
         List<GoodsInvoice> all = data.all();
-        Map<UUID, FronteiraRuleDTOs.NoteCalc> calcs = data.calcs();
+        Adjusted adjusted = applyAdjustments(company.getId(), month, data);
+        Map<UUID, FronteiraRuleDTOs.NoteCalc> calcs = adjusted.calcs();
         Map<UUID, NoteCfops> cfops = cfopsOf(all);
 
         List<FronteiraDTOs.Uncharged> uncharged = entries.stream()
@@ -458,7 +503,7 @@ public class FronteiraService {
                 .map(FronteiraRuleDTOs.NoteCalc::valor).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (extract == null) {
             return new FronteiraDTOs.Report(company.getId(), company.getName(), month.toString(), null, null,
-                    List.of(), uncharged, previa, periods);
+                    List.of(), uncharged, previa, periods).withAdjustments(adjusted.summary());
         }
 
         Map<UUID, DivergenceSummary> divergences = divergenceService.summarize(company.getId(), documents.values());
@@ -517,7 +562,42 @@ public class FronteiraService {
                 tally.cobradoAMenos, tally.confere, tally.aMais, tally.aMenos, tally.notCalculated, tally.withoutRule,
                 tally.pendentes, tally.toReview, tally.icmsDevido.subtract(tally.cobradoAMais));
         return new FronteiraDTOs.Report(company.getId(), company.getName(), month.toString(), toDto(extract), summary,
-                lines, uncharged, previa, periods);
+                lines, uncharged, previa, periods).withAdjustments(adjusted.summary());
+    }
+
+    private record Adjusted(Map<UUID, FronteiraRuleDTOs.NoteCalc> calcs, FronteiraAdjustmentDTOs.AdjustmentSummary summary) {
+    }
+
+    /**
+     * AJ-RN-13: the month's manual adjustments (one query) laid over the calculation of each note, before the lines, the entries
+     * and the totals are built. An adjustment of a note that is no longer in the report (or is canceled) is left out, kept in the
+     * database, and comes back with the note.
+     */
+    private Adjusted applyAdjustments(UUID companyId, YearMonth month, MonthData data) {
+        List<FronteiraAdjustment> adjustments = adjustmentRepository.findOfPeriod(companyId, month.toString());
+        if (adjustments.isEmpty()) {
+            return new Adjusted(data.calcs(), FronteiraAdjustmentDTOs.AdjustmentSummary.EMPTY);
+        }
+        Map<UUID, List<FronteiraAdjustment>> byDocument = new HashMap<>();
+        adjustments.forEach(adjustment -> byDocument.computeIfAbsent(adjustment.getDocumentId(), id -> new ArrayList<>()).add(adjustment));
+        Set<UUID> charged = new HashSet<>();
+        data.documents().values().forEach(document -> charged.add(document.getId()));
+        Map<UUID, FronteiraRuleDTOs.NoteCalc> calcs = new HashMap<>(data.calcs());
+        FronteiraAdjustments.Totals onLines = new FronteiraAdjustments.Totals();
+        FronteiraAdjustments.Totals onEntries = new FronteiraAdjustments.Totals();
+        int applied = 0;
+        for (Map.Entry<UUID, List<FronteiraAdjustment>> entry : byDocument.entrySet()) {
+            Optional<FronteiraAdjustments.Applied> result = FronteiraAdjustments.apply(calcs.get(entry.getKey()), entry.getValue());
+            if (result.isPresent()) {
+                calcs.put(entry.getKey(), result.get().calc());
+                (charged.contains(entry.getKey()) ? onLines : onEntries).add(result.get());
+                applied += entry.getValue().size();
+            }
+        }
+        if (log.isDebugEnabled()) {
+            log.debug("fronteira: {} ajuste(s) aplicado(s), company {}, period {}", applied, companyId, month);
+        }
+        return new Adjusted(calcs, new FronteiraAdjustmentDTOs.AdjustmentSummary(onLines.build(), onEntries.build()));
     }
 
     /** The charge against the calculation's range: rounding differences up to {@link #CALC_TOLERANCE} confer. */
@@ -874,7 +954,7 @@ public class FronteiraService {
         return requestedPeriod == null || requestedPeriod.isBlank() ? YearMonth.now(clock) : month(requestedPeriod);
     }
 
-    private Company company(String companyId) {
+    Company company(String companyId) {
         try {
             return companyValidation.checkExist(UUID.fromString(companyId.strip()));
         } catch (IllegalArgumentException | NullPointerException e) {
@@ -882,7 +962,7 @@ public class FronteiraService {
         }
     }
 
-    private YearMonth month(String requestedPeriod) {
+    YearMonth month(String requestedPeriod) {
         try {
             return YearMonth.parse(requestedPeriod.strip());
         } catch (DateTimeParseException e) {

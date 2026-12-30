@@ -42,21 +42,53 @@ public final class FronteiraRuleDTOs {
                                Map<String, BigDecimal> valores, boolean exemplo) {
     }
 
-    /** One item's calculation, with its memory. */
+    /**
+     * One item's calculation, with its memory. With a manual adjustment (spec 2026-12-30) {@code valor}, {@code minimo},
+     * {@code maximo} and {@code conferido} are the adjusted ones, {@code valorCalculado} is Taxify's own (null without a rule),
+     * {@code ajuste} the adjustment and {@code selo} its label; the memory stays the original calculation's.
+     */
     public record ItemCalc(int numeroItem, String codigo, String descricao, String ncm, String cfop, String tratamento,
                            String tratamentoLabel, BigDecimal partida, BigDecimal valor, BigDecimal minimo, BigDecimal maximo,
                            boolean conferido, List<UUID> regras, List<String> memoria, String semRegraMotivo,
                            Map<String, BigDecimal> variaveis, String cfopEfetivo, String cfopEntrada, String cfopOrigem,
-                           String cfopOrigemLabel, boolean cfopRetificado) {
+                           String cfopOrigemLabel, boolean cfopRetificado,
+                           BigDecimal valorCalculado, FronteiraAdjustmentDTOs.Adjustment ajuste, String selo) {
+
+        /** Without an adjustment: {@code valorCalculado} is {@code valor}, or null on an item without a rule. */
+        public ItemCalc(int numeroItem, String codigo, String descricao, String ncm, String cfop, String tratamento,
+                        String tratamentoLabel, BigDecimal partida, BigDecimal valor, BigDecimal minimo, BigDecimal maximo,
+                        boolean conferido, List<UUID> regras, List<String> memoria, String semRegraMotivo,
+                        Map<String, BigDecimal> variaveis, String cfopEfetivo, String cfopEntrada, String cfopOrigem,
+                        String cfopOrigemLabel, boolean cfopRetificado) {
+            this(numeroItem, codigo, descricao, ncm, cfop, tratamento, tratamentoLabel, partida, valor, minimo, maximo, conferido,
+                    regras, memoria, semRegraMotivo, variaveis, cfopEfetivo, cfopEntrada, cfopOrigem, cfopOrigemLabel, cfopRetificado,
+                    NO_RULE.equals(tratamento) ? null : valor, null, null);
+        }
     }
+
+    /** {@code ItemCalc.tratamento} of an item no rule of the table reaches. */
+    public static final String NO_RULE = "SEM_REGRA";
 
     /**
      * Taxify's ICMS antecipado of a note: {@code valor} by the method expected to be SEFAZ's, {@code minimo}/
      * {@code maximo} the range over the rounding methods. {@code conferido} false when a rule used is still
      * "a conferir"; {@code semRegra} when some item has no rule (its value is left out).
+     *
+     * <p>Manual adjustment (spec 2026-12-30): {@code valor}, {@code minimo}, {@code maximo}, {@code conferido} and
+     * {@code semRegra} are with it; {@code valorCalculado} is Taxify's own calculation of the whole note (null without a
+     * rule), {@code ajuste} the adjustment of the whole note (null for none or for one of the items), {@code ajustado} any
+     * adjustment of the note, {@code itensAjustados} how many items have their own, {@code selo} the label of the line.
      */
     public record NoteCalc(BigDecimal valor, BigDecimal minimo, BigDecimal maximo, boolean conferido, boolean semRegra,
-                           List<ItemCalc> itens) {
+                           List<ItemCalc> itens,
+                           BigDecimal valorCalculado, FronteiraAdjustmentDTOs.Adjustment ajuste, boolean ajustado, int itensAjustados,
+                           String selo, boolean calculoMudou) {
+
+        /** Without an adjustment. */
+        public NoteCalc(BigDecimal valor, BigDecimal minimo, BigDecimal maximo, boolean conferido, boolean semRegra,
+                        List<ItemCalc> itens) {
+            this(valor, minimo, maximo, conferido, semRegra, itens, semRegra ? null : valor, null, false, 0, null, false);
+        }
     }
 
     /** One CFOP of the month the rule could name: the supplier's ({@code FORNECEDOR}) or an entry one ({@code ENTRADA}) and how many items have it. */

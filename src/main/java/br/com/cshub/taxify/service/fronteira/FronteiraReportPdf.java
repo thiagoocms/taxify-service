@@ -1,7 +1,9 @@
 package br.com.cshub.taxify.service.fronteira;
 
 import br.com.cshub.taxify.common.time.DisplayTime;
+import br.com.cshub.taxify.common.CsvCells;
 import br.com.cshub.taxify.domain.fronteira.FronteiraRule;
+import br.com.cshub.taxify.dto.fronteira.FronteiraAdjustmentDTOs;
 import br.com.cshub.taxify.dto.fronteira.FronteiraDTOs;
 import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs;
 import com.lowagie.text.Document;
@@ -24,6 +26,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -150,6 +153,7 @@ public final class FronteiraReportPdf {
         if (s.semRegra() + s.pendentes() > 0) {
             notes.add(s.semRegra() + " nota(s) sem regra e " + s.pendentes() + " pendente(s) (sem o XML completo) ficam pelo valor cobrado.");
         }
+        notes.addAll(adjustmentNotes(report));
         for (String note : notes) {
             document.add(new Paragraph("• " + note, TEXT));
         }
@@ -181,6 +185,8 @@ public final class FronteiraReportPdf {
                     money(line.icmsDevido()), calcValue(line), money(line.diferenca()), result(line), calculation(line, rules)});
         }
         table(document, new float[]{1.5f, 0.8f, 2.6f, 0.45f, 1, 1, 1, 1, 1.2f, 3.6f}, rows, Set.of(4, 5, 6, 7), highlighted);
+
+        adjustmentsSection(document, report);
 
         Map<UUID, RuleInfo> used = usedRules(report, rules);
         if (!used.isEmpty()) {
@@ -256,7 +262,8 @@ public final class FronteiraReportPdf {
 
     public static byte[] csv(FronteiraDTOs.Report report, String companyDocument, Map<UUID, RuleInfo> rules) {
         StringBuilder csv = new StringBuilder("﻿Empresa;CNPJ;Período;Registro;NF;Data de passagem;UF;CNPJ do fornecedor;Fornecedor;"
-                + "Valor da NF;Cobrado no e-Fisco;Cálculo do Taxify;Diferença;Resultado;Cálculo usado;Regras;Regra a conferir\n");
+                + "Valor da NF;Cobrado no e-Fisco;Cálculo do Taxify;Diferença;Resultado;Cálculo usado;Regras;Regra a conferir;"
+                + "Cálculo original do Taxify;Ajuste manual;Motivo do ajuste;Ajustado por;Ajustado em;Cálculo mudou desde o ajuste\n");
         for (FronteiraDTOs.Line line : report.lines()) {
             FronteiraRuleDTOs.NoteCalc calc = line.calculo();
             csv.append(String.join(";", cell(report.companyName()), cell(companyDocument), report.periodo(),
@@ -265,7 +272,7 @@ public final class FronteiraReportPdf {
                     number(line.valorNota()), number(line.icmsDevido()),
                     calc == null || calc.semRegra() ? "" : number(calc.valor()), number(line.diferenca()),
                     result(line), cell(treatments(line)), cell(ruleLabels(line, rules)),
-                    line.conferido() ? "não" : "sim")).append('\n');
+                    line.conferido() ? "não" : "sim", String.join(";", adjustmentCells(calc)))).append('\n');
         }
         return csv.toString().getBytes(StandardCharsets.UTF_8);
     }
@@ -285,6 +292,115 @@ public final class FronteiraReportPdf {
 
     // ---------------------------------------------------------------- lines
 
+    // ---------------------------------------------------------------- manual ICMS adjustments (spec 2026-12-30, AJ-RN-23, 24)
+
+    /** One adjustment of the report, with the line it belongs to. */
+    private record AdjustmentRow(FronteiraDTOs.Line line, String item, FronteiraAdjustmentDTOs.Adjustment adjustment) {
+    }
+
+    /** AJ-RN-23: "Ajustado manualmente: motivo" (the note) or "Item n ajustado: motivo" (each item) - the start of "Cálculo usado". */
+    static String adjustmentReasons(FronteiraRuleDTOs.NoteCalc calc) {
+        if (calc == null || !calc.ajustado()) {
+            return "";
+        }
+        if (calc.ajuste() != null) {
+            return "Ajustado manualmente: " + oneLine(calc.ajuste().motivo());
+        }
+        List<String> reasons = new ArrayList<>();
+        for (FronteiraRuleDTOs.ItemCalc item : calc.itens()) {
+            if (item.ajuste() != null) {
+                reasons.add("Item " + item.numeroItem() + " ajustado: " + oneLine(item.ajuste().motivo()));
+            }
+        }
+        return String.join(" | ", reasons);
+    }
+
+    private static List<AdjustmentRow> adjustmentRows(FronteiraDTOs.Report report) {
+        List<AdjustmentRow> rows = new ArrayList<>();
+        for (FronteiraDTOs.Line line : report.lines()) {
+            FronteiraRuleDTOs.NoteCalc calc = line.calculo();
+            if (calc == null || !calc.ajustado()) {
+                continue;
+            }
+            if (calc.ajuste() != null) {
+                rows.add(new AdjustmentRow(line, "nota", calc.ajuste()));
+            }
+            calc.itens().stream().filter(item -> item.ajuste() != null)
+                    .forEach(item -> rows.add(new AdjustmentRow(line, String.valueOf(item.numeroItem()), item.ajuste())));
+        }
+        return rows;
+    }
+
+    /** The summary lines about the adjustments - none when the month has no adjustment. */
+    private static List<String> adjustmentNotes(FronteiraDTOs.Report report) {
+        FronteiraAdjustmentDTOs.AdjustmentTotals totals = report.ajustes() == null ? null : report.ajustes().linhas();
+        if (totals == null || totals.notas() == 0) {
+            return List.of();
+        }
+        List<String> notes = new ArrayList<>();
+        notes.add("Ajustes manuais: " + totals.notas() + " nota(s), cálculo do Taxify " + money(totals.icmsCalculadoOriginal())
+                + " -> ajustado " + money(totals.icmsAjustado()) + " (diferença " + money(totals.diferenca()) + ").");
+        if (totals.calculoMudou() > 0) {
+            notes.add(totals.calculoMudou() + " ajuste(s) com cálculo alterado depois do ajuste - confira.");
+        }
+        return notes;
+    }
+
+    private static void adjustmentsSection(Document document, FronteiraDTOs.Report report) {
+        List<AdjustmentRow> adjustments = adjustmentRows(report);
+        if (adjustments.isEmpty()) {
+            return;
+        }
+        section(document, "Ajustes manuais (" + adjustments.size() + ")");
+        List<String[]> rows = new ArrayList<>();
+        rows.add(new String[]{"Registro", "NF", "Item", "Cálculo do Taxify", "Ajustado", "Motivo", "Por", "Em (Recife)"});
+        for (AdjustmentRow row : adjustments) {
+            FronteiraAdjustmentDTOs.Adjustment adjustment = row.adjustment();
+            String changed = adjustment.calculoMudou() ? "\ncálculo mudou: era " + money(adjustment.valorCalculadoNoAjuste())
+                    + ", agora " + (adjustment.valorCalculadoAtual() == null ? "sem regra" : money(adjustment.valorCalculadoAtual())) : "";
+            rows.add(new String[]{row.line().registro(), row.line().numeroNota(), row.item(),
+                    money(adjustment.valorCalculadoNoAjuste()) + changed, money(adjustment.valorAjustado()), adjustment.motivo(),
+                    adjustment.ajustadoPor(), recife(adjustment.ajustadoEm())});
+        }
+        table(document, new float[]{1.5f, 0.8f, 0.6f, 1.8f, 1.1f, 4.2f, 1.6f, 1.3f}, rows, Set.of(3, 4), Set.of());
+    }
+
+    /** AJ-RN-24: the six columns at the end of the line of the CSV - empty when the note has no adjustment. */
+    private static List<String> adjustmentCells(FronteiraRuleDTOs.NoteCalc calc) {
+        if (calc == null || !calc.ajustado()) {
+            return List.of("", "", "", "", "", "");
+        }
+        List<FronteiraAdjustmentDTOs.Adjustment> own = new ArrayList<>();
+        List<String> items = new ArrayList<>();
+        List<String> reasons = new ArrayList<>();
+        if (calc.ajuste() != null) {
+            own.add(calc.ajuste());
+            reasons.add(calc.ajuste().motivo());
+        }
+        for (FronteiraRuleDTOs.ItemCalc item : calc.itens()) {
+            if (item.ajuste() != null) {
+                own.add(item.ajuste());
+                items.add(String.valueOf(item.numeroItem()));
+                reasons.add("Item " + item.numeroItem() + ": " + item.ajuste().motivo());
+            }
+        }
+        String by = String.join("; ", own.stream().map(FronteiraAdjustmentDTOs.Adjustment::ajustadoPor)
+                .filter(Objects::nonNull).distinct().toList());
+        String at = recife(own.stream().map(FronteiraAdjustmentDTOs.Adjustment::ajustadoEm).filter(Objects::nonNull)
+                .max(Comparator.naturalOrder()).orElse(null));
+        return List.of(number(calc.valorCalculado()), calc.ajuste() != null ? "nota" : "itens " + String.join(", ", items),
+                cell(CsvCells.safe(String.join(" | ", reasons))), cell(CsvCells.safe(by)), at.equals("-") ? "" : at,
+                calc.calculoMudou() ? "sim" : "não");
+    }
+
+    private static String recife(java.time.LocalDateTime utc) {
+        return utc == null ? "-" : DisplayTime.utcToRecife(utc).format(DAY_TIME);
+    }
+
+    private static String oneLine(String text) {
+        return text == null ? "" : text.replaceAll("\\s*\\R\\s*", " ").strip();
+    }
+
     static String supplier(FronteiraDTOs.Line line) {
         String name = line.nota() == null ? null : line.nota().emitenteNome();
         return name == null ? text(line.cnpjEmitente()) : name;
@@ -292,16 +408,19 @@ public final class FronteiraReportPdf {
 
     private static String calcValue(FronteiraDTOs.Line line) {
         FronteiraRuleDTOs.NoteCalc calc = line.calculo();
-        return calc == null || calc.semRegra() ? "-" : money(calc.valor());
+        if (calc == null || (calc.semRegra() && !calc.ajustado())) {
+            return "-";
+        }
+        return money(calc.valor()) + (calc.ajustado() ? " (ajustado)" : "");
     }
 
     private static String calculation(FronteiraDTOs.Line line, Map<UUID, RuleInfo> rules) {
         String treatments = treatments(line);
         String labels = ruleLabels(line, rules);
-        if (treatments.isEmpty()) {
-            return "-";
-        }
-        return labels.isEmpty() || labels.equals(treatments) ? treatments : treatments + " · " + labels;
+        String used = treatments.isEmpty() ? "-"
+                : labels.isEmpty() || labels.equals(treatments) ? treatments : treatments + " · " + labels;
+        String adjustment = adjustmentReasons(line.calculo());
+        return adjustment.isEmpty() ? used : adjustment + (used.equals("-") ? "" : " · " + used);
     }
 
     static String treatments(FronteiraDTOs.Line line) {

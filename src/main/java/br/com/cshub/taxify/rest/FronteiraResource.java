@@ -2,12 +2,14 @@ package br.com.cshub.taxify.rest;
 
 import br.com.cshub.taxify.security.ReadOnlyOperation;
 import br.com.cshub.taxify.constants.AppConstants;
+import br.com.cshub.taxify.dto.fronteira.FronteiraAdjustmentDTOs;
 import br.com.cshub.taxify.dto.fronteira.FronteiraDTOs;
 import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs;
 import br.com.cshub.taxify.enumerated.Permission;
 import br.com.cshub.taxify.security.RequiresPermission;
 import br.com.cshub.taxify.service.fronteira.EfiscoMemoryService;
 import br.com.cshub.taxify.service.fronteira.EfiscoSyncService;
+import br.com.cshub.taxify.service.fronteira.FronteiraAdjustmentService;
 import br.com.cshub.taxify.service.fronteira.FronteiraRuleItemsService;
 import br.com.cshub.taxify.service.fronteira.FronteiraRuleService;
 import br.com.cshub.taxify.service.fronteira.FronteiraService;
@@ -39,9 +41,12 @@ public class FronteiraResource {
     private final FronteiraRuleItemsService ruleItemsService;
     private final EfiscoSyncService efiscoSyncService;
     private final EfiscoMemoryService efiscoMemoryService;
+    private final FronteiraAdjustmentService adjustmentService;
 
     public FronteiraResource(FronteiraService service, FronteiraRuleService ruleService, EfiscoSyncService efiscoSyncService,
-                             EfiscoMemoryService efiscoMemoryService, FronteiraRuleItemsService ruleItemsService) {
+                             EfiscoMemoryService efiscoMemoryService, FronteiraRuleItemsService ruleItemsService,
+                             FronteiraAdjustmentService adjustmentService) {
+        this.adjustmentService = adjustmentService;
         this.ruleItemsService = ruleItemsService;
         this.service = service;
         this.ruleService = ruleService;
@@ -159,6 +164,31 @@ public class FronteiraResource {
     public ResponseEntity<FronteiraDTOs.Report> importExtract(@RequestParam String companyId,
                                                               @RequestParam("file") MultipartFile file) throws IOException {
         return ResponseEntity.ok(service.importExtract(companyId, file.getOriginalFilename(), file.getBytes()));
+    }
+
+    // ---------------------------------------------------------------- manual ICMS adjustments (spec 2026-12-30)
+
+    /** "Ajustar ICMS": creates ({@code versao} null) or changes the adjustment of a note or an item, with the reason. Never a rule. */
+    @RequiresPermission(Permission.INVOICES_AUDIT)
+    @PutMapping("/ajustes")
+    public ResponseEntity<FronteiraAdjustmentDTOs.Adjustment> saveAdjustment(@RequestBody FronteiraAdjustmentDTOs.AdjustmentInput input) {
+        return ResponseEntity.ok(adjustmentService.save(input));
+    }
+
+    /** "Desfazer ajuste": removes it ({@code versao} = the one stored); the trail stays. */
+    @RequiresPermission(Permission.INVOICES_AUDIT)
+    @DeleteMapping("/ajustes/{id}")
+    public ResponseEntity<Void> undoAdjustment(@PathVariable String id, @RequestParam String companyId, @RequestParam("versao") Long version) {
+        adjustmentService.undo(companyId, id, version);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** The trail of a note in a period, newest first. */
+    @GetMapping("/ajustes/historico")
+    public ResponseEntity<List<FronteiraAdjustmentDTOs.AdjustmentEvent>> adjustmentHistory(@RequestParam String companyId,
+                                                                                           @RequestParam("periodo") String period,
+                                                                                           @RequestParam String documentId) {
+        return ResponseEntity.ok(adjustmentService.history(companyId, period, documentId));
     }
 
     // ---------------------------------------------------------------- table and formulas

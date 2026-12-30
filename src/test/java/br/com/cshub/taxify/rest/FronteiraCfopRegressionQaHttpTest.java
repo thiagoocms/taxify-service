@@ -42,7 +42,9 @@ class FronteiraCfopRegressionQaHttpTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 28, 9, 0);
     private static final String BASELINE = "src/test/resources/qa/fronteira-cfop-regression-baseline.json";
-    private static final List<String> ADDED_FIELDS = List.of("cfopEfetivo", "cfopEntrada", "cfopOrigem", "cfopOrigemLabel", "cfopRetificado", "cfopTrocas");
+    private static final List<String> ADDED_FIELDS = List.of("cfopEfetivo", "cfopEntrada", "cfopOrigem", "cfopOrigemLabel", "cfopRetificado", "cfopTrocas",
+            // spec 2026-12-30 (Ajustar ICMS): fields added with null/zero values when nothing is adjusted
+            "valorCalculado", "ajuste", "ajustado", "itensAjustados", "selo", "calculoMudou", "ajustes");
     private static final Pattern UUID_PATTERN = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
     @LocalServerPort

@@ -5,7 +5,9 @@ import br.com.cshub.taxify.common.InListChunks;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
 import br.com.cshub.taxify.enumerated.RetrievalMode;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -67,6 +69,14 @@ public interface GoodsInvoiceRepository extends AbstractJpaRepository<GoodsInvoi
     @Query("select count(d) > 0 from GoodsInvoice d where d.company.id = :companyId and d.issueDate >= :from and d.issueDate < :to" + SIDE)
     boolean existsIssuedBetween(@Param("companyId") UUID companyId, @Param("issued") boolean issued,
                                 @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /**
+     * Fronteira PE, "Ajustar ICMS" (AJ-RN-09): the note of the company, locked ({@code SELECT ... FOR UPDATE}) until the end of the
+     * transaction - every write of an adjustment of that note, on any instance, goes one after the other.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select d from GoodsInvoice d where d.id = :id and d.company.id = :companyId and d.deleted = false")
+    Optional<GoodsInvoice> findForUpdate(@Param("id") UUID id, @Param("companyId") UUID companyId);
 
     /** Fronteira PE: the notes an e-Fisco extract lists, found by issuer CNPJ + number (the extract has no access key). */
     @Query("select d from GoodsInvoice d where d.company.id = :companyId and d.deleted = false"

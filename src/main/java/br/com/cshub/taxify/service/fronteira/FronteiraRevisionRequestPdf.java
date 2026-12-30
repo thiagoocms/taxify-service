@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.fronteira;
 
+import br.com.cshub.taxify.dto.fronteira.FronteiraAdjustmentDTOs;
 import br.com.cshub.taxify.dto.fronteira.FronteiraDTOs;
 import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs;
 import com.lowagie.text.Document;
@@ -40,6 +41,8 @@ public final class FronteiraRevisionRequestPdf {
     static final String DRAFT_NOTE = "Rascunho gerado pelo Taxify - confira os valores e o enquadramento antes de protocolar.";
     static final String UNCHECKED_WARNING = "Há regra(s) ainda \"a conferir\" pelo time fiscal no cálculo de %d nota(s) "
             + "(marcadas abaixo) - confira o enquadramento delas antes de protocolar.";
+    static final String ADJUSTED_WARNING = "Há %d nota(s) com ICMS ajustado manualmente (marcadas abaixo) - confira o motivo antes de protocolar.";
+    static final String ADJUSTED_SCENARIO = "Ajuste manual do ICMS";
     static final String NO_BASIS = "[fundamento não informado na regra - informe antes de protocolar]";
 
     private static final Locale PT_BR = Locale.of("pt", "BR");
@@ -67,14 +70,14 @@ public final class FronteiraRevisionRequestPdf {
 
     /** One note to revise, with what the draft says about it. */
     public record Item(FronteiraDTOs.Line line, String cenario, List<String> legalBases, boolean ruleToReview,
-                       List<String> memoria) {
+                       List<String> memoria, boolean adjusted) {
     }
 
     /** The draft's content - the same for the PDF and the text. */
     public record Draft(String legalName, String cnpj, String stateRegistration, String cidade, String period,
                         String extractNumber, String revenueCode, LocalDate dueOn, BigDecimal extractAmount,
                         List<Item> itens, BigDecimal chargedOnInvoices, BigDecimal dueOnInvoices, BigDecimal contestado,
-                        BigDecimal extractAfterRevision, int toReview, LocalDate data) {
+                        BigDecimal extractAfterRevision, int toReview, int adjusted, LocalDate data) {
     }
 
     /** The extract has notes charged beyond Taxify's calculation - otherwise there is nothing to ask. */
@@ -98,6 +101,7 @@ public final class FronteiraRevisionRequestPdf {
         BigDecimal due = BigDecimal.ZERO;
         BigDecimal contested = BigDecimal.ZERO;
         int unchecked = 0;
+        int adjusted = 0;
         for (FronteiraDTOs.Line line : report.lines()) {
             if (!toRevise(line)) {
                 continue;
@@ -107,7 +111,9 @@ public final class FronteiraRevisionRequestPdf {
             charged = charged.add(line.icmsDevido());
             due = due.add(line.calculo().valor());
             contested = contested.add(line.diferenca());
-            items.add(new Item(line, scenario(line, rules), basis(line, rules), toReview, memory(line)));
+            boolean manual = line.calculo().ajustado();
+            adjusted += manual ? 1 : 0;
+            items.add(new Item(line, scenarioWithAdjustment(line, rules), basis(line, rules), toReview, memory(line), manual));
         }
         BigDecimal extractValue = extract.icmsARecolher() != null ? extract.icmsARecolher()
                 : report.summary() == null ? charged : report.summary().icmsDevido();
@@ -115,7 +121,7 @@ public final class FronteiraRevisionRequestPdf {
         String ie = firstNonBlank(extract.inscricaoEstadual(), taxpayer == null ? null : taxpayer.stateRegistration());
         return new Draft(name, taxpayer == null ? null : cnpj(taxpayer.cnpj()), ie, taxpayer == null ? null : blankToNull(taxpayer.cidade()),
                 report.periodo(), extract.numeroExtrato(), extract.codigoReceita(), extract.dataVencimento(), extractValue,
-                List.copyOf(items), charged, due, contested, extractValue.subtract(contested), unchecked, today);
+                List.copyOf(items), charged, due, contested, extractValue.subtract(contested), unchecked, adjusted, today);
     }
 
     // ---------------------------------------------------------------- PDF
@@ -127,11 +133,11 @@ public final class FronteiraRevisionRequestPdf {
         document.open();
         document.add(new Paragraph("Pedido de revisão do ICMS antecipado (Fronteira PE) - RASCUNHO", TITLE));
         document.add(new Paragraph(DRAFT_NOTE, SMALL));
-        if (d.toReview() > 0) {
+        for (String warning : warnings(d)) {
             PdfPTable box = new PdfPTable(1);
             box.setWidthPercentage(100);
             box.setSpacingBefore(6);
-            PdfPCell cell = new PdfPCell(new Phrase("Atenção: " + UNCHECKED_WARNING.formatted(d.toReview()), WARNING));
+            PdfPCell cell = new PdfPCell(new Phrase("Atenção: " + warning, WARNING));
             cell.setBackgroundColor(WARNING_BG);
             cell.setBorderColor(new Color(240, 200, 150));
             cell.setPadding(6);
@@ -180,7 +186,7 @@ public final class FronteiraRevisionRequestPdf {
         }
         for (Item item : d.itens()) {
             FronteiraDTOs.Line line = item.line();
-            Color background = item.ruleToReview() ? WARNING_BG : null;
+            Color background = item.ruleToReview() || item.adjusted() ? WARNING_BG : null;
             cell(table, noteRef(line, true), background, false);
             cell(table, supplier(line), background, false);
             cell(table, line.uf(), background, false);
@@ -188,10 +194,11 @@ public final class FronteiraRevisionRequestPdf {
             cell(table, money(line.icmsDevido()), background, true);
             cell(table, money(line.calculo().valor()), background, true);
             cell(table, money(line.diferenca()), background, true);
-            cell(table, item.cenario() + (item.ruleToReview() ? "\nREGRA A CONFERIR" : ""), background, false);
+            cell(table, item.cenario() + (item.ruleToReview() ? "\nREGRA A CONFERIR" : "") + (item.adjusted() ? "\nAJUSTE MANUAL" : ""),
+                    background, false);
             cell(table, item.legalBases().isEmpty() ? NO_BASIS : String.join("\n", item.legalBases()), background, false);
             if (!item.memoria().isEmpty()) {
-                PdfPCell memory = new PdfPCell(new Phrase("Memória de cálculo (Taxify): " + String.join("  ·  ", item.memoria()), SMALL));
+                PdfPCell memory = new PdfPCell(new Phrase(pdfSafe("Memória de cálculo (Taxify): " + String.join("  ·  ", item.memoria())), SMALL));
                 memory.setColspan(widths.length);
                 memory.setBackgroundColor(MEMORY_BG);
                 memory.setPadding(3);
@@ -244,8 +251,8 @@ public final class FronteiraRevisionRequestPdf {
         StringBuilder t = new StringBuilder();
         t.append("PEDIDO DE REVISÃO DO ICMS ANTECIPADO (FRONTEIRA PE) - RASCUNHO\n");
         t.append(DRAFT_NOTE).append("\n");
-        if (d.toReview() > 0) {
-            t.append("ATENÇÃO: ").append(UNCHECKED_WARNING.formatted(d.toReview())).append("\n");
+        for (String warning : warnings(d)) {
+            t.append("ATENÇÃO: ").append(warning).append("\n");
         }
         t.append("\nÀ SEFAZ-PE, pelo e-Fisco - serviço: ").append(SERVICE_PLACEHOLDER).append("\n\n");
         t.append("Contribuinte: ").append(text(d.legalName())).append("\n");
@@ -263,7 +270,8 @@ public final class FronteiraRevisionRequestPdf {
         int index = 1;
         for (Item item : d.itens()) {
             FronteiraDTOs.Line line = item.line();
-            t.append("\n").append(index++).append(". ").append(noteRef(line, false)).append(item.ruleToReview() ? " [REGRA A CONFERIR]" : "").append("\n");
+            t.append("\n").append(index++).append(". ").append(noteRef(line, false)).append(item.ruleToReview() ? " [REGRA A CONFERIR]" : "")
+                    .append(item.adjusted() ? " [AJUSTE MANUAL]" : "").append("\n");
             t.append("   Fornecedor: ").append(supplier(line)).append(line.uf() == null ? "" : " (" + line.uf() + ")").append("\n");
             t.append("   Valor da NF ").append(money(line.valorNota())).append(" - cobrado ").append(money(line.icmsDevido()))
                     .append(" - calculado ").append(money(line.calculo().valor())).append(" - diferença ")
@@ -285,6 +293,17 @@ public final class FronteiraRevisionRequestPdf {
     }
 
     // ---------------------------------------------------------------- content
+
+    private static List<String> warnings(Draft d) {
+        List<String> warnings = new ArrayList<>();
+        if (d.toReview() > 0) {
+            warnings.add(UNCHECKED_WARNING.formatted(d.toReview()));
+        }
+        if (d.adjusted() > 0) {
+            warnings.add(ADJUSTED_WARNING.formatted(d.adjusted()));
+        }
+        return warnings;
+    }
 
     private static String request(Draft d) {
         return "O contribuinte acima requer a revisão do ICMS antecipado cobrado no extrato nº " + text(d.extractNumber())
@@ -320,9 +339,26 @@ public final class FronteiraRevisionRequestPdf {
         return names.isEmpty() ? treatments : names.startsWith(treatments) ? names : treatments + " - " + names;
     }
 
+    /** AJ-RN-25: the scenario of the note, or "Ajuste manual do ICMS" when the whole note was adjusted. */
+    static String scenarioWithAdjustment(FronteiraDTOs.Line line, Map<UUID, FronteiraReportPdf.RuleInfo> rules) {
+        FronteiraRuleDTOs.NoteCalc calc = line.calculo();
+        if (calc.ajuste() != null) {
+            return ADJUSTED_SCENARIO;
+        }
+        String scenario = scenario(line, rules);
+        List<String> numbers = calc.itens().stream().filter(item -> item.ajuste() != null).map(item -> String.valueOf(item.numeroItem())).toList();
+        return numbers.isEmpty() ? scenario : scenario + " · item(ns) " + String.join(", ", numbers) + " com ajuste manual";
+    }
+
     /** The basis the rules used bring, as written in them - nothing else. */
     static List<String> basis(FronteiraDTOs.Line line, Map<UUID, FronteiraReportPdf.RuleInfo> rules) {
         Set<String> basis = new LinkedHashSet<>();
+        if (line.calculo().ajuste() != null) {
+            // the value no longer comes from the rules: only the reason the fiscal gave
+            return List.of("Motivo do ajuste: " + line.calculo().ajuste().motivo());
+        }
+        line.calculo().itens().stream().filter(item -> item.ajuste() != null)
+                .forEach(item -> basis.add("Item " + item.numeroItem() + " - motivo do ajuste: " + item.ajuste().motivo()));
         line.calculo().itens().forEach(item -> item.regras().stream().map(rules::get).filter(Objects::nonNull)
                 .map(FronteiraReportPdf.RuleInfo::legalBasis).filter(f -> f != null && !f.isBlank())
                 .forEach(f -> basis.add(f.strip())));
@@ -339,10 +375,30 @@ public final class FronteiraRevisionRequestPdf {
             }
             String steps = String.join("; ", item.memoria().stream().map(String::strip).filter(s -> !s.isEmpty()).toList());
             String head = "Item " + item.numeroItem() + (item.ncm() == null ? "" : " (NCM " + item.ncm() + ")")
-                    + " = " + money(item.valor());
+                    + " = " + money(item.ajuste() == null ? item.valor() : item.valorCalculado());
             lines.add(head + ": " + steps);
         }
+        FronteiraRuleDTOs.NoteCalc calc = line.calculo();
+        if (calc.ajuste() != null) {
+            lines.add(adjustmentMemory("Ajuste manual", calc.ajuste()));
+        }
+        for (FronteiraRuleDTOs.ItemCalc item : items) {
+            if (item.ajuste() != null) {
+                lines.add(adjustmentMemory("Item " + item.numeroItem() + " - ajuste manual", item.ajuste()));
+            }
+        }
         return lines;
+    }
+
+    /** "Ajuste manual: cálculo R$ 550,00 → R$ 0,00. Motivo: ..." - no user, no date: it goes to the SEFAZ. */
+    private static String adjustmentMemory(String label, FronteiraAdjustmentDTOs.Adjustment adjustment) {
+        BigDecimal calculated = adjustment.valorCalculadoAtual() != null ? adjustment.valorCalculadoAtual() : adjustment.valorCalculadoNoAjuste();
+        return label + ": cálculo " + money(calculated) + " → " + money(adjustment.valorAjustado()) + ". Motivo: " + adjustment.motivo();
+    }
+
+    /** The base font of the PDF has no arrow: it would print "?" (the text version keeps it). */
+    private static String pdfSafe(String text) {
+        return text.replace("→", "->");
     }
 
     private static String noteRef(FronteiraDTOs.Line line, boolean grouped) {
