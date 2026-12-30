@@ -414,7 +414,9 @@ public class ManualRectificationService {
             throw notWritable(change, writability.options());
         }
         String value = change.valor().strip();
-        if (!field.accepts(value) || !operationAgrees(field, value, write.idDest())) {
+        boolean issued = value.equals(ItemXmlFields.valueOf(det, field));
+        // holding the value the supplier issued (MR-RN-07) is always allowed: the entry-CFOP digit only binds a value that changes
+        if (!field.accepts(value) || (!issued && !operationAgrees(field, value, write.idDest()))) {
             throw new BadRequestException(VALUE_INVALID, messages.getMessage(VALUE_INVALID, field.label(), String.valueOf(change.numeroItem())),
                     extras(change));
         }
@@ -606,7 +608,7 @@ public class ManualRectificationService {
             items = view.items();
             conflicts = view.conflicts();
         }
-        LastChange last = manual.all().stream().map(value -> new LastChange(value.userName(), value.changedAt(), value.reason()))
+        LastChange last = manual.all().stream().map(value -> new LastChange(value.userName(), seconds(value.changedAt()), value.reason()))
                 .filter(change -> change.em() != null).max(java.util.Comparator.comparing(LastChange::em)).orElse(null);
         return new State(document.getId(), manual.version(), notEditable == null, notEditable, has(Permission.FISCAL_RULES_MANAGE),
                 rectificationProperties.getLookbackDays(), rectified, manual.hasActiveFields(), conflicts, last, items);
@@ -679,7 +681,7 @@ public class ManualRectificationService {
             }
         }
         return new FieldState(field, field.label(), issued, ruleValue, manual == null ? null : manual.value(), effective, origin, overrides,
-                conflict, editable, reason, options, manual == null ? null : manual.userName(), manual == null ? null : manual.changedAt(),
+                conflict, editable, reason, options, manual == null ? null : manual.userName(), manual == null ? null : seconds(manual.changedAt()),
                 manual == null ? null : manual.reason());
     }
 
@@ -747,6 +749,11 @@ public class ManualRectificationService {
 
     private ResourceNotFoundException notFound() {
         return new ResourceNotFoundException(NOT_FOUND, messages.getMessage(NOT_FOUND));
+    }
+
+    /** The instants of the screen go out in whole seconds, as the examples of the spec. */
+    private static LocalDateTime seconds(LocalDateTime instant) {
+        return instant == null ? null : instant.truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
     }
 
     private boolean has(Permission permission) {
