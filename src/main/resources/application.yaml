@@ -401,6 +401,12 @@ taxify:
     enabled: ${TAXIFY_MONTH_CLOSING_ENABLED:false}
     # "Perto do prazo": dias úteis até o vencimento (FM-RN-07).
     due-soon-business-days: ${TAXIFY_MONTH_CLOSING_DUE_SOON_BUSINESS_DAYS:3}
+  # Retificação unitária da nota (spec 2026-12-30-retificacao-unitaria-nota). Nasce desligada: com false as rotas de escrita
+  # /integrations/xmls/{id}/retificacao-manual respondem 404 (a leitura segue), mas a montagem do XML retificado continua
+  # respeitando as correções manuais já gravadas. Ligar na EC2 com aprovação do Tony; abaixo do teto, a chave
+  # taxify.invoices.manual-rectification libera por escritório.
+  manual-rectification:
+    enabled: ${TAXIFY_MANUAL_RECTIFICATION_ENABLED:false}
   # Importação de certificados A1 em lote (spec 2026-12-02-importacao-certificados-a1-em-lote, CI-RN-01 e CI-RN-03).
   # Nasce desligada: com false toda rota de /certificate-imports (menos /settings) responde 404. Ligar na EC2 só com a
   # CERT_ENCRYPTION_KEY presente e com aprovação do Tony.

@@ -17,6 +17,9 @@ public final class FeatureKeys {
     /** Fechamento do mês, F1 (spec 2026-11-30); ceiling TAXIFY_MONTH_CLOSING_ENABLED. */
     public static final String MONTH_CLOSING_BOARD = "taxify.fiscal.month-closing-board";
 
+    /** Retificação unitária da nota (spec 2026-12-30); ceiling TAXIFY_MANUAL_RECTIFICATION_ENABLED. */
+    public static final String MANUAL_RECTIFICATION = "taxify.invoices.manual-rectification";
+
     /** Importação das saídas do portal estadual (spec 2026-12-04, PES-RN-03); ceiling TAXIFY_STATE_PORTAL_IMPORT_ENABLED. */
     public static final String STATE_PORTAL_IMPORT = "taxify.capture.state-portal-import";
     /** Coleta no navegador do Fiscal (spec 2026-12-04, PES-RN-16); ceiling TAXIFY_STATE_PORTAL_COLLECTOR_ENABLED. */

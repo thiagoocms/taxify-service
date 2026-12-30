@@ -6,6 +6,8 @@ import br.com.cshub.taxify.domain.fiscaldocument.ItemIbsCbs;
 import br.com.cshub.taxify.domain.fiscaldocument.ItemIcms;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocumentItem;
+import br.com.cshub.taxify.domain.manualrectification.ManualFieldValue;
+import br.com.cshub.taxify.domain.manualrectification.RectifiableField;
 import br.com.cshub.taxify.enumerated.DivergenceSeverity;
 import org.springframework.stereotype.Component;
 
@@ -13,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -41,6 +44,8 @@ public class ProductRuleCheck implements FiscalCheck {
     public static final String ALIQUOTA_COFINS = "RULE_ALIQUOTA_COFINS";
     public static final String CST_IBSCBS = "RULE_CST_IBSCBS";
     public static final String CLASS_TRIB = "RULE_CLASS_TRIB";
+    /** The manual correction of a field the rule changed after the analyst saw it (MR-RN-23). */
+    public static final String MANUAL_CONFLICT = "RULE_MANUAL_CONFLICT";
 
     /** ide/idDest of an internal operation. */
     private static final String INTERNAL = "1";
@@ -56,7 +61,7 @@ public class ProductRuleCheck implements FiscalCheck {
             return List.of();
         }
         return context.ruleFor(item)
-                .map(rule -> compare(item, rule))
+                .map(rule -> compare(item, rule, context.manual().forItem(item)))
                 .orElse(List.of());
     }
 
@@ -66,11 +71,38 @@ public class ProductRuleCheck implements FiscalCheck {
                 item.getDocument() == null ? null : item.getDocument().getHeader().destinationType());
     }
 
-    private List<FiscalDivergence> compare(FiscalDocumentItem item, ProductFiscalRule rule) {
+    private List<FiscalDivergence> compare(FiscalDocumentItem item, ProductFiscalRule rule, Map<RectifiableField, ManualFieldValue> manual) {
+        List<FiscalDivergence> divergences = compareFields(item, rule, manual);
+        divergences.addAll(manualConflicts(item, rule, manual));
+        return divergences;
+    }
+
+    /** MR-RN-23: the manual value of a field the rule changed afterwards - the only finding on a field the analyst already decided. */
+    private static List<FiscalDivergence> manualConflicts(FiscalDocumentItem item, ProductFiscalRule rule,
+                                                          Map<RectifiableField, ManualFieldValue> manual) {
+        List<FiscalDivergence> conflicts = new ArrayList<>();
+        String idDest = item.getDocument() == null ? null : item.getDocument().getHeader().destinationType();
+        for (ManualFieldValue value : manual.values()) {
+            if (value.conflictsWith(rule, idDest)) {
+                String ruleValue = value.field().valueOf(rule, idDest);
+                conflicts.add(new FiscalDivergence(MANUAL_CONFLICT, value.field().name(), value.value(), ruleValue,
+                        DivergenceSeverity.ERROR, "%s corrigido manualmente para %s; a regra do produto agora diz %s"
+                        .formatted(value.field().label(), value.value(), ruleValue)));
+            }
+        }
+        return conflicts;
+    }
+
+    private List<FiscalDivergence> compareFields(FiscalDocumentItem item, ProductFiscalRule rule,
+                                                 Map<RectifiableField, ManualFieldValue> manual) {
         List<FiscalDivergence> divergences = new ArrayList<>();
         if (!rectifiedUnder(item.getDocument(), rule)) {
-            text(divergences, CFOP, "CFOP", "CFOP", item.cfop(), expectedCfop(item, rule), true);
-            text(divergences, NCM, "NCM", "NCM", item.getProduct().ncm(), rule.getCorrectNcm(), true);
+            if (!manual.containsKey(RectifiableField.CFOP)) {
+                text(divergences, CFOP, "CFOP", "CFOP", item.cfop(), expectedCfop(item, rule), true);
+            }
+            if (!manual.containsKey(RectifiableField.NCM)) {
+                text(divergences, NCM, "NCM", "NCM", item.getProduct().ncm(), rule.getCorrectNcm(), true);
+            }
         }
 
         ProductTaxRule tax = rule.getTaxRule();
@@ -79,12 +111,20 @@ public class ProductRuleCheck implements FiscalCheck {
         }
         ItemIcms icms = item.getIcms();
         if (item.hasTaxDetail()) {
-            text(divergences, ORIGEM, "orig", "Origem", icms.origin(), tax.goodsOrigin(), false);
-            text(divergences, CEST, "CEST", "CEST", item.getProduct().cest(), tax.cest(), false);
+            if (!manual.containsKey(RectifiableField.ORIGEM)) {
+                text(divergences, ORIGEM, "orig", "Origem", icms.origin(), tax.goodsOrigin(), false);
+            }
+            if (!manual.containsKey(RectifiableField.CEST)) {
+                text(divergences, CEST, "CEST", "CEST", item.getProduct().cest(), tax.cest(), false);
+            }
             if (icms.csosn() != null) {
-                text(divergences, CSOSN, "CSOSN", "CSOSN", icms.csosn(), tax.csosn(), false);
+                if (!manual.containsKey(RectifiableField.CSOSN)) {
+                    text(divergences, CSOSN, "CSOSN", "CSOSN", icms.csosn(), tax.csosn(), false);
+                }
             } else {
-                text(divergences, CST_ICMS, "CST_ICMS", "CST de ICMS", icms.cst(), tax.cstIcms(), false);
+                if (!manual.containsKey(RectifiableField.CST_ICMS)) {
+                    text(divergences, CST_ICMS, "CST_ICMS", "CST de ICMS", icms.cst(), tax.cstIcms(), false);
+                }
             }
             rate(divergences, ALIQUOTA_IPI, "pIPI", "Alíquota de IPI", item.getIpi().rate(), tax.ipiRate());
             rate(divergences, ALIQUOTA_PIS, "pPIS", "Alíquota de PIS", item.getPis().rate(), tax.pisRate());
@@ -93,13 +133,21 @@ public class ProductRuleCheck implements FiscalCheck {
         if (isInternal(item.getDocument())) {
             rate(divergences, ALIQUOTA_ICMS, "pICMS", "Alíquota interna de ICMS", icms.rate(), tax.icmsRate());
         }
-        text(divergences, CST_IPI, "CST_IPI", "CST de IPI", item.getIpi().cst(), tax.cstIpi(), false);
-        text(divergences, CST_PIS, "CST_PIS", "CST de PIS", item.getPis().cst(), tax.cstPis(), false);
-        text(divergences, CST_COFINS, "CST_COFINS", "CST de COFINS", item.getCofins().cst(), tax.cstCofins(), false);
+        if (!manual.containsKey(RectifiableField.CST_IPI)) {
+            text(divergences, CST_IPI, "CST_IPI", "CST de IPI", item.getIpi().cst(), tax.cstIpi(), false);
+        }
+        if (!manual.containsKey(RectifiableField.CST_PIS)) {
+            text(divergences, CST_PIS, "CST_PIS", "CST de PIS", item.getPis().cst(), tax.cstPis(), false);
+        }
+        if (!manual.containsKey(RectifiableField.CST_COFINS)) {
+            text(divergences, CST_COFINS, "CST_COFINS", "CST de COFINS", item.getCofins().cst(), tax.cstCofins(), false);
+        }
         ItemIbsCbs ibsCbs = item.getIbsCbs();
         if (ibsCbs != null) {
             text(divergences, CST_IBSCBS, "CST_IBSCBS", "CST de IBS/CBS", ibsCbs.cst(), tax.cstIbsCbs(), false);
-            text(divergences, CLASS_TRIB, "cClassTrib", "cClassTrib", ibsCbs.classCode(), tax.taxClassification(), false);
+            if (!manual.containsKey(RectifiableField.CLASS_TRIB)) {
+                text(divergences, CLASS_TRIB, "cClassTrib", "cClassTrib", ibsCbs.classCode(), tax.taxClassification(), false);
+            }
         }
         return divergences;
     }

@@ -57,6 +57,14 @@ public interface FiscalDocumentRepository extends AbstractJpaRepository<FiscalDo
     List<Object[]> findHolders(@Param("companyIds") Collection<UUID> companyIds,
                                @Param("keys") Collection<String> keys);
 
+    /**
+     * MR-RN-30: the row of the note locked (`SELECT ... FOR UPDATE`, native: the MySQL 5.7 has no `FOR UPDATE OF`) until the end of
+     * the transaction - every manual write and every assembly of a rectified version of that note, on any instance, goes one
+     * after the other. Read it before anything else of the note: a plain read after the lock sees what the last writer committed.
+     */
+    @Query(value = "select d.id from fiscal_documents d where d.id = :id for update", nativeQuery = true)
+    List<String> lockById(@Param("id") String id);
+
     /** An NF-e, NFC-e or CT-e by id, not deleted - an NFS-e id is "not found" here (FD-RN-17). */
     @Query("select d from FiscalDocument d where d.id = :id and d.deleted = false and type(d) in (Nfe, Nfce, Cte)")
     Optional<FiscalDocument> findXmlDocument(@Param("id") UUID id);

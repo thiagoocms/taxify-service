@@ -3336,6 +3336,7 @@
         "cfopEmitido" : "String",
         "codigo" : "String",
         "codigoBarras" : "String",
+        "conflitoRetificacao" : "boolean",
         "descricao" : "String",
         "impostos" : {
           "aliquotaIcms" : "BigDecimal",
@@ -3391,6 +3392,7 @@
         "numeroItem" : "Integer",
         "quantidadeComercial" : "BigDecimal",
         "quantidadeTributavel" : "BigDecimal",
+        "retificadoManualmente" : "boolean",
         "unidadeComercial" : "String",
         "unidadeTributavel" : "String",
         "valorTotal" : "BigDecimal",
@@ -9144,6 +9146,7 @@
           "cfops" : {
             "array" : "String"
           },
+          "conflitosRetificacao" : "int",
           "destinatarioCpf" : "String",
           "destinatarioNome" : "String",
           "direction" : {
@@ -9171,6 +9174,7 @@
           "quantidadeItens" : "long",
           "recipientCnpj" : "String",
           "retificada" : "boolean",
+          "retificadaManualmente" : "boolean",
           "reviewStatus" : {
             "enum" : [ "\"PENDING\"", "\"REVIEWED\"", "\"DIVERGENT\"" ]
           },
@@ -9317,6 +9321,7 @@
             "cfopEmitido" : "String",
             "codigo" : "String",
             "codigoBarras" : "String",
+            "conflitoRetificacao" : "boolean",
             "descricao" : "String",
             "impostos" : {
               "aliquotaIcms" : "BigDecimal",
@@ -9372,6 +9377,7 @@
             "numeroItem" : "Integer",
             "quantidadeComercial" : "BigDecimal",
             "quantidadeTributavel" : "BigDecimal",
+            "retificadoManualmente" : "boolean",
             "unidadeComercial" : "String",
             "unidadeTributavel" : "String",
             "valorTotal" : "BigDecimal",
@@ -9534,6 +9540,7 @@
               "cfopEmitido" : "String",
               "codigo" : "String",
               "codigoBarras" : "String",
+              "conflitoRetificacao" : "boolean",
               "descricao" : "String",
               "impostos" : {
                 "aliquotaIcms" : "BigDecimal",
@@ -9589,6 +9596,7 @@
               "numeroItem" : "Integer",
               "quantidadeComercial" : "BigDecimal",
               "quantidadeTributavel" : "BigDecimal",
+              "retificadoManualmente" : "boolean",
               "unidadeComercial" : "String",
               "unidadeTributavel" : "String",
               "valorTotal" : "BigDecimal",
@@ -9763,6 +9771,7 @@
               "cfopEmitido" : "String",
               "codigo" : "String",
               "codigoBarras" : "String",
+              "conflitoRetificacao" : "boolean",
               "descricao" : "String",
               "impostos" : {
                 "aliquotaIcms" : "BigDecimal",
@@ -9818,6 +9827,7 @@
               "numeroItem" : "Integer",
               "quantidadeComercial" : "BigDecimal",
               "quantidadeTributavel" : "BigDecimal",
+              "retificadoManualmente" : "boolean",
               "unidadeComercial" : "String",
               "unidadeTributavel" : "String",
               "valorTotal" : "BigDecimal",

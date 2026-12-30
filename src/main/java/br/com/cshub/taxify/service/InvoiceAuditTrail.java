@@ -48,6 +48,8 @@ public class InvoiceAuditTrail {
             case NEEDS_RECTIFICATION -> "Precisa de retificação";
             case PENDING_DOCUMENTATION -> "Pendente de documentação";
             case REJECTED -> "Nota recusada";
+            case MANUALLY_RECTIFIED -> "Nota retificada manualmente";
+            case MANUAL_RECTIFICATION_REVERTED -> "Retificação manual desfeita";
         };
     }
 }

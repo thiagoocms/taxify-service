@@ -128,7 +128,8 @@ final class ReformItSupport {
             for (String table : List.of("company_obligations", "company_obligation_settings", "efisco_extracts",
                     "fiscal_document_sources", "fiscal_documents", "company_tax_regimes", "users_companies",
                     "retention_reviews", "assessment_month_cfop_totals", "assessment_month_totals", "assessment_summary_changes",
-                    "assessment_summary_companies", "dominio_exports")) {
+                    "assessment_summary_companies", "dominio_exports", "fiscal_document_manual_rect_fields",
+                    "fiscal_document_manual_rect_events", "fiscal_document_manual_rects", "invoice_audit_log", "product_fiscal_rules")) {
                 jdbc.update("DELETE FROM " + table + " WHERE company_id = ?", company);
             }
         }

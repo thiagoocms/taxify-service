@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.service;
 
 import br.com.cshub.taxify.domain.fiscalrule.ProductTaxRule;
+import br.com.cshub.taxify.domain.manualrectification.RectifiableField;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -23,6 +24,10 @@ import static br.com.cshub.taxify.integration.fiscalxml.FiscalXmlDom.first;
  * one (ICMS40 holds CST 40, 41 and 50; PISNT holds 04-09...). A change that needs another
  * group (ICMS00 → ICMS60 has other fields) is left alone, and so is a field the note
  * doesn't have - nothing is inserted.
+ *
+ * <p>The groups ({@link #icmsCodes}, {@link #ipiCodes}, {@link #pisCofinsCodes}) are also what the manual rectification
+ * validates against (MR-RN-03), so the rule and the analyst can change exactly the same codes. The fields the note
+ * has a manual correction for are skipped ({@code skip}): the manual value wins over the rule, field by field (MR-RN-10).
  */
 final class TaxCodeRectifier {
 
@@ -41,54 +46,85 @@ final class TaxCodeRectifier {
     }
 
     static void apply(Element det, ProductTaxRule tax, String codigo, List<String> corrections) {
+        apply(det, tax, codigo, corrections, Set.of());
+    }
+
+    static void apply(Element det, ProductTaxRule tax, String codigo, List<String> corrections, Set<RectifiableField> skip) {
         Element prod = first(det, "prod");
         Element imposto = first(det, "imposto");
-        set(prod, "CEST", tax.cest(), codigo, "CEST", corrections);
+        if (!skip.contains(RectifiableField.CEST)) {
+            set(prod, "CEST", tax.cest(), codigo, "CEST", corrections);
+        }
         if (imposto == null) {
             return;
         }
 
-        Element icms = group(first(imposto, "ICMS"));
+        Element icms = groupOf(first(imposto, "ICMS"));
         if (icms != null) {
-            set(icms, "orig", tax.goodsOrigin(), codigo, "orig", corrections);
-            String name = icms.getLocalName();
-            Set<String> allowed = ICMS_GROUPS.getOrDefault(name, Set.of());
+            if (!skip.contains(RectifiableField.ORIGEM)) {
+                set(icms, "orig", tax.goodsOrigin(), codigo, "orig", corrections);
+            }
             if (first(icms, "CSOSN") != null) {
-                setIfAllowed(icms, "CSOSN", tax.csosn(), allowed::contains, codigo, "CSOSN", corrections);
-            } else {
-                setIfAllowed(icms, "CST", tax.cstIcms(), allowed::contains, codigo, "CST do ICMS", corrections);
+                if (!skip.contains(RectifiableField.CSOSN)) {
+                    setIfAllowed(icms, "CSOSN", tax.csosn(), icmsAllowed(icms), codigo, "CSOSN", corrections);
+                }
+            } else if (!skip.contains(RectifiableField.CST_ICMS)) {
+                setIfAllowed(icms, "CST", tax.cstIcms(), icmsAllowed(icms), codigo, "CST do ICMS", corrections);
             }
         }
 
-        Element ipi = group(first(imposto, "IPI"));
-        if (ipi != null) {
-            Set<String> allowed = "IPITrib".equals(ipi.getLocalName()) ? IPI_TRIB
-                    : "IPINT".equals(ipi.getLocalName()) ? IPI_NT : Set.of();
-            setIfAllowed(ipi, "CST", tax.cstIpi(), allowed::contains, codigo, "CST do IPI", corrections);
+        Element ipi = groupOf(first(imposto, "IPI"));
+        if (ipi != null && !skip.contains(RectifiableField.CST_IPI)) {
+            setIfAllowed(ipi, "CST", tax.cstIpi(), ipiAllowed(ipi), codigo, "CST do IPI", corrections);
         }
 
-        pisCofins(group(first(imposto, "PIS")), "PIS", tax.cstPis(), codigo, corrections);
-        pisCofins(group(first(imposto, "COFINS")), "COFINS", tax.cstCofins(), codigo, corrections);
+        pisCofins(groupOf(first(imposto, "PIS")), "PIS", tax.cstPis(), codigo, corrections, skip.contains(RectifiableField.CST_PIS));
+        pisCofins(groupOf(first(imposto, "COFINS")), "COFINS", tax.cstCofins(), codigo, corrections,
+                skip.contains(RectifiableField.CST_COFINS));
 
         Element ibsCbs = first(imposto, "IBSCBS");
         String currentCst = text(first(ibsCbs, "CST"));
         String classTrib = tax.taxClassification();
         boolean sameCst = tax.cstIbsCbs() == null || Objects.equals(tax.cstIbsCbs(), currentCst);
-        if (ibsCbs != null && classTrib != null && currentCst != null && sameCst && classTrib.startsWith(currentCst)) {
+        if (ibsCbs != null && classTrib != null && currentCst != null && sameCst && classTrib.startsWith(currentCst)
+                && !skip.contains(RectifiableField.CLASS_TRIB)) {
             set(ibsCbs, "cClassTrib", classTrib, codigo, "cClassTrib", corrections);
         }
     }
 
-    private static void pisCofins(Element group, String tax, String newCst, String codigo, List<String> corrections) {
-        if (group == null) {
-            return;
-        }
+    // ------------------------------------------------------------------ the groups (shared with the manual rectification)
+
+    /** The codes the ICMS group ({@code ICMS00}, {@code ICMSSN102}...) can hold: a group not listed holds only its own. */
+    static Predicate<String> icmsAllowed(Element icmsGroup) {
+        return icmsCodes(icmsGroup)::contains;
+    }
+
+    static Set<String> icmsCodes(Element icmsGroup) {
+        return ICMS_GROUPS.getOrDefault(icmsGroup.getLocalName(), Set.of());
+    }
+
+    static Predicate<String> ipiAllowed(Element ipiGroup) {
+        return ipiCodes(ipiGroup)::contains;
+    }
+
+    static Set<String> ipiCodes(Element ipiGroup) {
+        return "IPITrib".equals(ipiGroup.getLocalName()) ? IPI_TRIB : "IPINT".equals(ipiGroup.getLocalName()) ? IPI_NT : Set.of();
+    }
+
+    /** {@code tax} is "PIS" or "COFINS". */
+    static Predicate<String> pisCofinsCodes(Element group, String tax) {
         String name = group.getLocalName();
-        Predicate<String> allowed = (tax + "Aliq").equals(name) ? PIS_COFINS_ALIQ::contains
+        return (tax + "Aliq").equals(name) ? PIS_COFINS_ALIQ::contains
                 : (tax + "NT").equals(name) ? PIS_COFINS_NT::contains
                 : (tax + "Outr").equals(name) ? PIS_COFINS_OUTR
                 : code -> false;
-        setIfAllowed(group, "CST", newCst, allowed, codigo, "CST do " + tax, corrections);
+    }
+
+    private static void pisCofins(Element group, String tax, String newCst, String codigo, List<String> corrections, boolean skipped) {
+        if (group == null || skipped) {
+            return;
+        }
+        setIfAllowed(group, "CST", newCst, pisCofinsCodes(group, tax), codigo, "CST do " + tax, corrections);
     }
 
     private static void setIfAllowed(Element parent, String child, String newValue, Predicate<String> sameGroup,
@@ -116,7 +152,7 @@ final class TaxCodeRectifier {
     }
 
     /** The single element child of ICMS/IPI/PIS/COFINS that holds the fields (ICMS00, IPITrib...) - not plain fields like cEnq. */
-    private static Element group(Element parent) {
+    static Element groupOf(Element parent) {
         if (parent == null) {
             return null;
         }

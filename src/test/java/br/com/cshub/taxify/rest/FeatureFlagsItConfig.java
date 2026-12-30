@@ -46,7 +46,8 @@ public class FeatureFlagsItConfig {
         jdbc.update("DELETE FROM feature_flag_events WHERE event_type <> 'SEEDED'");
         for (String key : jdbc.queryForList("SELECT flag_key FROM feature_flags", String.class)) {
             String stage = FeatureKeys.MONTH_CLOSING_BOARD.equals(key) || FeatureKeys.STATE_PORTAL_IMPORT.equals(key)
-                    || FeatureKeys.STATE_PORTAL_COLLECTOR.equals(key) ? "DEVELOPMENT" : V91_19__FeatureFlagSeed.seedStage(key);
+                    || FeatureKeys.STATE_PORTAL_COLLECTOR.equals(key)
+                    || FeatureKeys.MANUAL_RECTIFICATION.equals(key) ? "DEVELOPMENT" : V91_19__FeatureFlagSeed.seedStage(key);
             if (stage == null) {
                 jdbc.update("DELETE FROM feature_flag_events WHERE feature_flag_id = (SELECT id FROM feature_flags WHERE flag_key = ?)", key);
                 jdbc.update("DELETE FROM feature_flags WHERE flag_key = ?", key);
@@ -58,6 +59,7 @@ public class FeatureFlagsItConfig {
         V91_19__FeatureFlagSeed.seed(jdbc, NOW);
         V91_31__MonthClosingFeatureSeed.seed(jdbc, NOW);
         V91_77__StatePortalFeatureSeed.seed(jdbc, NOW);
+        db.migration.V91_102__ManualRectificationFeatureSeed.seed(jdbc, NOW);
         jdbc.update("UPDATE feature_flag_revision SET revision = revision + 1 WHERE id = 1");
     }
 }

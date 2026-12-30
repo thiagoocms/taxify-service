@@ -1,6 +1,7 @@
 package br.com.cshub.taxify.service.feature;
 
 import br.com.cshub.taxify.config.IbsCbsSimulationProperties;
+import br.com.cshub.taxify.config.ManualRectificationProperties;
 import br.com.cshub.taxify.config.MonthClosingProperties;
 import br.com.cshub.taxify.config.StatePortalProperties;
 import br.com.cshub.taxify.config.StockSurveyProperties;
@@ -29,6 +30,7 @@ public class FeatureCatalog {
     public static final String CEILING_MONTH_CLOSING = "TAXIFY_MONTH_CLOSING_ENABLED";
     public static final String CEILING_STATE_PORTAL_IMPORT = "TAXIFY_STATE_PORTAL_IMPORT_ENABLED";
     public static final String CEILING_STATE_PORTAL_COLLECTOR = "TAXIFY_STATE_PORTAL_COLLECTOR_ENABLED";
+    public static final String CEILING_MANUAL_RECTIFICATION = "TAXIFY_MANUAL_RECTIFICATION_ENABLED";
 
     private final Map<String, FeatureDefinition> definitions = new LinkedHashMap<>();
 
@@ -43,9 +45,17 @@ public class FeatureCatalog {
         this(simulationProperties, stockSurveyProperties, monthClosingProperties, new StatePortalProperties());
     }
 
-    @Autowired
+    /** Without the manual rectification ceiling (it stays off): the tests of the other features. */
     public FeatureCatalog(IbsCbsSimulationProperties simulationProperties, StockSurveyProperties stockSurveyProperties,
                           MonthClosingProperties monthClosingProperties, StatePortalProperties statePortalProperties) {
+        this(simulationProperties, stockSurveyProperties, monthClosingProperties, statePortalProperties,
+                new ManualRectificationProperties());
+    }
+
+    @Autowired
+    public FeatureCatalog(IbsCbsSimulationProperties simulationProperties, StockSurveyProperties stockSurveyProperties,
+                          MonthClosingProperties monthClosingProperties, StatePortalProperties statePortalProperties,
+                          ManualRectificationProperties manualRectificationProperties) {
         this(List.of(
                 new FeatureDefinition(FeatureKeys.IBS_CBS_CALCULATOR, FeatureKeys.TAXIFY, false, CEILING_CALCULATOR,
                         simulationProperties::isEnabled, true),
@@ -58,6 +68,8 @@ public class FeatureCatalog {
                 new FeatureDefinition(FeatureKeys.STATE_PORTAL_COLLECTOR, FeatureKeys.TAXIFY, false,
                         CEILING_STATE_PORTAL_COLLECTOR,
                         () -> statePortalProperties.isImportEnabled() && statePortalProperties.getCollector().isEnabled(), true),
+                new FeatureDefinition(FeatureKeys.MANUAL_RECTIFICATION, FeatureKeys.TAXIFY, false, CEILING_MANUAL_RECTIFICATION,
+                        manualRectificationProperties::isEnabled, true),
                 FeatureDefinition.withoutCeiling(FeatureKeys.MENU_NFCE, FeatureKeys.TAXIFY, true, false),
                 FeatureDefinition.withoutCeiling(FeatureKeys.MENU_CTE, FeatureKeys.TAXIFY, true, false)));
     }

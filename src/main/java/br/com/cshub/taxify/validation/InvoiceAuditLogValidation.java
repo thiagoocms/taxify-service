@@ -43,6 +43,7 @@ public class InvoiceAuditLogValidation extends AbstractCrudValidation<InvoiceAud
 
     @Override
     protected void checkOwnerFieldsToCreate(InvoiceAuditLog entity) {
+        checkNotSystemStatus(entity);
         entity.setId(null);
         entity.setDeleted(false);
         // the author is whoever is logged in - never what the request says
@@ -51,6 +52,7 @@ public class InvoiceAuditLogValidation extends AbstractCrudValidation<InvoiceAud
 
     @Override
     protected InvoiceAuditLog checkUpdateConsistence(UUID id, InvoiceAuditLog toUpdateEntity) {
+        checkNotSystemStatus(toUpdateEntity);
         if (Objects.isNull(id) || Objects.isNull(toUpdateEntity.getId())) {
             throw new BadRequestException("error.generic.bad.request", messageService.getMessage("error.generic.bad.request"));
         }
@@ -88,6 +90,13 @@ public class InvoiceAuditLogValidation extends AbstractCrudValidation<InvoiceAud
         toPersistEntity.setUser(rel);
 
         return toPersistEntity;
+    }
+
+    /** MR-RN-32: the statuses of the manual rectification are recorded only by the system - the manual log never takes them. */
+    private void checkNotSystemStatus(InvoiceAuditLog entity) {
+        if (entity.getStatus() != null && entity.getStatus().isSystemOnly()) {
+            throw new BadRequestException("error.auditLog.status.system", messageService.getMessage("error.auditLog.status.system"));
+        }
     }
 
     public InvoiceAuditLog checkCompany(InvoiceAuditLog toPersistEntity) {

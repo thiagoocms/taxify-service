@@ -64,6 +64,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongFunction;
+import br.com.cshub.taxify.service.manualrectification.ManualRectificationOverview;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Read side of the "Notas fiscais" screens, split so each screen/tab only loads what it
@@ -96,6 +98,13 @@ public class FiscalXmlQueryService {
         this.documentTypesValidation = documentTypesValidation;
     }
     private final Clock clock;
+    /** Spec 2026-12-30 (6.4): the manual flags of the list and of the items; null = a service built without it (the tests). */
+    private ManualRectificationOverview manualOverview;
+
+    @Autowired(required = false)
+    public void setManualOverview(ManualRectificationOverview manualOverview) {
+        this.manualOverview = manualOverview;
+    }
 
     public FiscalXmlQueryService(FiscalDocumentRepository documentRepository, GoodsInvoiceRepository goodsInvoiceRepository,
                                  FiscalDocumentItemRepository itemRepository,
@@ -349,8 +358,12 @@ public class FiscalXmlQueryService {
             }
         }
 
+        // spec 2026-12-30 (6.4): the manual flags of the page, in one query (none when the feature is not wired)
+        Map<UUID, ManualRectificationOverview.NoteFlags> manual = manualOverview == null ? Map.of() : manualOverview.ofNotes(documents.getContent());
         return documents.map(document -> FiscalXmlApiMapper.toSummary(document, itemCounts.getOrDefault(document.getId(), 0L),
-                List.copyOf(cfops.getOrDefault(document.getId(), new TreeSet<>())), divergences.get(document.getId())));
+                List.copyOf(cfops.getOrDefault(document.getId(), new TreeSet<>())), divergences.get(document.getId()),
+                manual.getOrDefault(document.getId(), ManualRectificationOverview.NoteFlags.NONE).fields(),
+                manual.getOrDefault(document.getId(), ManualRectificationOverview.NoteFlags.NONE).conflicts()));
     }
 
     /** CF-RN-15: the notes the checks found something on, or marked "com divergência" - the list and the cards alike. */
@@ -482,11 +495,14 @@ public class FiscalXmlQueryService {
     public List<FiscalXmlProdutoDTO> findProdutosAsRectified(UUID documentId) {
         FiscalDocument document = findDocument(documentId);
         // FD-RN-57: the stored effective CFOP - the rectified file's, the same the list shows and the filter finds
+        Map<Integer, ManualRectificationOverview.ItemFlags> manual = manualOverview == null ? Map.of() : manualOverview.ofItems(document);
         return itemRepository.findByDocument_IdOrderByItemNumberAsc(document.getId()).stream()
                 .map(item -> {
                     FiscalXmlProdutoDTO produto = FiscalXmlApiMapper.toProduto(item);
                     String effective = item.getEffectiveCfop() == null ? item.cfop() : item.getEffectiveCfop();
-                    return item.cfop() == null ? produto : produto.withRectifiedCfop(effective.strip());
+                    FiscalXmlProdutoDTO shown = item.cfop() == null ? produto : produto.withRectifiedCfop(effective.strip());
+                    ManualRectificationOverview.ItemFlags flags = manual.getOrDefault(item.getItemNumber(), ManualRectificationOverview.ItemFlags.NONE);
+                    return flags.manual() ? shown.withManual(true, flags.conflict()) : shown;
                 })
                 .toList();
     }

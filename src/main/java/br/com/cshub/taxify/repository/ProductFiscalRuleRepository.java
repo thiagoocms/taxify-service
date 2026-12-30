@@ -18,6 +18,12 @@ public interface ProductFiscalRuleRepository extends AbstractJpaRepository<Produ
 
     List<ProductFiscalRule> findByCompany_IdAndDeletedIsFalse(UUID companyId);
 
+    /** The rule of the code pinned to exactly this supplier (digits), not the general one - the "aplicar na regra" of the manual rectification. */
+    @Query("select r from ProductFiscalRule r where r.company.id = :companyId and r.deleted = false"
+            + " and r.productCode = :productCode and r.supplierDocument = :supplier")
+    List<ProductFiscalRule> findOfSupplier(@Param("companyId") UUID companyId, @Param("productCode") String productCode,
+                                          @Param("supplier") String supplierDocument);
+
     /** Another active rule for the same code and supplier (null = the general rule); {@code id} null on create. */
     @Query("select count(r) > 0 from ProductFiscalRule r where r.company.id = :companyId and r.deleted = false"
             + " and r.productCode = :productCode"

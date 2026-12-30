@@ -16,4 +16,9 @@ public class ResourceNotFoundException extends BusinessException {
     public ResourceNotFoundException(String code, String message) {
         super(code, message, null, null);
     }
+
+    /** With extra fields at the top of the error body (e.g. the {@code numeroItem} of an item not found). */
+    public ResourceNotFoundException(String code, String message, java.util.Map<String, Object> extras) {
+        super(code, message, null, extras);
+    }
 }

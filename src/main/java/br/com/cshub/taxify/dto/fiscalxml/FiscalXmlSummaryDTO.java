@@ -46,7 +46,11 @@ public record FiscalXmlSummaryDTO(
         /** What the fiscal checks found on the note; null = nothing (or canceled - never checked). */
         DivergenceSummary divergencias,
         /** NSU-RN-33 (a, additive): NFE, NFCE or CTE; {@code documentType} and {@code modelo} stay as they were. */
-        String fiscalDocumentType
+        String fiscalDocumentType,
+        /** Spec 2026-12-30 (6.4, additive): some field of the note was corrected by hand. */
+        boolean retificadaManualmente,
+        /** Manual corrections that diverge from a rule changed afterwards (MR-RN-22). */
+        int conflitosRetificacao
 ) {
 
     /** {@code messages}: the first few, distinct - for the badge tooltip. */

@@ -72,6 +72,12 @@ public final class FiscalXmlApiMapper {
 
     public static FiscalXmlSummaryDTO toSummary(FiscalDocument document, long itemCount, List<String> cfops,
                                                 FiscalXmlSummaryDTO.DivergenceSummary divergences) {
+        return toSummary(document, itemCount, cfops, divergences, 0, 0);
+    }
+
+    public static FiscalXmlSummaryDTO toSummary(FiscalDocument document, long itemCount, List<String> cfops,
+                                                FiscalXmlSummaryDTO.DivergenceSummary divergences, int manualFields,
+                                                int manualConflicts) {
         Party issuer = document.getIssuer();
         Party recipient = document.getRecipient();
         return new FiscalXmlSummaryDTO(
@@ -100,7 +106,9 @@ public final class FiscalXmlApiMapper {
                 cfops,
                 sourceName(document),
                 divergences,
-                document.getDocumentType() == null ? null : document.getDocumentType().name()
+                document.getDocumentType() == null ? null : document.getDocumentType().name(),
+                manualFields > 0,
+                manualConflicts
         );
     }
 

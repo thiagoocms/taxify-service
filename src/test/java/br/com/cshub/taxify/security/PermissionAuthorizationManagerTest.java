@@ -144,6 +144,19 @@ class PermissionAuthorizationManagerTest {
         assertThat(rule(SubscriptionResource.class, "update")).contains(Requirement.anyOf(Permission.SUBSCRIPTIONS_MANAGE));
     }
 
+    /** Spec 2026-12-30 (section 6.1): reading is INVOICES_VIEW, every write INVOICES_RECTIFY (and none is a read-only operation). */
+    @Test
+    void manualRectificationRoutesDeclareTheirRule() {
+        for (String read : java.util.List.of("estado", "historico")) {
+            assertThat(rule(br.com.cshub.taxify.rest.ManualRectificationResource.class, read))
+                    .contains(Requirement.anyOf(Permission.INVOICES_VIEW));
+        }
+        for (String write : java.util.List.of("salvar", "desfazer", "resolverConflitos")) {
+            assertThat(rule(br.com.cshub.taxify.rest.ManualRectificationResource.class, write))
+                    .contains(Requirement.anyOf(Permission.INVOICES_RECTIFY));
+        }
+    }
+
     @Test
     void methodRuleBeatsTheClassRule() {
         assertThat(rule(FiscalXmlResource.class, "buscarXmls")).as("POST search is a read")
