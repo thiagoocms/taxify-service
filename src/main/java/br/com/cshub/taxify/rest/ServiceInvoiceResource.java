@@ -7,6 +7,8 @@ import br.com.cshub.taxify.constants.AppConstants;
 import br.com.cshub.taxify.dto.fiscalxml.ServiceInvoiceDTOs;
 import br.com.cshub.taxify.enumerated.Permission;
 import br.com.cshub.taxify.security.RequiresPermission;
+import br.com.cshub.taxify.service.NfsePdfService;
+import br.com.cshub.taxify.service.NfseReportService;
 import br.com.cshub.taxify.service.ServiceInvoiceQueryService;
 import br.com.cshub.taxify.service.ServiceInvoiceService;
 import br.com.cshub.taxify.validation.CompanyValidation;
@@ -50,8 +52,14 @@ public class ServiceInvoiceResource {
         this.periodRequests = periodRequests;
     }
 
+    private final NfsePdfService pdfService;
+    private final NfseReportService reportService;
+
     public ServiceInvoiceResource(ServiceInvoiceQueryService queryService, ServiceInvoiceService service,
-                                  CompanyValidation companyValidation) {
+                                  CompanyValidation companyValidation, NfsePdfService pdfService,
+                                  NfseReportService reportService) {
+        this.pdfService = pdfService;
+        this.reportService = reportService;
         this.queryService = queryService;
         this.service = service;
         this.companyValidation = companyValidation;
@@ -69,9 +77,33 @@ public class ServiceInvoiceResource {
         return ResponseEntity.ok(queryService.totals(filter));
     }
 
+    /** NFS-e report of a company and period (spec 2026-12-30, NR): a read, so a read-only firm gets it too. */
+    @GetMapping("/relatorio.pdf")
+    public ResponseEntity<byte[]> report(@RequestParam(required = false) String companyId,
+                                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataEmissaoInicio,
+                                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataEmissaoFim) {
+        NfseReportService.GeneratedReport report = reportService.generate(companyId, dataEmissaoInicio, dataEmissaoFim);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + report.fileName() + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(report.content());
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<ServiceInvoiceDTOs.Detail> detail(@PathVariable UUID id) {
         return ResponseEntity.ok(queryService.detail(id));
+    }
+
+    /** The NFS-e as a PDF made from its stored XML (spec 2026-12-30, NP): a reading copy, never the NFS-e itself. */
+    @GetMapping("/{id}/pdf")
+    public ResponseEntity<byte[]> pdf(@PathVariable UUID id) {
+        NfsePdfService.NfsePdf pdf = pdfService.generate(id);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + pdf.fileName() + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(pdf.content());
     }
 
     @GetMapping("/{id}/xml")

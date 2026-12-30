@@ -208,6 +208,15 @@ class PermissionAuthorizationManagerTest {
         }
     }
 
+    /** Spec 2026-12-30: the NFS-e PDF of a note and the period report are reads of the NFS-e screen (INVOICES_VIEW), never platform routes. */
+    @Test
+    void nfsePdfAndReportRoutesDeclareTheirRule() {
+        for (String endpoint : java.util.List.of("pdf", "report")) {
+            assertThat(rule(br.com.cshub.taxify.rest.ServiceInvoiceResource.class, endpoint))
+                    .contains(Requirement.anyOf(Permission.INVOICES_VIEW));
+        }
+    }
+
     /** Guard: the list of writes that still go through for a read-only firm is exactly the reviewed one. */
     @Test
     void everyWriteIsBlockedForAReadOnlyFirmUnlessReviewed() throws ClassNotFoundException {

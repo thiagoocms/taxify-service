@@ -241,7 +241,7 @@ public record NfseXml(
         return value == null ? null : value.replaceAll("\\D", "");
     }
 
-    private static Element first(Element parent, String localName) {
+    static Element first(Element parent, String localName) {
         if (parent == null) {
             return null;
         }
@@ -250,7 +250,7 @@ public record NfseXml(
     }
 
     /** A direct child only - "valores" exists both in infNFSe and inside the DPS. */
-    private static Element child(Element parent, String localName) {
+    static Element child(Element parent, String localName) {
         if (parent == null) {
             return null;
         }
@@ -267,12 +267,12 @@ public record NfseXml(
         return child == null ? null : blankToNull(child.getTextContent());
     }
 
-    private static String text(Element parent, String localName) {
+    static String text(Element parent, String localName) {
         Element element = first(parent, localName);
         return element == null ? null : blankToNull(element.getTextContent());
     }
 
-    private static String blankToNull(String value) {
+    static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.strip();
     }
 
@@ -290,7 +290,7 @@ public record NfseXml(
         return value == null || value.length() <= max ? value : value.substring(0, max);
     }
 
-    private static BigDecimal decimal(String value) {
+    static BigDecimal decimal(String value) {
         try {
             return value == null ? null : new BigDecimal(value.replace(",", "."));
         } catch (NumberFormatException e) {

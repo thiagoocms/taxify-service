@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.fiscaldocument;
 
+import br.com.cshub.taxify.common.DocumentMask;
 import br.com.cshub.taxify.common.DocumentNumbers;
 import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.TenantAccessService;
@@ -375,16 +376,9 @@ public class TransportDocumentQueryService {
                 party.documentType() == null ? null : party.documentType().name(), name, uf);
     }
 
-    /** CX-RN-05: a CPF shows only its middle ({@code ***.456.789-**}); a CNPJ as it is. */
+    /** CX-RN-05: a CPF shows only its middle ({@code ***.456.789-**}); a CNPJ as it is (see {@link DocumentMask}). */
     static String mask(String document) {
-        if (document == null) {
-            return null;
-        }
-        String digits = DocumentNumbers.onlyDigits(document);
-        if (digits.length() != 11) {
-            return document;
-        }
-        return "***." + digits.substring(3, 6) + "." + digits.substring(6, 9) + "-**";
+        return DocumentMask.mask(document);
     }
 
     private Set<CompanyDocumentRole> roles(List<String> values) {
