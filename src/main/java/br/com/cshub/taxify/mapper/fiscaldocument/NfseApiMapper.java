@@ -3,6 +3,7 @@ package br.com.cshub.taxify.mapper.fiscaldocument;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocumentSource;
 import br.com.cshub.taxify.domain.fiscaldocument.Nfse;
+import br.com.cshub.taxify.domain.fiscaldocument.NfseAmounts;
 import br.com.cshub.taxify.dto.fiscalxml.ServiceInvoiceDTOs;
 import br.com.cshub.taxify.enumerated.NfseLayout;
 import br.com.cshub.taxify.integration.nfse.NfseXml;
@@ -70,24 +71,11 @@ public final class NfseApiMapper {
 
     /** ISS withheld + IRRF + CSLL + INSS + PIS/COFINS when withheld. */
     public static BigDecimal totalWithheld(Nfse s) {
-        BigDecimal total = BigDecimal.ZERO;
-        if (s.getIss().isWithheld()) {
-            total = total.add(orZero(s.getIss().withheldAmount()));
-        }
-        return total.add(federalWithheld(s));
+        return NfseAmounts.of(s).totalWithheld();
     }
 
     /** IRRF + CSLL + INSS + PIS/COFINS when withheld. */
     public static BigDecimal federalWithheld(Nfse s) {
-        BigDecimal total = orZero(s.getWithholdings().irrf()).add(orZero(s.getWithholdings().csll()))
-                .add(orZero(s.getWithholdings().inss()));
-        if (s.isPisCofinsWithheld()) {
-            total = total.add(orZero(s.getPisAmount())).add(orZero(s.getCofinsAmount()));
-        }
-        return total;
-    }
-
-    private static BigDecimal orZero(BigDecimal value) {
-        return value == null ? BigDecimal.ZERO : value;
+        return NfseAmounts.of(s).federalWithheld();
     }
 }

@@ -98,6 +98,21 @@ public interface NfseRepository extends AbstractJpaRepository<Nfse, UUID>, Fisca
     List<UUID> findIdsForRetentions(@Param("companyIds") Collection<UUID> companyIds,
                                     @Param("from") LocalDate from, @Param("to") LocalDate to);
 
+    /** NR-RN-13: how many notes the report of the period would read (index idx_fd_company_type_issue, no row read). */
+    @Query("select count(n) from Nfse n where n.company.id = :companyId and n.deleted = false"
+            + " and n.issueDate >= :from and n.issueDate < :to")
+    long countForReport(@Param("companyId") UUID companyId, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /** NR-RN-13: the report's notes in one projection query (the columns it prints, nothing else), any role and status. */
+    @Query("select new br.com.cshub.taxify.repository.NfseReportRow(n.id, n.number, n.issueDate, n.companyRole, n.status,"
+            + " n.issuer.name, n.issuer.document, n.recipient.name, n.recipient.document, n.incidenceCityCode, n.totalAmount,"
+            + " n.iss.amount, n.iss.withheld, n.iss.withheldAmount, n.withholdings.irrf, n.pisAmount, n.cofinsAmount,"
+            + " n.pisCofinsWithheld, n.withholdings.csll, n.withholdings.inss)"
+            + " from Nfse n where n.company.id = :companyId and n.deleted = false"
+            + " and n.issueDate >= :from and n.issueDate < :to")
+    List<NfseReportRow> findForReport(@Param("companyId") UUID companyId, @Param("from") LocalDateTime from,
+                                      @Param("to") LocalDateTime to);
+
     /** The NFS-e of the keys (primary key range). */
     @Query("select n from Nfse n where n.id in :ids")
     List<Nfse> findAllByIdIn(@Param("ids") Collection<UUID> ids);

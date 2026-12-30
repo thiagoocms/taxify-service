@@ -6,14 +6,19 @@ import br.com.cshub.taxify.common.RequestIds;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.fiscaldocument.DocumentSourceKey;
 import br.com.cshub.taxify.domain.fiscaldocument.Nfse;
+import br.com.cshub.taxify.domain.fiscaldocument.NfseAmounts;
+import br.com.cshub.taxify.domain.fiscaldocument.NfseTotals;
 import br.com.cshub.taxify.enumerated.CompanyDocumentRole;
 import br.com.cshub.taxify.mapper.fiscaldocument.LegacyNfseDirection;
 import br.com.cshub.taxify.mapper.fiscaldocument.NfseApiMapper;
 import br.com.cshub.taxify.dto.fiscalxml.ServiceInvoiceDTOs;
 import br.com.cshub.taxify.exception.BadRequestException;
+import br.com.cshub.taxify.exception.ConflictException;
 import br.com.cshub.taxify.integration.sieg.FiscalXmlFileStorage;
 import br.com.cshub.taxify.repository.NfseRepository;
 import br.com.cshub.taxify.validation.CompanyValidation;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -28,6 +33,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
+import java.nio.file.NoSuchFileException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -38,6 +44,7 @@ import java.util.UUID;
 @Service
 public class ServiceInvoiceQueryService {
 
+    private static final Logger log = LoggerFactory.getLogger(ServiceInvoiceQueryService.class);
     private static final int MAX_PAGE_SIZE = 200;
 
     private final NfseRepository repository;
@@ -167,6 +174,28 @@ public class ServiceInvoiceQueryService {
         }
     }
 
+    /** What the PDF view of one NFS-e is made from: its identity and the stored XML, never anything the XML lacks. */
+    public record StoredNfse(UUID id, String number, boolean canceled, byte[] xml) {
+    }
+
+    /**
+     * NP-RN-01/02/12: the stored XML of an NFS-e for the PDF view, through the same access as {@link #xml}; a file that is
+     * not in the storage (purged, never kept) is a 409, not a generic failure.
+     */
+    @Transactional(readOnly = true)
+    public StoredNfse storedXml(UUID id) {
+        Nfse invoice = owned(id);
+        try {
+            if (invoice.getXmlFilePath() == null || invoice.getXmlFilePath().isBlank()) {
+                throw new NoSuchFileException("no file");
+            }
+            return new StoredNfse(invoice.getId(), invoice.getNumber(), invoice.isCanceled(), fileStorage.read(invoice.getXmlFilePath()));
+        } catch (IOException e) {
+            log.info("nfse.pdf failed id={} reason=XML_UNAVAILABLE", id);
+            throw new ConflictException("error.nfse.pdf.xml.unavailable", messageService.getMessage("error.nfse.pdf.xml.unavailable"));
+        }
+    }
+
     /** A note in one source and not in the other for this long counts as a difference. */
     private static LocalDateTime comparisonCutoff() {
         return LocalDateTime.now().minusHours(FiscalXmlQueryService.SOURCE_COMPARISON_HOURS);
@@ -181,24 +210,14 @@ public class ServiceInvoiceQueryService {
     }
 
     private static ServiceInvoiceDTOs.DirectionTotals totalsOf(List<Nfse> notes, CompanyDocumentRole role) {
-        long count = 0;
-        BigDecimal valor = BigDecimal.ZERO;
-        BigDecimal iss = BigDecimal.ZERO;
-        BigDecimal issRetido = BigDecimal.ZERO;
-        BigDecimal federal = BigDecimal.ZERO;
+        NfseTotals totals = NfseTotals.EMPTY;
         for (Nfse s : notes) {
-            if (s.getCompanyRole() != role) {
-                continue;
+            if (s.getCompanyRole() == role) {
+                totals = totals.plus(NfseAmounts.of(s));
             }
-            count++;
-            valor = valor.add(orZero(s.getTotalAmount()));
-            iss = iss.add(orZero(s.getIss().amount()));
-            if (s.getIss().isWithheld()) {
-                issRetido = issRetido.add(orZero(s.getIss().withheldAmount()));
-            }
-            federal = federal.add(NfseApiMapper.federalWithheld(s));
         }
-        return new ServiceInvoiceDTOs.DirectionTotals(count, valor, iss, issRetido, federal, issRetido.add(federal));
+        return new ServiceInvoiceDTOs.DirectionTotals(totals.count(), totals.serviceAmount(), totals.issAmount(),
+                totals.issWithheld(), totals.federalWithheld(), totals.totalWithheld());
     }
 
     private static String participantPattern(String participant) {
@@ -210,7 +229,4 @@ public class ServiceInvoiceQueryService {
         return "%" + (looksLikeDocument ? digits : participant.strip().toLowerCase(Locale.ROOT)) + "%";
     }
 
-    private static BigDecimal orZero(BigDecimal value) {
-        return value == null ? BigDecimal.ZERO : value;
-    }
 }

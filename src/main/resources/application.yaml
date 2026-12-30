@@ -187,6 +187,11 @@ taxify:
     max-concurrent: ${TAXIFY_XML_EXPORT_MAX_CONCURRENT:2}
     # Leituras do storage em paralelo por exportação (o S3 leva 30 a 60 ms por arquivo); também limita os arquivos na memória.
     read-parallelism: ${TAXIFY_XML_EXPORT_READ_PARALLELISM:16}
+  # Relatório de NFS-e em PDF (spec 2026-12-30): teto de notas por relatório e relatórios ao mesmo tempo por instância
+  # (0 = todo relatório responde 429, a chave de emergência). Leitura apenas, sem chamada externa: nasce ligado.
+  nfse-report:
+    max-notes: ${TAXIFY_NFSE_REPORT_MAX_NOTES:10000}
+    max-concurrent: ${TAXIFY_NFSE_REPORT_MAX_CONCURRENT:2}
   # Exportação das entradas para o Domínio (spec 2026-12-07): nasce DESLIGADA. Os códigos do leiaute ficam vazios até a
   # homologação no Domínio (D-DOM-01); vazios, a exportação responde 503 e a prévia continua funcionando.
   dominio-export:
