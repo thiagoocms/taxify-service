@@ -398,7 +398,7 @@ public final class FronteiraRevisionRequestPdf {
 
     /** The base font of the PDF has no arrow: it would print "?" (the text version keeps it). */
     private static String pdfSafe(String text) {
-        return text.replace("→", "->");
+        return FronteiraReportPdf.pdfSafe(text);
     }
 
     private static String noteRef(FronteiraDTOs.Line line, boolean grouped) {
@@ -454,7 +454,7 @@ public final class FronteiraRevisionRequestPdf {
     }
 
     private static void cell(PdfPTable table, String value, Color background, boolean right) {
-        PdfPCell cell = new PdfPCell(new Phrase(value == null ? "-" : value, CELL));
+        PdfPCell cell = new PdfPCell(new Phrase(value == null ? "-" : pdfSafe(value), CELL));
         cell.setPadding(3);
         if (background != null) {
             cell.setBackgroundColor(background);

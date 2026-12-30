@@ -105,11 +105,11 @@ public class FronteiraAdjustmentService {
         GoodsInvoice document = documents.findForUpdate(documentId, company.getId()).orElseThrow(() -> notFound(NOTE_NOT_FOUND));
         FronteiraService.ReportedNote reported = fronteira.reportedNote(company, month, document)
                 .orElseThrow(() -> notFound(NOTE_NOT_FOUND));
-        BigDecimal calculated = calculatedOf(reported, itemNumber);
-
         List<FronteiraAdjustment> existing = adjustments.findOfDocumentForUpdate(company.getId(), month.toString(), documentId);
-        checkLevel(existing, itemNumber, company.getId(), documentId);
         FronteiraAdjustment current = existing.stream().filter(found -> found.getItemNumber() == itemNumber).findFirst().orElse(null);
+        // an adjustment that already exists may be changed or confirmed after its target lost the rule (calculated null)
+        BigDecimal calculated = calculatedOf(reported, itemNumber, current != null);
+        checkLevel(existing, itemNumber, company.getId(), documentId);
         checkVersion(current, input.versao(), company.getId(), documentId);
 
         User user = currentUser.getCurrentUser().orElse(null);
@@ -191,7 +191,7 @@ public class FronteiraAdjustmentService {
     // ---------------------------------------------------------------- rules of the target
 
     /** AJ-RN-04: Taxify's calculation of the target now; a canceled note, one without calculation or without a rule can't be adjusted. */
-    private BigDecimal calculatedOf(FronteiraService.ReportedNote reported, int itemNumber) {
+    private BigDecimal calculatedOf(FronteiraService.ReportedNote reported, int itemNumber, boolean keepsAdjustment) {
         FronteiraRuleDTOs.NoteCalc calc = reported.calc();
         if (calc == null) {
             throw notAllowed("NOTA_CANCELADA");
@@ -201,6 +201,9 @@ public class FronteiraAdjustmentService {
         }
         if (itemNumber == FronteiraAdjustment.NOTE_LEVEL) {
             if (calc.semRegra()) {
+                if (keepsAdjustment) {
+                    return null;
+                }
                 throw notAllowed("SEM_REGRA");
             }
             return FronteiraAdjustments.money(calc.valor());
@@ -208,6 +211,9 @@ public class FronteiraAdjustmentService {
         FronteiraRuleDTOs.ItemCalc item = calc.itens().stream().filter(found -> found.numeroItem() == itemNumber).findFirst()
                 .orElseThrow(() -> notFound(ITEM_NOT_FOUND));
         if (FronteiraRuleDTOs.NO_RULE.equals(item.tratamento())) {
+            if (keepsAdjustment) {
+                return null;
+            }
             throw notAllowed("SEM_REGRA");
         }
         return FronteiraAdjustments.money(item.valor());

@@ -314,6 +314,21 @@ class FronteiraAdjustmentIntegrationTest {
         assertThat(history.get(0).get("valorAjustadoAnterior").decimalValue()).isEqualByComparingTo("0.00");
     }
 
+    @Test
+    void ct10AnExistingAdjustmentCanBeConfirmedAfterTheNoteLostItsRuleButANewOneCannot() throws Exception {
+        ok(put(ADJUSTMENTS), admin, input(n1, null, "ZERAR", null, REASON, null));
+        jdbc.update("DELETE FROM fronteira_rules WHERE id = ?", formulaRule);
+        JsonNode report = report(company, admin);
+        assertThat(line(report, "901").get("calculo").get("ajuste").get("calculoMudou").asBoolean()).isTrue();
+        assertThat(line(report, "901").get("calculo").get("ajuste").get("valorCalculadoAtual").isNull()).isTrue();
+        JsonNode confirmed = ok(put(ADJUSTMENTS), admin, input(n1, null, "ZERAR", null, REASON, 0L));
+        assertThat(confirmed.get("versao").asLong()).isEqualTo(1);
+        assertThat(confirmed.get("valorCalculadoNoAjuste").isNull()).isTrue();
+        MvcResult fresh = it.call(put(ADJUSTMENTS).contentType(MediaType.APPLICATION_JSON).content(input(n3, null, "ZERAR", null, REASON, null)), admin);
+        assertThat(ReformItSupport.status(fresh)).isEqualTo(409);
+        assertThat(it.body(fresh).get("motivo").asText()).isEqualTo("SEM_REGRA");
+    }
+
     // ================================================================== concurrency (CT-11 to CT-13)
 
     @Test
