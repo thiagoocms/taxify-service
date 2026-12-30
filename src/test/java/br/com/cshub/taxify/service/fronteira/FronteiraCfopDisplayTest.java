@@ -115,6 +115,17 @@ class FronteiraCfopDisplayTest {
         assertThat(FronteiraService.noteCfops(noteA, null)).containsExactly("6102");
     }
 
+    @Test
+    void aMalformedEffectiveCfopIsNeitherRectifiedNorASwap() {
+        GoodsInvoice d = note(true);
+        ItemResult r = FronteiraCalculator.item(d, item(d, "6102", "255"), CONTEXT);
+        assertThat(r.cfopRetificado()).isFalse();
+        assertThat(r.cfopOrigem()).isEqualTo(FronteiraCalculator.CfopSource.SUPPLIER);
+        assertThat(FronteiraCalculator.isCfopRectified(true, "6102", "255")).isFalse();
+        assertThat(FronteiraCalculator.isCfopRectified(true, "6102", "2551")).isTrue();
+        assertThat(FronteiraCalculator.isCfopRectified(false, "6102", "2551")).isFalse();
+    }
+
     private static FronteiraRuleDTOs.ItemCalc toDto(ItemResult r) {
         return new FronteiraRuleDTOs.ItemCalc(r.numeroItem(), r.codigo(), r.descricao(), r.ncm(), r.cfop(), r.treatment().name(), "", r.partida(),
                 r.value(), r.min(), r.max(), r.reviewed(), r.rulesUsed(), r.memoria(), r.semRegraMotivo(), r.variables(), r.cfopEfetivo(),

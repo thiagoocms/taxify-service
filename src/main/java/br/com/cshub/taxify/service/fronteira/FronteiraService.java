@@ -634,7 +634,7 @@ public class FronteiraService {
                 }
                 cfops.computeIfAbsent(id, key -> new TreeSet<>()).add(cfop);
                 String effective = row.length > 3 && row[3] != null ? ((String) row[3]).strip() : "";
-                if (rectifiedNotes.contains(id) && !effective.isEmpty() && !effective.equals(cfop)) {
+                if (FronteiraCalculator.isCfopRectified(rectifiedNotes.contains(id), cfop, effective)) {
                     swaps.computeIfAbsent(id, key -> new TreeSet<>(Comparator.comparing(FronteiraDTOs.CfopSwap::fornecedor)
                             .thenComparing(FronteiraDTOs.CfopSwap::retificado))).add(new FronteiraDTOs.CfopSwap(cfop, effective));
                 }

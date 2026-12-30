@@ -181,7 +181,8 @@ public class FronteiraRuleItemsService {
                 item.getProduct().ncm(), item.hasTaxDetail() ? item.getProduct().cest() : null, clean(item.cfop()),
                 clean(item.getEffectiveCfop()), clean(candidate.deciding().cfop()), document.getRectifiedFilePath() != null, amount,
                 treatment, calc == null ? null : calc.tratamentoLabel(), current, noEffect,
-                FronteiraCalculator.isCfopRectified(document, item), candidate.deciding().source().name(), candidate.deciding().source().label);
+                FronteiraCalculator.isCfopRectified(document, item), candidate.deciding().cfop() == null ? null : candidate.deciding().source().name(),
+                candidate.deciding().cfop() == null ? null : candidate.deciding().source().label);
     }
 
     private static FronteiraRuleDTOs.ItemCalc calcOf(FronteiraService.MonthData data, GoodsInvoice document, FiscalDocumentItem item) {

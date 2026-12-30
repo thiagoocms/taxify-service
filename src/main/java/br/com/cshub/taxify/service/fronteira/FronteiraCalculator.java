@@ -505,8 +505,7 @@ public final class FronteiraCalculator {
      */
     static EntryCfop decidingCfop(GoodsInvoice document, FiscalDocumentItem item, ProductRules productRules) {
         String effective = cfopOrNull(item.getEffectiveCfop());
-        if (document.getRectifiedFilePath() != null && effective != null && effective.length() == 4
-                && !effective.equals(cfopOrNull(item.cfop()))) {
+        if (isCfopRectified(document, item)) {
             return new EntryCfop(EntryCfops.fromSupplier(effective), CfopSource.RECTIFIED);
         }
         String ruleCfop = productRuleCfop(document, item, productRules);
@@ -514,10 +513,14 @@ public final class FronteiraCalculator {
                 : new EntryCfop(EntryCfops.fromSupplier(item.cfop()), CfopSource.SUPPLIER);
     }
 
-    /** FR-RV-01: the note is rectified and the item's effective CFOP differs from the one the supplier issued. */
+    /** FR-RV-01, the one rule: a rectified note whose effective CFOP (4 digits) differs from the supplier's - what decidingCfop takes first. */
+    public static boolean isCfopRectified(boolean rectifiedNote, String supplierCfop, String effectiveCfop) {
+        String effective = cfopOrNull(effectiveCfop);
+        return rectifiedNote && effective != null && effective.length() == 4 && !effective.equals(cfopOrNull(supplierCfop));
+    }
+
     public static boolean isCfopRectified(GoodsInvoice document, FiscalDocumentItem item) {
-        String effective = cfopOrNull(item.getEffectiveCfop());
-        return document.getRectifiedFilePath() != null && effective != null && !effective.equals(cfopOrNull(item.cfop()));
+        return isCfopRectified(document.getRectifiedFilePath() != null, item.cfop(), item.getEffectiveCfop());
     }
 
     /** The entry CFOP the calculation uses for the item (what decides the treatment, and what a rule's CFOP is compared to). */
