@@ -70,8 +70,8 @@ public interface FiscalDocumentItemRepository extends JpaRepository<FiscalDocume
             + " where i.document.id in :documentIds and i.effectiveCfop is not null")
     List<Object[]> findDistinctEffectiveCfopsByDocumentIds(@Param("documentIds") Collection<UUID> documentIds);
 
-    /** Each row is {documentId, product code, cfop} - the CFOPs of a whole page of notes in one query, per product. */
-    @Query("select distinct i.document.id, i.product.code, i.product.cfop from FiscalDocumentItem i"
+    /** Each row is {documentId, product code, cfop, effective cfop (may be null)} - the CFOPs of a whole page of notes in one query, per product. */
+    @Query("select distinct i.document.id, i.product.code, i.product.cfop, i.effectiveCfop from FiscalDocumentItem i"
             + " where i.document.id in :documentIds and i.product.cfop is not null")
     List<Object[]> findDistinctCfopsByDocumentIds(@Param("documentIds") Collection<UUID> documentIds);
 

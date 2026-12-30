@@ -298,7 +298,26 @@ public class FronteiraService {
     }
 
     /**
-     * CF-RN-21 to 27: the lines and the entries without a charge whose note has one of the CFOPs (the supplier's, the
+     * FR-RV-07: the CFOPs a note is found by - the same set a rule compares ({@code Subject.cfops()} of each item: the
+     * supplier's, the effective one and the entry one the calculation used), plus the supplier's of the note.
+     */
+    static List<String> noteCfops(List<String> supplierCfops, FronteiraRuleDTOs.NoteCalc calc) {
+        if (calc == null) {
+            return supplierCfops;
+        }
+        Set<String> all = new java.util.LinkedHashSet<>(supplierCfops);
+        for (FronteiraRuleDTOs.ItemCalc item : calc.itens()) {
+            for (String cfop : new String[]{item.cfop(), item.cfopEfetivo(), item.cfopEntrada()}) {
+                if (cfop != null && !cfop.isBlank()) {
+                    all.add(cfop.strip());
+                }
+            }
+        }
+        return List.copyOf(all);
+    }
+
+    /**
+     * CF-RN-21 to 27, FR-RV-07: the lines and the entries without a charge whose note has one of the CFOPs (see {@link #noteCfops}, the
      * ones the screen shows), and the {@link Tally} of the matching lines - the same accounts as the summary, nothing
      * recalculated. A line without a note here never matches.
      */
@@ -310,13 +329,13 @@ public class FronteiraService {
         for (FronteiraDTOs.Line line : lines) {
             if (line.nota() == null) {
                 withoutXml++;
-            } else if (filter.matchesAny(line.nota().cfops())) {
+            } else if (filter.matchesAny(noteCfops(line.nota().cfops(), line.calculo()))) {
                 matchingLines.add(line.linha());
                 cut.add(line);
             }
         }
         matchingLines.sort(Comparator.naturalOrder());
-        List<FronteiraDTOs.Uncharged> matchingEntries = uncharged.stream().filter(entry -> filter.matchesAny(entry.cfops())).toList();
+        List<FronteiraDTOs.Uncharged> matchingEntries = uncharged.stream().filter(entry -> filter.matchesAny(noteCfops(entry.cfops(), entry.calculo()))).toList();
         BigDecimal preview = matchingEntries.stream().map(FronteiraDTOs.Uncharged::calculo).filter(java.util.Objects::nonNull)
                 .map(FronteiraRuleDTOs.NoteCalc::valor).reduce(BigDecimal.ZERO, BigDecimal::add);
         FronteiraDTOs.CfopSelectionTotals totals = new FronteiraDTOs.CfopSelectionTotals(matchingLines.size(),
@@ -395,12 +414,13 @@ public class FronteiraService {
         List<GoodsInvoice> entries = data.entries();
         List<GoodsInvoice> all = data.all();
         Map<UUID, FronteiraRuleDTOs.NoteCalc> calcs = data.calcs();
-        Map<UUID, List<String>> cfops = cfopsOf(all.stream().map(GoodsInvoice::getId).toList());
+        Map<UUID, NoteCfops> cfops = cfopsOf(all);
 
         List<FronteiraDTOs.Uncharged> uncharged = entries.stream()
                 .map(document -> new FronteiraDTOs.Uncharged(document.getId(), document.getNumber(), document.getIssuer().name(),
                         document.getIssuer().cnpj(), document.getIssuer().uf(), document.getIssueDate(), document.getTotalAmount(),
-                        cfops.getOrDefault(document.getId(), List.of()), calcs.get(document.getId())))
+                        cfops.getOrDefault(document.getId(), NoteCfops.NONE).cfops(), cfops.getOrDefault(document.getId(), NoteCfops.NONE).rectified(),
+                        cfops.getOrDefault(document.getId(), NoteCfops.NONE).swaps(), calcs.get(document.getId())))
                 .toList();
         BigDecimal previa = uncharged.stream().map(FronteiraDTOs.Uncharged::calculo)
                 .filter(calc -> calc != null)
@@ -444,7 +464,8 @@ public class FronteiraService {
                 }
                 ref = new FronteiraDTOs.NoteRef(document.getId(), document.getIssuer().name(), document.getIssueDate(),
                         document.getTotalAmount(), document.getOperationNature(),
-                        cfops.getOrDefault(document.getId(), List.of()), document.isCanceled(), divergence,
+                        cfops.getOrDefault(document.getId(), NoteCfops.NONE).cfops(), cfops.getOrDefault(document.getId(), NoteCfops.NONE).rectified(),
+                        cfops.getOrDefault(document.getId(), NoteCfops.NONE).swaps(), document.isCanceled(), divergence,
                         document.getAccessKey());
                 calc = calcs.get(document.getId());
             }
@@ -589,18 +610,38 @@ public class FronteiraService {
         return items;
     }
 
-    private Map<UUID, List<String>> cfopsOf(List<UUID> documentIds) {
+    /** What a page of notes shows of their CFOPs: the supplier's, and the supplier → rectified pairs (FR-RV-02). */
+    record NoteCfops(List<String> cfops, List<FronteiraDTOs.CfopSwap> swaps) {
+        static final NoteCfops NONE = new NoteCfops(List.of(), List.of());
+
+        boolean rectified() {
+            return !swaps.isEmpty();
+        }
+    }
+
+    private Map<UUID, NoteCfops> cfopsOf(List<GoodsInvoice> documents) {
+        Set<UUID> rectifiedNotes = documents.stream().filter(document -> document.getRectifiedFilePath() != null)
+                .map(GoodsInvoice::getId).collect(java.util.stream.Collectors.toSet());
         Map<UUID, Set<String>> cfops = new HashMap<>();
-        if (!documentIds.isEmpty()) {
-            for (Object[] row : itemRepository.findDistinctCfopsByDocumentIds(documentIds)) {
+        Map<UUID, Set<FronteiraDTOs.CfopSwap>> swaps = new HashMap<>();
+        if (!documents.isEmpty()) {
+            List<UUID> ids = documents.stream().map(GoodsInvoice::getId).toList();
+            for (Object[] row : itemRepository.findDistinctCfopsByDocumentIds(ids)) {
+                UUID id = (UUID) row[0];
                 String cfop = ((String) row[2]).strip();
-                if (!cfop.isEmpty()) {
-                    cfops.computeIfAbsent((UUID) row[0], id -> new TreeSet<>()).add(cfop);
+                if (cfop.isEmpty()) {
+                    continue;
+                }
+                cfops.computeIfAbsent(id, key -> new TreeSet<>()).add(cfop);
+                String effective = row.length > 3 && row[3] != null ? ((String) row[3]).strip() : "";
+                if (rectifiedNotes.contains(id) && !effective.isEmpty() && !effective.equals(cfop)) {
+                    swaps.computeIfAbsent(id, key -> new TreeSet<>(Comparator.comparing(FronteiraDTOs.CfopSwap::fornecedor)
+                            .thenComparing(FronteiraDTOs.CfopSwap::retificado))).add(new FronteiraDTOs.CfopSwap(cfop, effective));
                 }
             }
         }
-        Map<UUID, List<String>> result = new HashMap<>();
-        cfops.forEach((id, set) -> result.put(id, List.copyOf(set)));
+        Map<UUID, NoteCfops> result = new HashMap<>();
+        cfops.forEach((id, set) -> result.put(id, new NoteCfops(List.copyOf(set), List.copyOf(swaps.getOrDefault(id, Set.of())))));
         return result;
     }
 
@@ -634,7 +675,9 @@ public class FronteiraService {
                 result.items().stream().map(item -> new FronteiraRuleDTOs.ItemCalc(item.numeroItem(), item.codigo(), item.descricao(),
                         item.ncm(), item.cfop(), item.treatment().name(), item.treatment().label, item.partida(), item.value(),
                         item.min(), item.max(), item.reviewed(), item.rulesUsed(), item.memoria(), item.semRegraMotivo(),
-                        item.variables())).toList());
+                        item.variables(), item.cfopEfetivo(), item.cfopEntrada(),
+                        item.cfopOrigem() == null ? null : item.cfopOrigem().name(),
+                        item.cfopOrigem() == null ? null : item.cfopOrigem().label, item.cfopRetificado())).toList());
     }
 
     // ---------------------------------------------------------------- rates

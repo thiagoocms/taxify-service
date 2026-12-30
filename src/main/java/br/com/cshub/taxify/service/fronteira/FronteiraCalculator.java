@@ -101,7 +101,15 @@ public final class FronteiraCalculator {
     public record ItemResult(int numeroItem, String codigo, String descricao, String ncm, String cfop, Treatment treatment,
                              BigDecimal partida, BigDecimal value, BigDecimal min, BigDecimal max, boolean reviewed,
                              List<UUID> rulesUsed, List<String> memoria, String semRegraMotivo,
-                             Map<String, BigDecimal> variables) {
+                             Map<String, BigDecimal> variables, String cfopEfetivo, String cfopEntrada, CfopSource cfopOrigem,
+                             boolean cfopRetificado) {
+
+        /** The same result with the CFOPs that decided it (display only, FR-RV-03). */
+        ItemResult withCfops(String effective, EntryCfop deciding, boolean rectified) {
+            return new ItemResult(numeroItem, codigo, descricao, ncm, cfop, treatment, partida, value, min, max, reviewed, rulesUsed,
+                    memoria, semRegraMotivo, variables, effective, deciding.cfop(), deciding.cfop() == null ? null : deciding.source(),
+                    rectified);
+        }
     }
 
     public record NoteResult(BigDecimal value, BigDecimal min, BigDecimal max, boolean reviewed, boolean semRegra,
@@ -139,6 +147,12 @@ public final class FronteiraCalculator {
     // ---------------------------------------------------------------- one item
 
     static ItemResult item(GoodsInvoice document, FiscalDocumentItem item, Context context) {
+        EntryCfop deciding = decidingCfop(document, item, context.productRules());
+        return itemDeciding(document, item, context, deciding)
+                .withCfops(cfopOrNull(item.getEffectiveCfop()), deciding, isCfopRectified(document, item));
+    }
+
+    private static ItemResult itemDeciding(GoodsInvoice document, FiscalDocumentItem item, Context context, EntryCfop deciding) {
         Values v = values(document, item);
         List<String> memoria = new ArrayList<>();
         List<UUID> used = new ArrayList<>();
@@ -147,9 +161,7 @@ public final class FronteiraCalculator {
         memoria.add("Partida: produto %s + IPI %s + frete %s + seguro e outras despesas %s = %s (frete e despesas rateados pelo valor do produto)"
                 .formatted(money(v.valorProduto), money(v.ipi), money(v.frete), money(v.despesas.subtract(v.frete)), money(v.partida)));
 
-        // the entry CFOP the company books: its product fiscal rule's, else the supplier's turned into an entry
-        // (worked out first: a rule may be valid only for some CFOPs, FR-CF-08)
-        EntryCfop deciding = decidingCfop(document, item, context.productRules());
+        // the entry CFOP the company books (worked out first: a rule may be valid only for some CFOPs, FR-CF-08)
         String entry = deciding.cfop();
         Subject subject = new Subject(document, item, entry, v.supplierSimples);
 
@@ -472,7 +484,15 @@ public final class FronteiraCalculator {
     }
 
     /** Where the CFOP that decides the treatment comes from (P-01, option b): the rectified note's, the product rule's, the supplier's. */
-    enum CfopSource { RECTIFIED, PRODUCT_RULE, SUPPLIER }
+    enum CfopSource {
+        RECTIFIED("retificado"), PRODUCT_RULE("regra do produto"), SUPPLIER("espelho do fornecedor");
+
+        final String label;
+
+        CfopSource(String label) {
+            this.label = label;
+        }
+    }
 
     record EntryCfop(String cfop, CfopSource source) {
     }
@@ -492,6 +512,12 @@ public final class FronteiraCalculator {
         String ruleCfop = productRuleCfop(document, item, productRules);
         return ruleCfop != null ? new EntryCfop(ruleCfop, CfopSource.PRODUCT_RULE)
                 : new EntryCfop(EntryCfops.fromSupplier(item.cfop()), CfopSource.SUPPLIER);
+    }
+
+    /** FR-RV-01: the note is rectified and the item's effective CFOP differs from the one the supplier issued. */
+    public static boolean isCfopRectified(GoodsInvoice document, FiscalDocumentItem item) {
+        String effective = cfopOrNull(item.getEffectiveCfop());
+        return document.getRectifiedFilePath() != null && effective != null && !effective.equals(cfopOrNull(item.cfop()));
     }
 
     /** The entry CFOP the calculation uses for the item (what decides the treatment, and what a rule's CFOP is compared to). */
@@ -623,7 +649,7 @@ public final class FronteiraCalculator {
                                      List<String> memoria, String motivo) {
         return new ItemResult(item.getItemNumber() == null ? 0 : item.getItemNumber(), item.getProduct().code(), item.getProduct().description(), item.getProduct().ncm(),
                 item.cfop(), treatment, partida, value, min, max, reviewed, List.copyOf(used), List.copyOf(memoria), motivo,
-                java.util.Collections.unmodifiableMap(new LinkedHashMap<>(variables)));
+                java.util.Collections.unmodifiableMap(new LinkedHashMap<>(variables)), null, null, null, false);
     }
 
     private static ItemResult semRegra(Map<String, BigDecimal> variables, FiscalDocumentItem item, BigDecimal partida, List<UUID> used,

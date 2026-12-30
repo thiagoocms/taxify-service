@@ -77,9 +77,14 @@ public final class FronteiraDTOs {
                           BigDecimal valorGuia) {
     }
 
+    /** A CFOP the supplier issued and the one the note was rectified to (FR-RV-02). */
+    public record CfopSwap(String fornecedor, String retificado) {
+    }
+
     /** The Taxify note behind a line of the extract; {@code chaveAcesso} the NF-e's 44-digit key. */
     public record NoteRef(UUID documentId, String emitenteNome, @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, BigDecimal valorTotalNota,
-                          String naturezaOperacao, List<String> cfops, boolean cancelada, DivergenceSummary divergencias,
+                          String naturezaOperacao, List<String> cfops, boolean cfopRetificado, List<CfopSwap> cfopTrocas,
+                          boolean cancelada, DivergenceSummary divergencias,
                           String chaveAcesso) {
     }
 
@@ -96,7 +101,8 @@ public final class FronteiraDTOs {
 
     /** An interstate entry issued in the period that the extract doesn't charge - with Taxify's prévia. */
     public record Uncharged(UUID documentId, String numero, String emitenteNome, String emitenteCnpj, String emitenteUf,
-                            @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, BigDecimal valorTotalNota, List<String> cfops, NoteCalc calculo) {
+                            @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, BigDecimal valorTotalNota, List<String> cfops, boolean cfopRetificado,
+                            List<CfopSwap> cfopTrocas, NoteCalc calculo) {
     }
 
     /**

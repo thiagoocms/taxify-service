@@ -315,6 +315,47 @@ class FronteiraServiceTest {
         assertThat(both.cfopFilter().totals().chargedBelow()).isEqualByComparingTo(whole.summary().cobradoAMenos());
     }
 
+    /** Spec 2026-12-30 CT-02 and CT-05: the pairs supplier to rectified of a rectified note, distinct and ordered; none without a change. */
+    @Test
+    void aRectifiedNoteShowsItsCfopSwapsAndAnotherRectifiedOnlyInValueShowsNone() {
+        FronteiraRule interna = new FronteiraRule();
+        interna.setId(UUID.randomUUID());
+        interna.setKind(FronteiraRuleKind.ALIQUOTA_INTERNA);
+        interna.setRate(new BigDecimal("20.5"));
+        interna.setEnabled(true);
+        interna.setReviewedAt(LocalDateTime.now());
+        when(ruleService.rulesFor(company.getId())).thenReturn(List.of(interna));
+        extract.replaceNotes(new ArrayList<>(List.of(note(1, "111", "1", "1000.00", "85.02"), note(2, "111", "2", "1000.00", "85.02"))));
+        List<GoodsInvoice> documents = new ArrayList<>();
+        List<FiscalDocumentItem> items = new ArrayList<>();
+        List<Object[]> cfops = new ArrayList<>();
+        for (String numero : List.of("1", "2")) {
+            GoodsInvoice document = document("111", numero, "1000.00");
+            TestNotes.withIssuerUf(document, "CE");
+            TestNotes.withProductsAmount(document, "1000.00");
+            document.setRectifiedFilePath("rect/exemplo.xml");
+            documents.add(document);
+            items.add(itemOf(document, "1000.00", "120.00"));
+            boolean changed = "1".equals(numero);
+            cfops.add(new Object[]{document.getId(), "P1", "6910", changed ? "2910" : "6910"});
+            cfops.add(new Object[]{document.getId(), "P2", "6102", changed ? "2551" : "6102"});
+            cfops.add(new Object[]{document.getId(), "P3", "6102", changed ? "2551" : "6102"});
+        }
+        when(documentRepository.findByIssuerCnpjsAndNumbers(eq(company.getId()), any(), any())).thenReturn(documents);
+        when(itemRepository.findByDocument_IdIn(any())).thenReturn(items);
+        when(itemRepository.findDistinctCfopsByDocumentIds(any())).thenReturn(cfops);
+
+        FronteiraDTOs.Report report = service.report(company.getId().toString(), "2026-11", null);
+
+        FronteiraDTOs.NoteRef changed = report.lines().get(0).nota();
+        assertThat(changed.cfops()).containsExactly("6102", "6910");
+        assertThat(changed.cfopRetificado()).isTrue();
+        assertThat(changed.cfopTrocas()).containsExactly(new FronteiraDTOs.CfopSwap("6102", "2551"), new FronteiraDTOs.CfopSwap("6910", "2910"));
+        FronteiraDTOs.NoteRef same = report.lines().get(1).nota();
+        assertThat(same.cfopRetificado()).isFalse();
+        assertThat(same.cfopTrocas()).isEmpty();
+    }
+
     /** CT-36: a CFOP without 4 digits is a 400, with the value at the top of the body. */
     @Test
     void anInvalidCfopIsRefused() {

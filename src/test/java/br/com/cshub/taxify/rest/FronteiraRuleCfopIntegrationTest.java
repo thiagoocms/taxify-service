@@ -155,6 +155,29 @@ class FronteiraRuleCfopIntegrationTest {
         assertThat(bySupplier.get("totalItens").asInt()).isEqualTo(1);
     }
 
+    /** Spec 2026-12-30 CT-08: the rectified item says so, and so does the chip of the CFOP it was rectified to. */
+    @Test
+    void theItemRectifiedToAnotherCfopIsMarkedAndItsChipCountsIt() throws Exception {
+        jdbc.update("UPDATE fiscal_documents SET rectified_file_path = 'rect/exemplo.xml' WHERE company_id = ? AND number = '3'", a);
+        jdbc.update("UPDATE fiscal_document_items SET effective_cfop = '2551' WHERE document_id IN"
+                + " (SELECT id FROM fiscal_documents WHERE company_id = ? AND number = '3')", a);
+
+        JsonNode result = search(a, "2026-12", Map.of("kind", "ALIQUOTA_INTERNA", "ncm", "3004"), null, null, admin);
+
+        JsonNode item = result.get("itens").get(0);
+        assertThat(item.get("cfopRetificado").asBoolean()).isTrue();
+        assertThat(item.get("cfopOrigem").asText()).isEqualTo("RECTIFIED");
+        assertThat(item.get("cfopOrigemLabel").asText()).isEqualTo("retificado");
+        assertThat(item.get("cfopFornecedor").asText()).isEqualTo("6102");
+        assertThat(item.get("cfopEntrada").asText()).isEqualTo("2551");
+        Map<String, Integer> rectified = new LinkedHashMap<>();
+        result.get("cfopsDoMes").forEach(count -> rectified.put(count.get("cfop").asText(), count.get("itensRetificados").asInt()));
+        assertThat(rectified).containsEntry("2551", 1).containsEntry("6102", 0);
+        JsonNode plain = search(a, "2026-12", Map.of("kind", "ALIQUOTA_INTERNA", "ncm", "8504"), null, null, admin).get("itens").get(0);
+        assertThat(plain.get("cfopRetificado").asBoolean()).isFalse();
+        assertThat(plain.get("cfopOrigem").asText()).isEqualTo("SUPPLIER");
+    }
+
     /** CT-17: same limits as the report. */
     @Test
     void theMonthTurnUsesTheReportsLimits() throws Exception {

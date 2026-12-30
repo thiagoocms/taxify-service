@@ -2579,6 +2579,11 @@
             "itens" : {
               "array" : {
                 "cfop" : "String",
+                "cfopEfetivo" : "String",
+                "cfopEntrada" : "String",
+                "cfopOrigem" : "String",
+                "cfopOrigemLabel" : "String",
+                "cfopRetificado" : "boolean",
                 "codigo" : "String",
                 "conferido" : "boolean",
                 "descricao" : "String",
@@ -2622,6 +2627,13 @@
           "linha" : "int",
           "nota" : {
             "cancelada" : "boolean",
+            "cfopRetificado" : "boolean",
+            "cfopTrocas" : {
+              "array" : {
+                "fornecedor" : "String",
+                "retificado" : "String"
+              }
+            },
             "cfops" : {
               "array" : "String"
             },
@@ -2667,6 +2679,11 @@
             "itens" : {
               "array" : {
                 "cfop" : "String",
+                "cfopEfetivo" : "String",
+                "cfopEntrada" : "String",
+                "cfopOrigem" : "String",
+                "cfopOrigemLabel" : "String",
+                "cfopRetificado" : "boolean",
                 "codigo" : "String",
                 "conferido" : "boolean",
                 "descricao" : "String",
@@ -2695,6 +2712,13 @@
             "minimo" : "BigDecimal",
             "semRegra" : "boolean",
             "valor" : "BigDecimal"
+          },
+          "cfopRetificado" : "boolean",
+          "cfopTrocas" : {
+            "array" : {
+              "fornecedor" : "String",
+              "retificado" : "String"
+            }
           },
           "cfops" : {
             "array" : "String"
@@ -7895,6 +7919,11 @@
             "itens" : {
               "array" : {
                 "cfop" : "String",
+                "cfopEfetivo" : "String",
+                "cfopEntrada" : "String",
+                "cfopOrigem" : "String",
+                "cfopOrigemLabel" : "String",
+                "cfopRetificado" : "boolean",
                 "codigo" : "String",
                 "conferido" : "boolean",
                 "descricao" : "String",
@@ -7938,6 +7967,13 @@
           "linha" : "int",
           "nota" : {
             "cancelada" : "boolean",
+            "cfopRetificado" : "boolean",
+            "cfopTrocas" : {
+              "array" : {
+                "fornecedor" : "String",
+                "retificado" : "String"
+              }
+            },
             "cfops" : {
               "array" : "String"
             },
@@ -7983,6 +8019,11 @@
             "itens" : {
               "array" : {
                 "cfop" : "String",
+                "cfopEfetivo" : "String",
+                "cfopEntrada" : "String",
+                "cfopOrigem" : "String",
+                "cfopOrigemLabel" : "String",
+                "cfopRetificado" : "boolean",
                 "codigo" : "String",
                 "conferido" : "boolean",
                 "descricao" : "String",
@@ -8011,6 +8052,13 @@
             "minimo" : "BigDecimal",
             "semRegra" : "boolean",
             "valor" : "BigDecimal"
+          },
+          "cfopRetificado" : "boolean",
+          "cfopTrocas" : {
+            "array" : {
+              "fornecedor" : "String",
+              "retificado" : "String"
+            }
           },
           "cfops" : {
             "array" : "String"
@@ -8404,6 +8452,11 @@
               "itens" : {
                 "array" : {
                   "cfop" : "String",
+                  "cfopEfetivo" : "String",
+                  "cfopEntrada" : "String",
+                  "cfopOrigem" : "String",
+                  "cfopOrigemLabel" : "String",
+                  "cfopRetificado" : "boolean",
                   "codigo" : "String",
                   "conferido" : "boolean",
                   "descricao" : "String",
@@ -8447,6 +8500,13 @@
             "linha" : "int",
             "nota" : {
               "cancelada" : "boolean",
+              "cfopRetificado" : "boolean",
+              "cfopTrocas" : {
+                "array" : {
+                  "fornecedor" : "String",
+                  "retificado" : "String"
+                }
+              },
               "cfops" : {
                 "array" : "String"
               },
@@ -8492,6 +8552,11 @@
               "itens" : {
                 "array" : {
                   "cfop" : "String",
+                  "cfopEfetivo" : "String",
+                  "cfopEntrada" : "String",
+                  "cfopOrigem" : "String",
+                  "cfopOrigemLabel" : "String",
+                  "cfopRetificado" : "boolean",
                   "codigo" : "String",
                   "conferido" : "boolean",
                   "descricao" : "String",
@@ -8520,6 +8585,13 @@
               "minimo" : "BigDecimal",
               "semRegra" : "boolean",
               "valor" : "BigDecimal"
+            },
+            "cfopRetificado" : "boolean",
+            "cfopTrocas" : {
+              "array" : {
+                "fornecedor" : "String",
+                "retificado" : "String"
+              }
             },
             "cfops" : {
               "array" : "String"

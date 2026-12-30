@@ -31,7 +31,7 @@ class FronteiraCfopSelectionTest {
     private static FronteiraDTOs.Line line(int number, List<String> cfops, String invoice, String charged, String calculated,
                                            Result result) {
         FronteiraDTOs.NoteRef ref = cfops == null ? null : new FronteiraDTOs.NoteRef(UUID.randomUUID(), "Fornecedor Exemplo",
-                null, new BigDecimal(invoice), "Venda", cfops, false, null, null);
+                null, new BigDecimal(invoice), "Venda", cfops, false, List.of(), false, null, null);
         FronteiraRuleDTOs.NoteCalc calc = calculated == null ? null : calc(calculated);
         BigDecimal difference = calc == null ? null : new BigDecimal(charged).subtract(calc.valor());
         return new FronteiraDTOs.Line(number, "R" + number, "05/11/2026", String.valueOf(number), "SP", "11222333000181",
@@ -47,9 +47,9 @@ class FronteiraCfopSelectionTest {
 
     private static final List<FronteiraDTOs.Uncharged> UNCHARGED = List.of(
             new FronteiraDTOs.Uncharged(U1, "91", "Fornecedor Um", "11222333000181", "SP", null, new BigDecimal("500.00"),
-                    List.of("6102"), calc("45.00")),
+                    List.of("6102"), false, List.of(), calc("45.00")),
             new FronteiraDTOs.Uncharged(U2, "92", "Fornecedor Dois", "11222333000181", "SP", null, new BigDecimal("100.00"),
-                    List.of("6949"), calc("12.00")));
+                    List.of("6949"), false, List.of(), calc("12.00")));
 
     private static FronteiraDTOs.CfopSelection cut(String... cfops) {
         return FronteiraService.cfopSelection(CfopFilter.of(List.of(cfops)), LINES, UNCHARGED);

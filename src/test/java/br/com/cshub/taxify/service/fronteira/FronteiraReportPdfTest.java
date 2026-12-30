@@ -83,7 +83,7 @@ class FronteiraReportPdfTest {
                                            boolean conferido) {
         BigDecimal value = new BigDecimal(taxify);
         FronteiraRuleDTOs.ItemCalc item = new FronteiraRuleDTOs.ItemCalc(1, "P1", "Produto", "96071100", "6101", tratamento, label,
-                new BigDecimal("1000"), value, value, value, conferido, regras, List.of(), null, Map.of());
+                new BigDecimal("1000"), value, value, value, conferido, regras, List.of(), null, Map.of(), null, null, null, null, false);
         FronteiraRuleDTOs.NoteCalc calc = new FronteiraRuleDTOs.NoteCalc(value, value, value, conferido, false, List.of(item));
         return new FronteiraDTOs.Line(index, registro, "01/11/2026", numero, "SP", "43444348000342", new BigDecimal("15000"),
                 new BigDecimal(cobrado), null, null, List.of(), null, resultado, conferido,

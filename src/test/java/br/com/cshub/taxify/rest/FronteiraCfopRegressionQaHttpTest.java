@@ -12,6 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -41,6 +42,7 @@ class FronteiraCfopRegressionQaHttpTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 28, 9, 0);
     private static final String BASELINE = "src/test/resources/qa/fronteira-cfop-regression-baseline.json";
+    private static final List<String> ADDED_FIELDS = List.of("cfopEfetivo", "cfopEntrada", "cfopOrigem", "cfopOrigemLabel", "cfopRetificado", "cfopTrocas");
     private static final Pattern UUID_PATTERN = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
     @LocalServerPort
@@ -87,6 +89,9 @@ class FronteiraCfopRegressionQaHttpTest {
         assertThat(report.status()).as(report.raw()).isEqualTo(200);
         String normalized = normalize(report.raw());
         JsonNode actual = json.readTree(normalized);
+        // spec 2026-12-30: only display fields were added - they are there, and with them out the report is the master's
+        assertThat(actual.toString()).contains("\"cfopEntrada\"", "\"cfopOrigem\"", "\"cfopRetificado\"", "\"cfopTrocas\"");
+        ADDED_FIELDS.forEach(name -> actual.findParents(name).forEach(parent -> ((ObjectNode) parent).remove(name)));
         // the month really exercises the calculation: every treatment the master has shows up
         String all = actual.toString();
         for (String treatment : List.of("SEM_ENCERRAMENTO", "SEM_ANTECIPACAO", "USO_CONSUMO", "ST_RETIDO", "ST", "MERCADORIA")) {

@@ -63,20 +63,22 @@ public class FronteiraRuleItemsService {
 
         List<Candidate> matching = new ArrayList<>();
         Map<CfopKey, Integer> monthCfops = new TreeMap<>();
+        Map<CfopKey, Integer> rectifiedCounts = new HashMap<>();
         FronteiraRule withoutCfop = withoutCfop(draft);
         for (GoodsInvoice document : data.all()) {
             if (document.isCanceled()) {
                 continue;
             }
             for (FiscalDocumentItem item : data.items().getOrDefault(document.getId(), List.of())) {
-                String entry = FronteiraCalculator.entryCfop(document, item, data.context().productRules());
+                FronteiraCalculator.EntryCfop deciding = FronteiraCalculator.decidingCfop(document, item, data.context().productRules());
+                String entry = deciding.cfop();
                 boolean simples = FronteiraCalculator.supplierSimples(document, item);
                 if (!FronteiraCalculator.matchesCriteria(withoutCfop, document, item, entry, simples)) {
                     continue;
                 }
-                countCfops(monthCfops, item, entry);
+                countCfops(monthCfops, rectifiedCounts, item, entry, FronteiraCalculator.isCfopRectified(document, item));
                 if (FronteiraCalculator.matchesCriteria(draft, document, item, entry, simples)) {
-                    matching.add(new Candidate(document, item, entry));
+                    matching.add(new Candidate(document, item, deciding));
                 }
             }
         }
@@ -102,7 +104,7 @@ public class FronteiraRuleItemsService {
             }
         }
         List<CfopCount> counts = monthCfops.entrySet().stream()
-                .map(e -> new CfopCount(e.getKey().cfop(), e.getKey().type(), e.getValue()))
+                .map(e -> new CfopCount(e.getKey().cfop(), e.getKey().type(), e.getValue(), rectifiedCounts.getOrDefault(e.getKey(), 0)))
                 .sorted(Comparator.comparingInt(CfopCount::itens).reversed().thenComparing(CfopCount::cfop).thenComparing(CfopCount::tipo))
                 .toList();
         long millis = (System.nanoTime() - started) / 1_000_000;
@@ -115,7 +117,7 @@ public class FronteiraRuleItemsService {
         return new RuleItems(month.toString(), matching.size(), notes.size(), withoutEffect, pageNumber, pageSize, counts, items);
     }
 
-    private record Candidate(GoodsInvoice document, FiscalDocumentItem item, String entryCfop) {
+    private record Candidate(GoodsInvoice document, FiscalDocumentItem item, FronteiraCalculator.EntryCfop deciding) {
     }
 
     private record CfopKey(String type, String cfop) implements Comparable<CfopKey> {
@@ -144,7 +146,8 @@ public class FronteiraRuleItemsService {
     }
 
     /** One count per item and CFOP: the supplier's is FORNECEDOR, the entry one and a rectified note's differing effective are ENTRADA. */
-    private static void countCfops(Map<CfopKey, Integer> counts, FiscalDocumentItem item, String entry) {
+    private static void countCfops(Map<CfopKey, Integer> counts, Map<CfopKey, Integer> rectifiedCounts, FiscalDocumentItem item,
+                                   String entry, boolean rectified) {
         Set<CfopKey> keys = new LinkedHashSet<>();
         String supplier = clean(item.cfop());
         if (supplier != null) {
@@ -156,6 +159,11 @@ public class FronteiraRuleItemsService {
             }
         }
         keys.forEach(key -> counts.merge(key, 1, Integer::sum));
+        // FR-RV-05: the chip of the CFOP the note was rectified to says so
+        if (rectified) {
+            keys.stream().filter(key -> key.cfop().equals(clean(item.getEffectiveCfop())))
+                    .forEach(key -> rectifiedCounts.merge(key, 1, Integer::sum));
+        }
     }
 
     private static RuleItem toDto(Candidate candidate, FronteiraService.MonthData data, Map<UUID, Integer> lines) {
@@ -171,8 +179,9 @@ public class FronteiraRuleItemsService {
                 document.getIssuer().cnpj(), document.getIssuer().uf(), lines.get(document.getId()),
                 item.getItemNumber() == null ? 0 : item.getItemNumber(), item.getProduct().code(), item.getProduct().description(),
                 item.getProduct().ncm(), item.hasTaxDetail() ? item.getProduct().cest() : null, clean(item.cfop()),
-                clean(item.getEffectiveCfop()), clean(candidate.entryCfop()), document.getRectifiedFilePath() != null, amount,
-                treatment, calc == null ? null : calc.tratamentoLabel(), current, noEffect);
+                clean(item.getEffectiveCfop()), clean(candidate.deciding().cfop()), document.getRectifiedFilePath() != null, amount,
+                treatment, calc == null ? null : calc.tratamentoLabel(), current, noEffect,
+                FronteiraCalculator.isCfopRectified(document, item), candidate.deciding().source().name(), candidate.deciding().source().label);
     }
 
     private static FronteiraRuleDTOs.ItemCalc calcOf(FronteiraService.MonthData data, GoodsInvoice document, FiscalDocumentItem item) {

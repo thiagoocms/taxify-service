@@ -46,7 +46,8 @@ public final class FronteiraRuleDTOs {
     public record ItemCalc(int numeroItem, String codigo, String descricao, String ncm, String cfop, String tratamento,
                            String tratamentoLabel, BigDecimal partida, BigDecimal valor, BigDecimal minimo, BigDecimal maximo,
                            boolean conferido, List<UUID> regras, List<String> memoria, String semRegraMotivo,
-                           Map<String, BigDecimal> variaveis) {
+                           Map<String, BigDecimal> variaveis, String cfopEfetivo, String cfopEntrada, String cfopOrigem,
+                           String cfopOrigemLabel, boolean cfopRetificado) {
     }
 
     /**
@@ -59,7 +60,7 @@ public final class FronteiraRuleDTOs {
     }
 
     /** One CFOP of the month the rule could name: the supplier's ({@code FORNECEDOR}) or an entry one ({@code ENTRADA}) and how many items have it. */
-    public record CfopCount(String cfop, String tipo, int itens) {
+    public record CfopCount(String cfop, String tipo, int itens, int itensRetificados) {
     }
 
     /** An item the draft rule's criteria catch, with the treatment it has today (the saved rules only). */
@@ -67,7 +68,8 @@ public final class FronteiraRuleDTOs {
                            String fornecedorNome, String cnpjFornecedor, String uf, Integer linhaExtrato, int numeroItem,
                            String codigo, String descricao, String ncm, String cest, String cfopFornecedor, String cfopEfetivo,
                            String cfopEntrada, boolean retificada, BigDecimal valorProduto, String tratamentoAtual,
-                           String tratamentoAtualLabel, BigDecimal valorAtual, boolean semEfeito) {
+                           String tratamentoAtualLabel, BigDecimal valorAtual, boolean semEfeito, boolean cfopRetificado,
+                           String cfopOrigem, String cfopOrigemLabel) {
     }
 
     /** The month's items that satisfy a draft rule's criteria; the totals are of all of them, {@code itens} of the page. */
