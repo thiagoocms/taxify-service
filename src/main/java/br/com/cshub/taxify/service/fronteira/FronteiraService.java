@@ -493,7 +493,7 @@ public class FronteiraService {
                 if (divergence != null) {
                     flags.add(Flag.DIVERGENCIA_FISCAL);
                 }
-                ref = new FronteiraDTOs.NoteRef(document.getId(), document.getIssuer().name(), UfFilter.normalize(document.getIssuer().uf()), document.getIssueDate(),
+                ref = new FronteiraDTOs.NoteRef(document.getId(), document.getIssuer().name(), blankToNull(UfFilter.normalize(document.getIssuer().uf())), document.getIssueDate(),
                         document.getTotalAmount(), document.getOperationNature(),
                         cfops.getOrDefault(document.getId(), NoteCfops.NONE).cfops(), cfops.getOrDefault(document.getId(), NoteCfops.NONE).rectified(),
                         cfops.getOrDefault(document.getId(), NoteCfops.NONE).swaps(), document.isCanceled(), divergence,
@@ -753,6 +753,11 @@ public class FronteiraService {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /** FR-UF-11: a note whose XML has no issuer UF says null, not an empty text. */
+    static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
+    }
 
     private static String key(String cnpj, String numero) {
         return (cnpj == null ? "" : cnpj.replaceAll("\\D", "")) + "|" + (numero == null ? "" : stripZeros(numero.replaceAll("\\D", "")));
