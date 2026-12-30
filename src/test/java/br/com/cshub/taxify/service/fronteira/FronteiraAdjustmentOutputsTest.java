@@ -134,6 +134,19 @@ class FronteiraAdjustmentOutputsTest {
     }
 
     @Test
+    void aReasonWithAnArrowPrintsInThePdfsWithoutAQuestionMark() throws IOException {
+        String reason = "Isento → crédito presumido conforme decreto fictício";
+        FronteiraDTOs.Report report = adjustedMonth(reason);
+        String flat = pdfText(FronteiraReportPdf.pdf(report, null, Map.of())).replace('\u00a0', ' ').replaceAll("\\s+", " ");
+        assertThat(flat).contains("Isento -> crédito presumido").doesNotContain("?");
+        FronteiraRevisionRequestPdf.Draft draft = FronteiraRevisionRequestPdf.draft(report,
+                new FronteiraRevisionRequestPdf.Taxpayer("EMPRESA EXEMPLO LTDA", null, null, null), Map.of(), LocalDate.of(2026, 12, 30));
+        String request = pdfText(FronteiraRevisionRequestPdf.pdf(draft)).replace('\u00a0', ' ').replaceAll("\\s+", " ");
+        assertThat(request).contains("Motivo do ajuste: Isento -> crédito").contains("Isento -> crédito").doesNotContain("?");
+        assertThat(FronteiraRevisionRequestPdf.text(draft)).contains("Isento → crédito");
+    }
+
+    @Test
     void aRevisionRequestWithoutAdjustmentsStaysAsItWas() {
         FronteiraDTOs.Report plain = AdjustmentFixtures.report(List.of(line(1, "R1", "3", "120.00", n3())),
                 new AdjustmentFixtures.FronteiraAdjustmentSummaryHolder(AdjustmentSummary.EMPTY));

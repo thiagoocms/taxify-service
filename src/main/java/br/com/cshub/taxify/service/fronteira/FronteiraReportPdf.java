@@ -155,7 +155,7 @@ public final class FronteiraReportPdf {
         }
         notes.addAll(adjustmentNotes(report));
         for (String note : notes) {
-            document.add(new Paragraph("• " + note, TEXT));
+            document.add(new Paragraph(pdfSafe("• " + note), TEXT));
         }
 
         List<FronteiraDTOs.Line> toRevise = report.lines().stream()
@@ -242,7 +242,7 @@ public final class FronteiraReportPdf {
         for (int i = 0; i < rows.size(); i++) {
             String[] row = rows.get(i);
             for (int j = 0; j < row.length; j++) {
-                PdfPCell cell = new PdfPCell(new Phrase(row[j] == null ? "-" : row[j], i == 0 ? BOLD : TEXT));
+                PdfPCell cell = new PdfPCell(new Phrase(row[j] == null ? "-" : pdfSafe(row[j]), i == 0 ? BOLD : TEXT));
                 cell.setPadding(3);
                 if (i == 0) {
                     cell.setBackgroundColor(HEADER_BG);
@@ -399,6 +399,18 @@ public final class FronteiraReportPdf {
 
     private static String oneLine(String text) {
         return text == null ? "" : text.replaceAll("\\s*\\R\\s*", " ").strip();
+    }
+
+    /** The base font of the PDF has no arrow and other free-text characters: "->" for the arrow, "?" for what the font can't show. */
+    static String pdfSafe(String text) {
+        if (text == null) {
+            return null;
+        }
+        var encoder = java.nio.charset.Charset.forName("windows-1252").newEncoder();
+        StringBuilder safe = new StringBuilder();
+        text.replace("→", "->").codePoints().forEach(cp -> safe.append(encoder.canEncode(new String(Character.toChars(cp)))
+                ? new String(Character.toChars(cp)) : "?"));
+        return safe.toString();
     }
 
     static String supplier(FronteiraDTOs.Line line) {
