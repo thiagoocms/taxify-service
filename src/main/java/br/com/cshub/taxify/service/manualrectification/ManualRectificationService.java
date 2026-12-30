@@ -7,6 +7,7 @@ import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.feature.FeatureKeys;
 import br.com.cshub.taxify.domain.fiscaldocument.FiscalDocument;
 import br.com.cshub.taxify.domain.fiscaldocument.GoodsInvoice;
+import br.com.cshub.taxify.domain.fiscaldocument.Nfe;
 import br.com.cshub.taxify.domain.fiscalrule.ProductFiscalRule;
 import br.com.cshub.taxify.domain.fiscalrule.ProductRules;
 import br.com.cshub.taxify.domain.manualrectification.ManualAction;
@@ -99,6 +100,7 @@ public class ManualRectificationService {
     private static final Logger log = LoggerFactory.getLogger(ManualRectificationService.class);
 
     static final String DISABLED = "error.fiscalXml.manualRectification.disabled";
+    static final String NOTHING_TO_UNDO = "error.fiscalXml.manualRectification.nothing.to.undo";
     static final String NOT_ALLOWED = "error.fiscalXml.manualRectification.not.allowed";
     static final String REASON_REQUIRED = "error.fiscalXml.manualRectification.reason.required";
     static final String VALUE_INVALID = "error.fiscalXml.manualRectification.value.invalid";
@@ -165,6 +167,10 @@ public class ManualRectificationService {
     @Transactional(readOnly = true)
     public State state(UUID documentId) {
         FiscalDocument document = accessible(documentId);
+        if (!features.isEnabledForCurrentUser(FeatureKeys.MANUAL_RECTIFICATION)) {
+            // CT-24 / CT-28: off = the answer needs no file: the XML is not read
+            return buildState(document, store.load(documentId), new Eligibility(NotEditable.DESLIGADA, null));
+        }
         return buildState(document, store.load(documentId), eligibility(document));
     }
 
@@ -208,8 +214,13 @@ public class ManualRectificationService {
     @Transactional
     public State undo(UUID documentId, UndoInput input) {
         Write write = begin(documentId, input.versao(), input.motivo());
+        List<ManualRectificationField> active = write.activeFields(fields);
+        if (active.isEmpty()) {
+            // nothing to undo: no empty event, no new version
+            throw new BadRequestException(NOTHING_TO_UNDO, messages.getMessage(NOTHING_TO_UNDO));
+        }
         List<Applied> applied = new ArrayList<>();
-        for (ManualRectificationField field : write.activeFields(fields)) {
+        for (ManualRectificationField field : active) {
             applied.add(undoField(write, field));
         }
         flushFields(write);
@@ -329,8 +340,9 @@ public class ManualRectificationService {
         if (!features.isEnabledForCurrentUser(FeatureKeys.MANUAL_RECTIFICATION)) {
             throw new ResourceNotFoundException(DISABLED, messages.getMessage(DISABLED));
         }
-        // MR-RN-30: the lock of the note before any other read of it
-        store.lock(documentId);
+        // MR-RN-30: the lock of the note before any other read of it - only of a note of the user's own firm, so a note of another
+        // firm is never held (it is then "not found" below)
+        store.lock(documentId, tenantAccess.getCurrentAccountingFirmId().orElse(null));
         FiscalDocument document = accessible(documentId);
         Eligibility eligibility = eligibility(document);
         if (eligibility.reason() != null) {
@@ -568,7 +580,8 @@ public class ManualRectificationService {
         if (document.isOwnIssue()) {
             return new Eligibility(NotEditable.PROPRIA, null);
         }
-        if (!(document instanceof GoodsInvoice)) {
+        if (!(document instanceof Nfe)) {
+            // only the NF-e (MR-RN-03): an NFC-e or CT-e is not corrected by hand
             return new Eligibility(NotEditable.NAO_NFE, null);
         }
         Document original;

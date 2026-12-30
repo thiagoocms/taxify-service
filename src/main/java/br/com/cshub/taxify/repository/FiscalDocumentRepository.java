@@ -65,6 +65,11 @@ public interface FiscalDocumentRepository extends AbstractJpaRepository<FiscalDo
     @Query(value = "select d.id from fiscal_documents d where d.id = :id for update", nativeQuery = true)
     List<String> lockById(@Param("id") String id);
 
+    /** The same lock, only on a note of this accounting firm (a user of another firm never holds the row of a note that is not theirs). */
+    @Query(value = "select d.id from fiscal_documents d join companies c on c.id = d.company_id"
+            + " where d.id = :id and c.accounting_firm_id = :firmId for update", nativeQuery = true)
+    List<String> lockOfFirm(@Param("id") String id, @Param("firmId") String firmId);
+
     /** An NF-e, NFC-e or CT-e by id, not deleted - an NFS-e id is "not found" here (FD-RN-17). */
     @Query("select d from FiscalDocument d where d.id = :id and d.deleted = false and type(d) in (Nfe, Nfce, Cte)")
     Optional<FiscalDocument> findXmlDocument(@Param("id") UUID id);

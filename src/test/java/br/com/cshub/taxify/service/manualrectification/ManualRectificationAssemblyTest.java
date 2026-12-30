@@ -86,13 +86,19 @@ class ManualRectificationAssemblyTest {
     private static final class FakeStore implements ManualRectificationStore {
         ManualRectificationState state = ManualRectificationState.none();
         int locks;
+        boolean engaged = true;
 
         void fields(ManualFieldValue... values) {
             state = ManualRectificationState.of(1, state.fingerprint(), List.of(values));
         }
 
         @Override
-        public void lock(UUID documentId) {
+        public boolean engaged(UUID documentId) {
+            return engaged;
+        }
+
+        @Override
+        public void lock(UUID documentId, UUID firmId) {
             locks++;
         }
 
@@ -293,6 +299,19 @@ class ManualRectificationAssemblyTest {
 
         assertThat(rectifiedContent(result)).doesNotContain("CEST").contains("<CFOP>2101</CFOP>");
         assertThat(result.correcoesAplicadas()).containsExactly("Item TEC-001: CFOP 6101 -> 2101 (manual)");
+    }
+
+    /** MR-RN-16 / flag off: a note the manual side does not take part in is assembled by the rule alone - no lock, no manual read. */
+    @Test
+    void whenTheManualSideIsNotEngagedTheAssemblyIsTheOneOfBeforeTheFeature() throws IOException {
+        store.engaged = false;
+        rule("TEC-001", "1102", null);
+
+        FiscalXmlRectificationResultDTO result = service.rectify(documentId);
+
+        assertThat(store.locks).isZero();
+        assertThat(result.correcoesAplicadas()).containsExactly("Item TEC-001: CFOP 6101 -> 2102");
+        assertThat(rectifiedContent(result)).doesNotContain("(manual)");
     }
 
     /** MR-RN-32: the manual operation assembles without writing the RECTIFIED log - it has its own status. */

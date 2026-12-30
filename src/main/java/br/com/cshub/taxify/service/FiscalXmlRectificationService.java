@@ -99,7 +99,7 @@ public class FiscalXmlRectificationService {
     /** First parser version whose item columns hold every tax code the rectifier touches (IPI CST came in 3). */
     private static final int ITEM_COLUMNS_VERSION = 3;
     private static final ZoneId RECIFE = ZoneId.of("America/Recife");
-    private static final String MANUAL_SUFFIX = " (manual)";
+    static final String MANUAL_SUFFIX = " (manual)";
 
     private final FiscalDocumentRepository documentRepository;
     private final ProductFiscalRuleRepository ruleRepository;
@@ -172,8 +172,12 @@ public class FiscalXmlRectificationService {
     }
 
     private FiscalXmlRectificationResultDTO assemble(UUID documentId, boolean logRule) {
-        // MR-RN-30: the lock before any read of the note - what is read after it is what the last writer committed
-        manualStore.lock(documentId);
+        // MR-RN-30: the lock before any read of the note - what is read after it is what the last writer committed. Only when the manual
+        // side takes part (feature on, or a manual state exists): with the feature off the assembly is the one of before it.
+        boolean manualSide = !logRule || manualStore.engaged(documentId);
+        if (manualSide) {
+            manualStore.lock(documentId, tenantAccessService.getCurrentAccountingFirmId().orElse(null));
+        }
         // NF-e, NFC-e and CT-e (the notes screen); an NFS-e id is "not found" (FD-RN-17)
         FiscalDocument found = documentRepository.findXmlDocument(documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("error.entity.not.found", messageService.getMessage("error.entity.not.found")));
@@ -190,7 +194,7 @@ public class FiscalXmlRectificationService {
             throw new BadRequestException("error.fiscalXml.rectification.not.nfe", messageService.getMessage("error.fiscalXml.rectification.not.nfe"));
         }
 
-        ManualRectificationState manual = manualStore.load(documentId);
+        ManualRectificationState manual = manualSide ? manualStore.load(documentId) : ManualRectificationState.none();
         // Only reads the XML (from S3) when the stored items show something a rule would change - or the note has a
         // manual state (its corrections are not in the stored columns).
         ProductRules rules = ProductRules.of(ruleRepository.findByCompany_IdAndDeletedIsFalse(document.getCompany().getId()));

@@ -101,11 +101,15 @@ public class FiscalXmlRectificationScheduler {
 
         int rectified = 0;
         int failed = 0;
+        int withManual = 0;
         for (GoodsInvoice document : needsCheck) {
             try {
                 FiscalXmlRectificationResultDTO result = rectificationService.rectify(document.getId());
                 if (!result.correcoesAplicadas().isEmpty()) {
                     rectified++;
+                }
+                if (result.correcoesAplicadas().stream().anyMatch(text -> text.endsWith(FiscalXmlRectificationService.MANUAL_SUFFIX))) {
+                    withManual++;
                 }
             } catch (Exception e) {
                 failed++;
@@ -113,8 +117,8 @@ public class FiscalXmlRectificationScheduler {
             }
         }
 
-        log.info("Fiscal XML rectification for company {}: {} of {} notes needed a check ({} already up to date), {} rectified, {} failed",
-                company.getId(), needsCheck.size(), documents.size(), documents.size() - needsCheck.size(), rectified, failed);
+        log.info("Fiscal XML rectification for company {}: {} of {} notes needed a check ({} already up to date), {} rectified, {} failed, withManual={}",
+                company.getId(), needsCheck.size(), documents.size(), documents.size() - needsCheck.size(), rectified, failed, withManual);
     }
 
     private boolean needsRectificationCheck(GoodsInvoice document, LocalDateTime rulesUpdatedAt) {

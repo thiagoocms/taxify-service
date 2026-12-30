@@ -1,5 +1,6 @@
 package br.com.cshub.taxify.service.manualrectification;
 
+import br.com.cshub.taxify.config.ManualRectificationProperties;
 import br.com.cshub.taxify.domain.manualrectification.ManualFieldValue;
 import br.com.cshub.taxify.domain.manualrectification.ManualRectificationField;
 import br.com.cshub.taxify.domain.manualrectification.ManualRectificationState;
@@ -18,17 +19,29 @@ public class JpaManualRectificationStore implements ManualRectificationStore {
     private final FiscalDocumentRepository documents;
     private final ManualRectificationRepository headers;
     private final ManualRectificationFieldRepository fields;
+    private final ManualRectificationProperties properties;
 
     public JpaManualRectificationStore(FiscalDocumentRepository documents, ManualRectificationRepository headers,
-                                       ManualRectificationFieldRepository fields) {
+                                       ManualRectificationFieldRepository fields,
+                                       ManualRectificationProperties properties) {
+        this.properties = properties;
         this.documents = documents;
         this.headers = headers;
         this.fields = fields;
     }
 
     @Override
-    public void lock(UUID documentId) {
-        documents.lockById(documentId.toString());
+    public boolean engaged(UUID documentId) {
+        return properties.isEnabled() || headers.existsById(documentId);
+    }
+
+    @Override
+    public void lock(UUID documentId, UUID firmId) {
+        if (firmId == null) {
+            documents.lockById(documentId.toString());
+        } else {
+            documents.lockOfFirm(documentId.toString(), firmId.toString());
+        }
     }
 
     @Override

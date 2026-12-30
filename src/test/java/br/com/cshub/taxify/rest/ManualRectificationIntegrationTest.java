@@ -21,8 +21,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -42,11 +45,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * CT-19 to CT-23). The note is the one of section 11, fictitious, on a local file under target/. Only on the local MySQL.
  */
 @TaxifySpringBootTest
-@TestPropertySource(properties = "taxify.manual-rectification.enabled=true")
+@TestPropertySource(properties = {"taxify.manual-rectification.enabled=true", "taxify.dominio-export.enabled=true",
+        "taxify.dominio-export.xml-mirror-enabled=true"})
 class ManualRectificationIntegrationTest {
 
     private static final LocalDateTime NOW = LocalDateTime.now().withNano(0);
     private static final String REASON = "Fornecedor emitiu o CFOP de saída; nota corrigida pelo escritório (fictício)";
+    private static final String SUPPLIER = ReformItSupport.cnpj("91111111", "0001");
+    private static final String FRONTEIRA = BASE + "/fronteira";
     private static final String KEY = "35240112345678000199550010000000011000000010";
     private static final String XML = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -54,7 +60,7 @@ class ManualRectificationIntegrationTest {
               <ide><idDest>2</idDest></ide>
               <det nItem="1"><prod><cProd>TEC-001</cProd><NCM>52081200</NCM><CFOP>6101</CFOP><vProd>1000.00</vProd></prod>
                 <imposto><ICMS><ICMS00><orig>0</orig><CST>00</CST><vBC>1000.00</vBC><pICMS>12.00</pICMS><vICMS>120.00</vICMS></ICMS00></ICMS></imposto></det>
-              <det nItem="2"><prod><cProd>TEC-002</cProd><NCM>52082100</NCM><CFOP>6102</CFOP><vProd>500.00</vProd></prod>
+              <det nItem="2"><prod><cProd>TEC-002</cProd><NCM>52082100</NCM><CFOP>2102</CFOP><vProd>500.00</vProd></prod>
                 <imposto><ICMS><ICMS40><orig>0</orig><CST>41</CST></ICMS40></ICMS></imposto></det>
             </infNFe></NFe></nfeProc>
             """;
@@ -221,7 +227,7 @@ class ManualRectificationIntegrationTest {
         ok(put(route(note)), admin, change(1, "CFOP", "2101"));
         String ruleId = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO product_fiscal_rules (id, company_id, codigo_produto, cfop_correto, documento_fornecedor, deleted, created_by, created_date)"
-                + " VALUES (?, ?, 'TEC-001', '1556', '12345678000199', 0, 'it', ?)", ruleId, company, Timestamp.valueOf(NOW));
+                + " VALUES (?, ?, 'TEC-001', '1556', '" + SUPPLIER + "', 0, 'it', ?)", ruleId, company, Timestamp.valueOf(NOW));
         try {
             ok(post(BASE + "/integrations/xmls/" + note + "/retificar"), admin);
             String rectified = Files.readString(Path.of(jdbc.queryForObject("SELECT rectified_file_path FROM fiscal_documents WHERE id = ?", String.class, note)));
@@ -240,7 +246,7 @@ class ManualRectificationIntegrationTest {
         try {
             List<Future<Integer>> results = new ArrayList<>();
             for (int item = 1; item <= 2; item++) {
-                String body = change(item, "CFOP", item == 1 ? "2101" : "2102");
+                String body = change(item, "CFOP", item == 1 ? "2101" : "2103");
                 Callable<Integer> save = () -> {
                     start.await();
                     return ReformItSupport.status(call(put(route(note)), admin, body));
@@ -271,6 +277,183 @@ class ManualRectificationIntegrationTest {
         if (ReformItSupport.status(result) == 400) {
             assertThat(it.code(result)).isEqualTo("error.auditLog.status.system");
         }
+    }
+
+    // ------------------------------------------------------------------ CT-09, CT-10: the rule changed after the correction
+
+    @Test
+    void aRuleChangedAfterTheCorrectionIsAConflictResolvedByKeepingOrUsingTheRule() throws Exception {
+        String ruleId = rule("TEC-001", "1102");
+        try {
+            ok(put(route(note)), admin, change(1, "CFOP", "2101"));
+            assertThat(ok(get(route(note)), admin).get("conflitos").asInt()).isZero();
+
+            changeRule(ruleId, "1556", 1);
+            JsonNode conflict = ok(get(route(note)), admin);
+            assertThat(conflict.get("conflitos").asInt()).isEqualTo(1);
+            assertThat(field(conflict, 1, "CFOP").get("conflito").get("valorRegra").asText()).isEqualTo("2556");
+
+            // CT-09: keep the manual value - the conflict goes away, the value stays, the trail says so
+            JsonNode kept = ok(post(route(note) + "/conflitos"), admin, decision(1L, "MANTER_MANUAL"));
+            assertThat(kept.get("versao").asLong()).isEqualTo(2);
+            assertThat(kept.get("conflitos").asInt()).isZero();
+            assertThat(field(kept, 1, "CFOP").get("efetivo").asText()).isEqualTo("2101");
+            assertThat(field(kept, 1, "CFOP").get("origem").asText()).isEqualTo("MANUAL");
+            assertThat(ok(get(route(note) + "/historico"), admin).get("content").get(0).get("acao").asText()).isEqualTo("CONFLITO_MANTIDO");
+
+            // CT-10: the rule changes again - this time the rule is used: the manual field is undone and the rule applies
+            changeRule(ruleId, "1557", 2);
+            JsonNode used = ok(post(route(note) + "/conflitos"), admin, decision(2L, "USAR_REGRA"));
+            assertThat(used.get("versao").asLong()).isEqualTo(3);
+            assertThat(field(used, 1, "CFOP").get("origem").asText()).isEqualTo("REGRA");
+            assertThat(field(used, 1, "CFOP").get("efetivo").asText()).isEqualTo("2557");
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_document_manual_rect_fields WHERE document_id = ? AND deleted = 0",
+                    Integer.class, note)).isZero();
+            assertThat(Files.readString(Path.of(jdbc.queryForObject("SELECT rectified_file_path FROM fiscal_documents WHERE id = ?",
+                    String.class, note)))).contains("<CFOP>2557</CFOP>").doesNotContain("(manual)");
+            // a decision where there is no conflict is refused
+            assertThat(ReformItSupport.status(call(post(route(note) + "/conflitos"), admin, decision(3L, "USAR_REGRA")))).isEqualTo(409);
+        } finally {
+            jdbc.update("DELETE FROM product_fiscal_rules WHERE id = ?", ruleId);
+        }
+    }
+
+    // ------------------------------------------------------------------ undo with nothing to undo
+
+    @Test
+    void undoWithoutAnyActiveFieldIsRefusedWithoutAnEmptyEventOrANewVersion() throws Exception {
+        MvcResult result = call(post(route(note) + "/desfazer"), admin, "{\"versao\":0,\"motivo\":\"" + REASON + "\"}");
+
+        assertThat(ReformItSupport.status(result)).isEqualTo(400);
+        assertThat(it.code(result)).isEqualTo("error.fiscalXml.manualRectification.nothing.to.undo");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_document_manual_rect_events WHERE document_id = ?", Integer.class, note)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_document_manual_rects WHERE document_id = ?", Integer.class, note)).isZero();
+    }
+
+    // ------------------------------------------------------------------ CT-13 to CT-15: apply to the product rule
+
+    @Test
+    void applyingToTheRuleCreatesTheSuppliersRuleThenChangesOnlyTheCorrectedFields() throws Exception {
+        // CT-13: no rule yet - the CFOP corrected now creates it, for this supplier
+        JsonNode created = ok(put(route(note)), admin, """
+                {"versao":0,"motivo":"%s","alteracoes":[{"numeroItem":1,"campo":"CFOP","valor":"2101"}],"aplicarNaRegra":[1]}""".formatted(REASON));
+        assertThat(created.get("itens").get(0).get("regraId").isNull()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT cfop_correto FROM product_fiscal_rules WHERE company_id = ? AND codigo_produto = 'TEC-001'"
+                + " AND documento_fornecedor = ?", String.class, company, SUPPLIER)).isEqualTo("2101");
+        assertThat(ok(get(route(note) + "/historico"), admin).get("content").get(0).get("regraAtualizada").asBoolean()).isTrue();
+
+        // CT-14: the rule exists - only the field corrected now changes, the CFOP of the rule stays
+        ok(put(route(note)), admin, """
+                {"versao":1,"motivo":"%s","alteracoes":[{"numeroItem":1,"campo":"NCM","valor":"52081100"}],"aplicarNaRegra":[1]}""".formatted(REASON));
+        assertThat(jdbc.queryForMap("SELECT cfop_correto, ncm_correto FROM product_fiscal_rules WHERE company_id = ? AND codigo_produto = 'TEC-001'",
+                company)).containsEntry("cfop_correto", "2101").containsEntry("ncm_correto", "52081100");
+
+        // CT-15: a new rule needs the entry CFOP - an NCM alone is refused and nothing is saved
+        MvcResult refused = call(put(route(note)), admin, """
+                {"versao":2,"motivo":"%s","alteracoes":[{"numeroItem":2,"campo":"NCM","valor":"52082200"}],"aplicarNaRegra":[2]}""".formatted(REASON));
+        assertThat(ReformItSupport.status(refused)).isEqualTo(400);
+        assertThat(it.code(refused)).isEqualTo("error.fiscalXml.manualRectification.rule.cfop.required");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_document_manual_rect_fields WHERE document_id = ? AND item_number = 2 AND deleted = 0",
+                Integer.class, note)).isZero();
+        assertThat(jdbc.queryForObject("SELECT version FROM fiscal_document_manual_rects WHERE document_id = ?", Long.class, note)).isEqualTo(2L);
+    }
+
+    // ------------------------------------------------------------------ CT-16: Fronteira uses the manual CFOP
+
+    @Test
+    void theFronteiraReportUsesTheManualCfopOfTheItem() throws Exception {
+        String period = YearMonth.from(NOW.minusDays(2)).toString();
+        Timestamp at = Timestamp.valueOf(NOW);
+        String extract = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO efisco_extracts (id, company_id, periodo, numero_extrato, icms_a_recolher, imported_at, imported_by, deleted,"
+                + " created_by, created_date) VALUES (?, ?, ?, '0001', 100.00, ?, 'qa', 0, 'qa', ?)", extract, company, period, at, at);
+        jdbc.update("INSERT INTO efisco_extract_notes (id, extract_id, linha, registro, data_passagem, numero_nota, uf, valor_nota, icms_devido,"
+                + " cnpj_emitente, deleted, created_by, created_date) VALUES (?, ?, 1, 'R1', '12/12/2026', '1', 'MG', 1500.00, 100.00, ?, 0, 'qa', ?)",
+                UUID.randomUUID().toString(), extract, SUPPLIER, at);
+        Map<String, Object> rule = new LinkedHashMap<>();
+        rule.put("companyId", company);
+        rule.put("kind", "FORMULA");
+        rule.put("descricao", "Fórmula do exemplo");
+        rule.put("cnpjFornecedor", SUPPLIER);
+        rule.put("formula", "valor_produto * 0.1");
+        rule.put("fundamento", "Exemplo fictício");
+        try {
+            ok(post(FRONTEIRA + "/regras"), admin, json.writeValueAsString(rule));
+            ok(put(route(note)), admin, change(1, "CFOP", "2101"));
+
+            JsonNode report = ok(get(FRONTEIRA).param("companyId", company).param("periodo", period), admin);
+
+            JsonNode item = null;
+            for (JsonNode line : report.get("lines")) {
+                if ("1".equals(line.get("numeroNota").asText())) {
+                    item = line.get("calculo").get("itens").get(0);
+                }
+            }
+            assertThat(item).as("the note in the report").isNotNull();
+            assertThat(item.get("cfopEfetivo").asText()).isEqualTo("2101");
+            assertThat(item.get("cfopRetificado").asBoolean()).isTrue();
+            assertThat(item.get("cfopOrigem").asText()).isEqualTo("RECTIFIED");
+            assertThat(item.get("cfop").asText()).as("the supplier's CFOP stays the issued one").isEqualTo("6101");
+        } finally {
+            jdbc.update("DELETE FROM fronteira_rules WHERE company_id = ?", company);
+            jdbc.update("DELETE n FROM efisco_extract_notes n JOIN efisco_extracts e ON e.id = n.extract_id WHERE e.company_id = ?", company);
+            jdbc.update("DELETE FROM efisco_extracts WHERE company_id = ?", company);
+        }
+    }
+
+    // ------------------------------------------------------------------ CT-17: the Domínio export uses the manual CFOP
+
+    @Test
+    void theDominioPreviewUsesTheManualCfopAndHoldingTheIssuedValueKeepsTheSuppliersOwn() throws Exception {
+        String ruleId = rule("TEC-002", "1556");
+        try {
+            ok(post(BASE + "/integrations/xmls/" + note + "/retificar"), admin);
+            assertThat(jdbc.queryForObject("SELECT effective_cfop FROM fiscal_document_items WHERE document_id = ? AND item_number = 2",
+                    String.class, note)).isEqualTo("2556");
+            // item 1 corrected by hand; item 2 holds the value the supplier issued against the rule (MR-RN-07)
+            ok(put(route(note)), admin, """
+                    {"versao":0,"motivo":"%s","alteracoes":[{"numeroItem":1,"campo":"CFOP","valor":"2101"},
+                    {"numeroItem":2,"campo":"CFOP","valor":"2102"}]}""".formatted(REASON));
+
+            String day = NOW.minusDays(2).toLocalDate().toString();
+            JsonNode preview = ok(post(BASE + "/dominio-exports/xml/preview"), admin, json.writeValueAsString(Map.of(
+                    "companyId", company, "dataEmissaoInicio", day, "dataEmissaoFim", day)));
+
+            JsonNode corrected = previewItem(preview, 1);
+            assertThat(corrected.get("supplierCfop").asText()).isEqualTo("6101");
+            assertThat(corrected.get("rectifiedCfop").asText()).isEqualTo("2101");
+            assertThat(corrected.get("mirrorCfop").asText()).isEqualTo("6101");
+            // the held item keeps the CFOP the supplier issued: it is not a CFOP change, so it has no row of its own (no mirror)
+            assertThat(preview.get("items").get("content")).extracting(item -> item.get("itemNumber").asInt()).containsExactly(1);
+        } finally {
+            jdbc.update("DELETE FROM product_fiscal_rules WHERE id = ?", ruleId);
+        }
+    }
+
+    private static JsonNode previewItem(JsonNode preview, int itemNumber) {
+        for (JsonNode item : preview.get("items").get("content")) {
+            if (item.get("itemNumber").asInt() == itemNumber) {
+                return item;
+            }
+        }
+        throw new AssertionError("item " + itemNumber + " not in the preview: " + preview.get("items"));
+    }
+
+    private String rule(String code, String cfop) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("INSERT INTO product_fiscal_rules (id, company_id, codigo_produto, cfop_correto, documento_fornecedor, deleted, created_by,"
+                + " created_date) VALUES (?, ?, ?, ?, ?, 0, 'it', ?)", id, company, code, cfop, SUPPLIER, Timestamp.valueOf(NOW.minusDays(5)));
+        return id;
+    }
+
+    /** The rule edited later (the instant of its last change moves forward: the correction no longer saw it). */
+    private void changeRule(String id, String cfop, int days) {
+        jdbc.update("UPDATE product_fiscal_rules SET cfop_correto = ?, last_modified_date = ?, last_modified_by = 'it' WHERE id = ?",
+                cfop, Timestamp.valueOf(NOW.plusDays(days)), id);
+    }
+
+    private static String decision(long version, String decision) {
+        return "{\"versao\":%d,\"motivo\":\"%s\",\"decisoes\":[{\"numeroItem\":1,\"campo\":\"CFOP\",\"decisao\":\"%s\"}]}".formatted(version, REASON, decision);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -323,11 +506,11 @@ class ManualRectificationIntegrationTest {
                         + " issuer_document, issuer_document_type, issuer_uf, recipient_name, recipient_document, recipient_document_type,"
                         + " header_destination_type, total_amount, icms_amount, icms_st_amount, ipi_amount, pis_amount, cofins_amount)"
                         + " VALUES (?, 0, ?, 'it', 'NFE', '55', 'SIEG', ?, ?, ?, 'INBOUND', 'RECIPIENT', 'AUTHORIZED', ?, 0, '1',"
-                        + " 'Fornecedor Exemplo Ltda', '12345678000199', 'CNPJ', 'MG', 'Comércio Exemplo Ltda', '12345678000195', 'CNPJ',"
+                        + " 'Fornecedor Exemplo Ltda', '" + SUPPLIER + "', 'CNPJ', 'MG', 'Comércio Exemplo Ltda', '12345678000195', 'CNPJ',"
                         + " '2', 1500, 120, 0, 0, 0, 0)",
                 id, Timestamp.valueOf(NOW), companyId, accessKey, path, Timestamp.valueOf(NOW.minusDays(2)));
         item(id, 1, "TEC-001", "52081200", "6101", 1000);
-        item(id, 2, "TEC-002", "52082100", "6102", 500);
+        item(id, 2, "TEC-002", "52082100", "2102", 500);
         return id;
     }
 

@@ -13,7 +13,12 @@ public interface ManualRectificationStore {
 
     ManualRectificationStore NONE = new ManualRectificationStore() {
         @Override
-        public void lock(UUID documentId) {
+        public boolean engaged(UUID documentId) {
+            return false;
+        }
+
+        @Override
+        public void lock(UUID documentId, UUID firmId) {
         }
 
         @Override
@@ -26,8 +31,14 @@ public interface ManualRectificationStore {
         }
     };
 
-    /** Locks the row of the note until the end of the transaction (before any other read of the note). */
-    void lock(UUID documentId);
+    /**
+     * Whether the manual side takes part in the assembly of this note: the feature is on, or the note already has a manual state
+     * (MR-RN-16). When it is not, the assembly is the one of before the feature: no lock, no read of the manual tables.
+     */
+    boolean engaged(UUID documentId);
+
+    /** Locks the row of the note until the end of the transaction (before any other read of it); {@code firmId} null = no firm restriction. */
+    void lock(UUID documentId, UUID firmId);
 
     /** The state of the note, read under the lock; {@link ManualRectificationState#none()} when it never had a manual correction. */
     ManualRectificationState load(UUID documentId);
