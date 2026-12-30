@@ -93,6 +93,9 @@ public final class FronteiraReportPdf {
             parts.add("CFOP " + String.join(", ", cfops.subList(0, Math.min(3, cfops.size())))
                     + (cfops.size() > 3 ? " +" + (cfops.size() - 3) : ""));
         }
+        if (!rule.getUfList().isEmpty()) {
+            parts.add(FronteiraCalculator.ufScope(rule.getUfList()));
+        }
         if (rule.getProductCode() != null && !rule.getProductCode().isBlank()) {
             parts.add("produto " + rule.getProductCode());
         }

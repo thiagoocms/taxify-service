@@ -82,7 +82,7 @@ public final class FronteiraDTOs {
     }
 
     /** The Taxify note behind a line of the extract; {@code chaveAcesso} the NF-e's 44-digit key. */
-    public record NoteRef(UUID documentId, String emitenteNome, @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, BigDecimal valorTotalNota,
+    public record NoteRef(UUID documentId, String emitenteNome, String emitenteUf, @StoredIn(StoredZone.SOURCE) LocalDateTime issueDate, BigDecimal valorTotalNota,
                           String naturezaOperacao, List<String> cfops, boolean cfopRetificado, List<CfopSwap> cfopTrocas,
                           boolean cancelada, DivergenceSummary divergencias,
                           String chaveAcesso) {
@@ -127,7 +127,7 @@ public final class FronteiraDTOs {
     }
 
     /**
-     * The CFOP cut of the report (spec 2026-11-27, CF-RN-20 to 27): a line matches when its note has at least one of the
+     * The cut of the report (CFOP: spec 2026-11-27, CF-RN-20 to 27; UF: spec 2026-12-30, FR-UF-10 to 14, "and" with the CFOP): a line matches when its note has at least one of the
      * CFOPs the supplier issued (the ones the line shows, {@code NoteRef.cfops}).
      *
      * @param cfops             the canonical list (normalized, no duplicate, ascending)
@@ -135,7 +135,7 @@ public final class FronteiraDTOs {
      * @param matchingUncharged {@code documentId} of each matching entry without a charge
      * @param linesWithoutXml   lines of the extract without a note here (SEM_XML, SO_RESUMO): they never match (CF-RN-22)
      */
-    public record CfopSelection(List<String> cfops, List<Integer> matchingLines, List<UUID> matchingUncharged,
+    public record CfopSelection(List<String> cfops, List<String> ufs, List<Integer> matchingLines, List<UUID> matchingUncharged,
                                 int linesWithoutXml, CfopSelectionTotals totals) {
     }
 

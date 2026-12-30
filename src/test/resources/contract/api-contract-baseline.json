@@ -2522,6 +2522,11 @@
         "multi" : true,
         "type" : "String",
         "required" : false
+      },
+      "query:ufs" : {
+        "multi" : true,
+        "type" : "String",
+        "required" : false
       }
     },
     "response" : {
@@ -2545,6 +2550,9 @@
           "notes" : "int",
           "unchargedCount" : "int",
           "unchargedPreview" : "BigDecimal"
+        },
+        "ufs" : {
+          "array" : "String"
         }
       },
       "companyId" : "java.util.UUID",
@@ -2647,6 +2655,7 @@
             },
             "documentId" : "java.util.UUID",
             "emitenteNome" : "String",
+            "emitenteUf" : "String",
             "issueDate" : "LocalDateTime",
             "naturezaOperacao" : "String",
             "valorTotalNota" : "BigDecimal"
@@ -2880,6 +2889,9 @@
         "reviewed" : "boolean",
         "reviewedAt" : "OffsetDateTime",
         "reviewedBy" : "String",
+        "ufs" : {
+          "array" : "String"
+        },
         "validFrom" : "LocalDate",
         "validUntil" : "LocalDate"
       }
@@ -7885,6 +7897,9 @@
           "notes" : "int",
           "unchargedCount" : "int",
           "unchargedPreview" : "BigDecimal"
+        },
+        "ufs" : {
+          "array" : "String"
         }
       },
       "companyId" : "java.util.UUID",
@@ -7987,6 +8002,7 @@
             },
             "documentId" : "java.util.UUID",
             "emitenteNome" : "String",
+            "emitenteUf" : "String",
             "issueDate" : "LocalDateTime",
             "naturezaOperacao" : "String",
             "valorTotalNota" : "BigDecimal"
@@ -8168,6 +8184,9 @@
         "ncm" : "String",
         "percentual" : "BigDecimal",
         "regiaoOrigem" : "String",
+        "ufs" : {
+          "array" : "String"
+        },
         "validFrom" : "LocalDate",
         "validUntil" : "LocalDate"
       }
@@ -8202,6 +8221,9 @@
       "reviewed" : "boolean",
       "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
+      "ufs" : {
+        "array" : "String"
+      },
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
     }
@@ -8231,6 +8253,9 @@
         "ncm" : "String",
         "percentual" : "BigDecimal",
         "regiaoOrigem" : "String",
+        "ufs" : {
+          "array" : "String"
+        },
         "validFrom" : "LocalDate",
         "validUntil" : "LocalDate"
       }
@@ -8265,6 +8290,9 @@
       "reviewed" : "boolean",
       "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
+      "ufs" : {
+        "array" : "String"
+      },
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
     }
@@ -8335,6 +8363,9 @@
       "reviewed" : "boolean",
       "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
+      "ufs" : {
+        "array" : "String"
+      },
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
     }
@@ -8381,6 +8412,9 @@
       "reviewed" : "boolean",
       "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
+      "ufs" : {
+        "array" : "String"
+      },
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
     }
@@ -8418,6 +8452,9 @@
             "notes" : "int",
             "unchargedCount" : "int",
             "unchargedPreview" : "BigDecimal"
+          },
+          "ufs" : {
+            "array" : "String"
           }
         },
         "companyId" : "java.util.UUID",
@@ -8520,6 +8557,7 @@
               },
               "documentId" : "java.util.UUID",
               "emitenteNome" : "String",
+              "emitenteUf" : "String",
               "issueDate" : "LocalDateTime",
               "naturezaOperacao" : "String",
               "valorTotalNota" : "BigDecimal"
@@ -11441,6 +11479,9 @@
         "ncm" : "String",
         "percentual" : "BigDecimal",
         "regiaoOrigem" : "String",
+        "ufs" : {
+          "array" : "String"
+        },
         "validFrom" : "LocalDate",
         "validUntil" : "LocalDate"
       }
@@ -11475,6 +11516,9 @@
       "reviewed" : "boolean",
       "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
+      "ufs" : {
+        "array" : "String"
+      },
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
     }
@@ -11508,6 +11552,9 @@
         "ncm" : "String",
         "percentual" : "BigDecimal",
         "regiaoOrigem" : "String",
+        "ufs" : {
+          "array" : "String"
+        },
         "validFrom" : "LocalDate",
         "validUntil" : "LocalDate"
       }
@@ -11542,6 +11589,9 @@
       "reviewed" : "boolean",
       "reviewedAt" : "OffsetDateTime",
       "reviewedBy" : "String",
+      "ufs" : {
+        "array" : "String"
+      },
       "validFrom" : "LocalDate",
       "validUntil" : "LocalDate"
     }

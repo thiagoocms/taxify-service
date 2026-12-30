@@ -9,6 +9,8 @@ import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs;
 import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs.CfopCount;
 import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs.RuleItem;
 import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs.RuleItems;
+import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs.UfCount;
+import br.com.cshub.taxify.domain.fiscaldocument.UfFilter;
 import br.com.cshub.taxify.domain.fronteira.FronteiraRule;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -64,7 +66,9 @@ public class FronteiraRuleItemsService {
         List<Candidate> matching = new ArrayList<>();
         Map<CfopKey, Integer> monthCfops = new TreeMap<>();
         Map<CfopKey, Integer> rectifiedCounts = new HashMap<>();
-        FronteiraRule withoutCfop = withoutCfop(draft);
+        FronteiraRule withoutCfop = copyOf(draft, false, true);
+        FronteiraRule withoutUf = copyOf(draft, true, false);
+        Map<String, Integer> monthUfs = new TreeMap<>();
         for (GoodsInvoice document : data.all()) {
             if (document.isCanceled()) {
                 continue;
@@ -73,6 +77,12 @@ public class FronteiraRuleItemsService {
                 FronteiraCalculator.EntryCfop deciding = FronteiraCalculator.decidingCfop(document, item, data.context().productRules());
                 String entry = deciding.cfop();
                 boolean simples = FronteiraCalculator.supplierSimples(document, item);
+                if (FronteiraCalculator.matchesCriteria(withoutUf, document, item, entry, simples)) {
+                    String uf = UfFilter.normalize(document.getIssuer().uf());
+                    if (!uf.isEmpty()) {
+                        monthUfs.merge(uf, 1, Integer::sum);
+                    }
+                }
                 if (!FronteiraCalculator.matchesCriteria(withoutCfop, document, item, entry, simples)) {
                     continue;
                 }
@@ -107,6 +117,8 @@ public class FronteiraRuleItemsService {
                 .map(e -> new CfopCount(e.getKey().cfop(), e.getKey().type(), e.getValue(), rectifiedCounts.getOrDefault(e.getKey(), 0)))
                 .sorted(Comparator.comparingInt(CfopCount::itens).reversed().thenComparing(CfopCount::cfop).thenComparing(CfopCount::tipo))
                 .toList();
+        List<UfCount> ufCounts = monthUfs.entrySet().stream().map(e -> new UfCount(e.getKey(), e.getValue()))
+                .sorted(Comparator.comparingInt(UfCount::itens).reversed().thenComparing(UfCount::uf)).toList();
         long millis = (System.nanoTime() - started) / 1_000_000;
         String line = "fronteira rule items: company {}, period {}, {} cfop(s), {} item(s), {} note(s), {} ms";
         if (millis > SLOW_MS) {
@@ -114,7 +126,7 @@ public class FronteiraRuleItemsService {
         } else if (log.isDebugEnabled()) {
             log.debug(line, company.getId(), month, draft.getCfopList().size(), matching.size(), notes.size(), millis);
         }
-        return new RuleItems(month.toString(), matching.size(), notes.size(), withoutEffect, pageNumber, pageSize, counts, items);
+        return new RuleItems(month.toString(), matching.size(), notes.size(), withoutEffect, pageNumber, pageSize, counts, ufCounts, items);
     }
 
     private record Candidate(GoodsInvoice document, FiscalDocumentItem item, FronteiraCalculator.EntryCfop deciding) {
@@ -128,8 +140,8 @@ public class FronteiraRuleItemsService {
         }
     }
 
-    /** The same criteria with no CFOP: the items the CFOP suggestions are drawn from (FR-CF-24). */
-    private static FronteiraRule withoutCfop(FronteiraRule draft) {
+    /** The same criteria without the CFOPs ({@code cfops} false) or without the UFs ({@code ufs} false): the items the suggestions of each are drawn from (FR-CF-24, FR-UF-26). */
+    private static FronteiraRule copyOf(FronteiraRule draft, boolean cfops, boolean ufs) {
         FronteiraRule copy = new FronteiraRule();
         copy.setDeleted(false);
         copy.setEnabled(true);
@@ -140,6 +152,8 @@ public class FronteiraRuleItemsService {
         copy.setSupplierCnpj(draft.getSupplierCnpj());
         copy.setValidFrom(draft.getValidFrom());
         copy.setValidUntil(draft.getValidUntil());
+        copy.setCfops(cfops ? draft.getCfops() : null);
+        copy.setUfs(ufs ? draft.getUfs() : null);
         copy.setOriginRegion(draft.getOriginRegion());
         copy.setSimplesSupplier(draft.getSimplesSupplier());
         return copy;

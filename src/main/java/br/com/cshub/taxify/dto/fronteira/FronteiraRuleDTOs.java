@@ -19,7 +19,7 @@ public final class FronteiraRuleDTOs {
 
     /** Rates in percent (20.5 = 20,5%); {@code companyId} null = every company; {@code cfops} empty = any CFOP. */
     public record Rule(UUID id, UUID companyId, FronteiraRuleKind kind, String descricao, String ncm, String cest,
-                       String codigoProduto, String cnpjFornecedor, List<String> cfops, BigDecimal aliquota, BigDecimal mva, BigDecimal percentual,
+                       String codigoProduto, String cnpjFornecedor, List<String> cfops, List<String> ufs, BigDecimal aliquota, BigDecimal mva, BigDecimal percentual,
                        BigDecimal agregacao, String regiaoOrigem, Boolean fornecedorSimples, String formula, String aplicaEm, String fundamento, String link, LocalDate validFrom, LocalDate validUntil,
                        boolean enabled, boolean reviewed, String reviewedBy, @StoredIn(StoredZone.UTC) LocalDateTime reviewedAt,
                        String createdBy, @StoredIn(StoredZone.UTC) LocalDateTime createdDate) {
@@ -27,7 +27,7 @@ public final class FronteiraRuleDTOs {
 
     /** What the screen sends to create or change a rule. */
     public record RuleInput(UUID companyId, FronteiraRuleKind kind, String descricao, String ncm, String cest,
-                            String codigoProduto, String cnpjFornecedor, List<String> cfops, BigDecimal aliquota, BigDecimal mva,
+                            String codigoProduto, String cnpjFornecedor, List<String> cfops, List<String> ufs, BigDecimal aliquota, BigDecimal mva,
                             BigDecimal percentual, BigDecimal agregacao, String regiaoOrigem, Boolean fornecedorSimples,
                             String formula, String aplicaEm, String fundamento, String link,
                             LocalDate validFrom, LocalDate validUntil) {
@@ -63,6 +63,10 @@ public final class FronteiraRuleDTOs {
     public record CfopCount(String cfop, String tipo, int itens, int itensRetificados) {
     }
 
+    /** One UF of the month's suppliers the rule could name and how many items have it. */
+    public record UfCount(String uf, int itens) {
+    }
+
     /** An item the draft rule's criteria catch, with the treatment it has today (the saved rules only). */
     public record RuleItem(UUID documentId, String numero, @StoredIn(StoredZone.SOURCE) LocalDateTime dataEmissao,
                            String fornecedorNome, String cnpjFornecedor, String uf, Integer linhaExtrato, int numeroItem,
@@ -74,6 +78,6 @@ public final class FronteiraRuleDTOs {
 
     /** The month's items that satisfy a draft rule's criteria; the totals are of all of them, {@code itens} of the page. */
     public record RuleItems(String periodo, int totalItens, int totalNotas, int itensSemEfeito, int page, int size,
-                            List<CfopCount> cfopsDoMes, List<RuleItem> itens) {
+                            List<CfopCount> cfopsDoMes, List<UfCount> ufsDoMes, List<RuleItem> itens) {
     }
 }

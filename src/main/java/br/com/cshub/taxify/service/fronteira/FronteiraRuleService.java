@@ -4,6 +4,7 @@ import br.com.cshub.taxify.common.MessageService;
 import br.com.cshub.taxify.common.PlatformAdminService;
 import br.com.cshub.taxify.domain.company.Company;
 import br.com.cshub.taxify.domain.fiscaldocument.CfopFilter;
+import br.com.cshub.taxify.domain.fiscaldocument.UfFilter;
 import br.com.cshub.taxify.domain.fronteira.FronteiraRule;
 import br.com.cshub.taxify.dto.fronteira.FronteiraRuleDTOs;
 import br.com.cshub.taxify.enumerated.FronteiraRuleKind;
@@ -221,6 +222,7 @@ public class FronteiraRuleService {
         rule.setProductCode(text(input.codigoProduto(), 60));
         rule.setSupplierCnpj(digitsOrNull(input.cnpjFornecedor(), 14));
         rule.setCfops(cfops(input.cfops()));
+        rule.setUfs(ufs(input.ufs()));
         rule.setLegalBasis(text(input.fundamento(), 500));
         rule.setLink(text(input.link(), 500));
         rule.setValidFrom(input.validFrom());
@@ -259,6 +261,7 @@ public class FronteiraRuleService {
                 if (region != null && !java.util.Set.of(FronteiraCalculator.SUL_SUDESTE, FronteiraCalculator.DEMAIS_REGIOES).contains(region)) {
                     throw invalid("Região de origem: SUL_SUDESTE, DEMAIS ou em branco (qualquer).");
                 }
+                checkUfsInRegion(rule.getUfList(), region);
                 rule.setAggregationRate(input.agregacao());
                 rule.setOriginRegion(region);
                 rule.setSimplesSupplier(input.fornecedorSimples());
@@ -292,6 +295,7 @@ public class FronteiraRuleService {
         rule.setProductCode(text(input.codigoProduto(), 60));
         rule.setSupplierCnpj(digitsOrNull(input.cnpjFornecedor(), 14));
         rule.setCfops(cfops(input.cfops()));
+        rule.setUfs(ufs(input.ufs()));
         rule.setValidFrom(input.validFrom());
         rule.setValidUntil(input.validUntil());
         if (input.kind() == FronteiraRuleKind.AGREGACAO) {
@@ -311,6 +315,29 @@ public class FronteiraRuleService {
             throw invalid(e.reason() == CfopFilter.Invalid.Reason.TOO_MANY
                     ? "até " + CfopFilter.MAX_ITEMS + " CFOPs por regra."
                     : "CFOP " + e.invalidValues().get(0).strip() + " inválido - use 4 dígitos (ex.: 6102).");
+        }
+    }
+
+    /** FR-UF-01: same normalization as the UF filter; stored alphabetical, comma separated, null when none. */
+    String ufs(List<String> raw) {
+        try {
+            List<String> values = UfFilter.of(raw).values();
+            return values.isEmpty() ? null : String.join(",", values);
+        } catch (UfFilter.Invalid e) {
+            throw invalid("UF " + e.invalidValues().get(0) + " inválida - use a sigla do estado (ex.: MG).");
+        }
+    }
+
+    /** FR-UF-23: with a region and UFs, every UF has to be of the region - else the rule would never match. */
+    private void checkUfsInRegion(List<String> ufs, String region) {
+        if (region == null) {
+            return;
+        }
+        for (String uf : ufs) {
+            if (!region.equals(FronteiraCalculator.regionOf(uf))) {
+                String name = FronteiraCalculator.SUL_SUDESTE.equals(region) ? "Sul/Sudeste" : "demais regiões";
+                throw invalid("a UF " + uf + " não é da região de origem escolhida (" + name + ").");
+            }
         }
     }
 
@@ -365,7 +392,7 @@ public class FronteiraRuleService {
 
     static FronteiraRuleDTOs.Rule toDto(FronteiraRule rule) {
         return new FronteiraRuleDTOs.Rule(rule.getId(), rule.getCompany() == null ? null : rule.getCompany().getId(), rule.getKind(),
-                rule.getDescription(), rule.getNcm(), rule.getCest(), rule.getProductCode(), rule.getSupplierCnpj(), rule.getCfopList(), rule.getRate(),
+                rule.getDescription(), rule.getNcm(), rule.getCest(), rule.getProductCode(), rule.getSupplierCnpj(), rule.getCfopList(), rule.getUfList(), rule.getRate(),
                 rule.getMva(), rule.getPercentage(), rule.getAggregationRate(), rule.getOriginRegion(), rule.getSimplesSupplier(),
                 rule.getFormula(), rule.getAppliesTo(), rule.getLegalBasis(), rule.getLink(), rule.getValidFrom(),
                 rule.getValidUntil(), rule.isEnabled(), rule.isReviewed(), rule.getReviewedBy(), rule.getReviewedAt(),

@@ -139,7 +139,7 @@ class FronteiraRevisionRequestPdfTest {
         FronteiraRuleDTOs.ItemCalc item = new FronteiraRuleDTOs.ItemCalc(1, "P1", "CAMISETA", "61091000", "6101", tratamento, label,
                 new BigDecimal("1000"), value, value, value, conferido, regras, memoria, null, Map.of(), null, null, null, null, false);
         FronteiraRuleDTOs.NoteCalc calc = new FronteiraRuleDTOs.NoteCalc(value, value, value, conferido, false, List.of(item));
-        FronteiraDTOs.NoteRef nota = new FronteiraDTOs.NoteRef(UUID.randomUUID(), "MALHARIA EXEMPLO LTDA", LocalDateTime.of(2026, 11, 1, 10, 0),
+        FronteiraDTOs.NoteRef nota = new FronteiraDTOs.NoteRef(UUID.randomUUID(), "MALHARIA EXEMPLO LTDA", "SP", LocalDateTime.of(2026, 11, 1, 10, 0),
                 new BigDecimal("15000"), "VENDA", List.of("6101"), false, List.of(), false, null, chave);
         return new FronteiraDTOs.Line(index, registro, "01/11/2026", numero, "SP", "43444348000342", new BigDecimal("15000"),
                 new BigDecimal(cobrado), null, null, List.of(), nota, resultado, conferido,

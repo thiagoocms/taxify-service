@@ -82,6 +82,11 @@ public final class FronteiraCalculator {
     public static final String DEMAIS_REGIOES = "DEMAIS";
     private static final Set<String> SUL_SUDESTE_UFS = Set.of("SP", "RJ", "MG", "ES", "PR", "SC", "RS");
 
+    /** The origin region of a supplier UF (upper case): SUL_SUDESTE or DEMAIS. */
+    public static String regionOf(String uf) {
+        return SUL_SUDESTE_UFS.contains(uf) ? SUL_SUDESTE : DEMAIS_REGIOES;
+    }
+
     /**
      * What the calculation knows about the company and the period. {@code productRules} (the company's product
      * fiscal rules, may be null) give the entry CFOP the company books - an ativo bought from a supplier that
@@ -228,6 +233,7 @@ public final class FronteiraCalculator {
             FronteiraRule rule = formula.get();
             used.add(rule.getId());
             cfopLine(memoria, rule, subject);
+            ufLine(memoria, rule, subject);
             memoria.add("Fórmula própria no lugar de \"%s\" (%s): %s".formatted(standard.label, scope(rule), rule.getFormula()));
             for (String name : FormulaEvaluator.variablesIn(rule.getFormula())) {
                 memoria.add("  %s = %s".formatted(name, plain(variables.get(name))));
@@ -251,6 +257,7 @@ public final class FronteiraCalculator {
             FronteiraRule rule = carga.get();
             used.add(rule.getId());
             cfopLine(memoria, rule, subject);
+            ufLine(memoria, rule, subject);
             BigDecimal percentual = fraction(rule.getPercentage());
             BigDecimal raw = v.partida.multiply(percentual, MC);
             BigDecimal up = raw.setScale(2, RoundingMode.HALF_UP);
@@ -270,6 +277,7 @@ public final class FronteiraCalculator {
         BigDecimal internalRate = fraction(interna.get().getRate());
         used.add(interna.get().getId());
         cfopLine(memoria, interna.get(), subject);
+        ufLine(memoria, interna.get(), subject);
         memoria.add("Alíquota interna de PE: %s (%s)".formatted(percent(internalRate), scope(interna.get())));
         boolean reviewed = interna.get().isReviewed();
         memoria.add(creditLine(v, inter, credito));
@@ -278,6 +286,7 @@ public final class FronteiraCalculator {
             FronteiraRule rule = st.get();
             used.add(rule.getId());
             cfopLine(memoria, rule, subject);
+            ufLine(memoria, rule, subject);
             reviewed &= rule.isReviewed();
             BigDecimal mva = fraction(rule.getMva());
             BigDecimal[] range = range(r -> stValue(v, credito, mva, inter, internalRate, r, false),
@@ -294,6 +303,7 @@ public final class FronteiraCalculator {
         if (standard == Treatment.MERCADORIA) {
             used.add(agregacao.get().getId());
             cfopLine(memoria, agregacao.get(), subject);
+            ufLine(memoria, agregacao.get(), subject);
             reviewed &= agregacao.get().isReviewed();
             memoria.add("Mercadoria com agregação (%s): coeficiente %s".formatted(scope(agregacao.get()), plain(BigDecimal.ONE.add(coef))));
         } else if (standard == Treatment.USO_CONSUMO) {
@@ -407,6 +417,7 @@ public final class FronteiraCalculator {
         private final String cest;
         private final String code;
         private final String supplier;
+        private final String uf;
         private final String region;
         private final boolean supplierSimples;
         private final LocalDate day;
@@ -420,7 +431,8 @@ public final class FronteiraCalculator {
             this.code = item.getProduct().code() == null ? "" : item.getProduct().code().strip();
             this.supplier = digits(document.getIssuer().cnpj());
             String uf = document.getIssuer().uf() == null ? "" : document.getIssuer().uf().strip().toUpperCase(Locale.ROOT);
-            this.region = SUL_SUDESTE_UFS.contains(uf) ? SUL_SUDESTE : DEMAIS_REGIOES;
+            this.uf = uf;
+            this.region = regionOf(uf);
             this.supplierSimples = supplierSimples;
             this.day = document.getIssueDate() == null ? null : document.getIssueDate().toLocalDate();
             this.supplierCfop = cfopOrNull(item.cfop());
@@ -453,6 +465,7 @@ public final class FronteiraCalculator {
                     && (blank(rule.getProductCode()) || code.equalsIgnoreCase(rule.getProductCode().strip()))
                     && (blank(rule.getSupplierCnpj()) || supplier.equals(digits(rule.getSupplierCnpj())))
                     && (rule.getCfopList().isEmpty() || !matchedCfops(rule).isEmpty())
+                    && (rule.getUfList().isEmpty() || rule.getUfList().contains(uf))
                     && (rule.getKind() != FronteiraRuleKind.AGREGACAO || acceptsAggregation(rule));
         }
 
@@ -549,7 +562,7 @@ public final class FronteiraCalculator {
                         .thenComparing(rule -> rule.getCreatedDate() == null ? java.time.LocalDateTime.MIN : rule.getCreatedDate()));
     }
 
-    /** FR-CF-06: product 1000, supplier 500, CEST 100, NCM 10 + its length, CFOP 5 (any size of list), company 1. */
+    /** FR-CF-06, FR-UF-22: product 1000, supplier 500, CEST 100, NCM 10 + its length, CFOP 5 (any size of list), UF 3 (idem), company 1. */
     static int specificity(FronteiraRule rule) {
         int score = 0;
         if (!blank(rule.getProductCode())) score += 1000;
@@ -557,6 +570,7 @@ public final class FronteiraCalculator {
         if (!blank(rule.getCest())) score += 100;
         if (!blank(rule.getNcm())) score += 10 + digits(rule.getNcm()).length();
         if (!rule.getCfopList().isEmpty()) score += 5;
+        if (!rule.getUfList().isEmpty()) score += 3;
         if (rule.getCompany() != null) score += 1;
         return score;
     }
@@ -669,6 +683,7 @@ public final class FronteiraCalculator {
         if (!blank(rule.getCest())) parts.add("CEST " + rule.getCest());
         if (!blank(rule.getNcm())) parts.add("NCM " + rule.getNcm());
         if (!rule.getCfopList().isEmpty()) parts.add("CFOP " + String.join(", ", rule.getCfopList()));
+        if (!rule.getUfList().isEmpty()) parts.add(ufScope(rule.getUfList()));
         if (rule.getCompany() != null) parts.add("desta empresa");
         String where = parts.isEmpty() ? "geral" : String.join(", ", parts);
         return rule.isReviewed() ? where : where + ", a conferir";
@@ -682,6 +697,19 @@ public final class FronteiraCalculator {
         memoria.add("Regra por CFOP: o item tem fornecedor %s, efetivo %s, entrada %s; a regra vale para %s; casou com %s".formatted(
                 orDash(subject.supplierCfop), orDash(subject.effectiveCfop), orDash(subject.entryCfop),
                 String.join(", ", rule.getCfopList()), String.join(", ", subject.matchedCfops(rule))));
+    }
+
+    /** FR-UF-24: "UF MG, RN" (up to 3 in full, then "UF MG, RN, SP +2") - the scope text everywhere (memory, table, PDF). */
+    public static String ufScope(List<String> ufs) {
+        return "UF " + String.join(", ", ufs.subList(0, Math.min(3, ufs.size()))) + (ufs.size() > 3 ? " +" + (ufs.size() - 3) : "");
+    }
+
+    /** FR-UF-24: when the rule used is valid for some UFs, says the supplier's and the rule's. */
+    private static void ufLine(List<String> memoria, FronteiraRule rule, Subject subject) {
+        if (rule.getUfList().isEmpty()) {
+            return;
+        }
+        memoria.add("Regra por UF: o fornecedor é de %s; a regra vale para %s".formatted(subject.uf, String.join(", ", rule.getUfList())));
     }
 
     private static String orDash(String cfop) {

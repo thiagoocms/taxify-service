@@ -84,12 +84,13 @@ public class FronteiraResource {
 
     /**
      * The comparison of a period ("2026-11"); blank = the latest imported. {@code cfops} (optional, {@code cfops=6102,6403}
-     * or repeated): the CFOP cut in {@code cfopFilter}, the rest of the report unchanged.
+     * or repeated) and {@code ufs} (same form, the supplier's UFs): the cut in {@code cfopFilter} (both together: "and"), the rest of the report unchanged.
      */
     @GetMapping
     public ResponseEntity<FronteiraDTOs.Report> report(@RequestParam String companyId, @RequestParam(name = "periodo", required = false) String period,
-                                                       @RequestParam(name = "cfops", required = false) List<String> cfops) {
-        return ResponseEntity.ok(service.report(companyId, period, splitByComma(cfops)));
+                                                       @RequestParam(name = "cfops", required = false) List<String> cfops,
+                                                       @RequestParam(name = "ufs", required = false) List<String> ufs) {
+        return ResponseEntity.ok(service.report(companyId, period, splitByComma(cfops), splitByComma(ufs)));
     }
 
     /**

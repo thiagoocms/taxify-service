@@ -62,6 +62,10 @@ public class FronteiraRule extends AbstractAuditingEntity {
     @Column(name = "cfops", length = 100)
     private String cfops;
 
+    /** The supplier's UFs it is valid for, normalized, alphabetical, comma separated; null = any (spec 2026-12-30). */
+    @Column(name = "ufs", length = 100)
+    private String ufs;
+
     @Column(name = "aliquota", precision = 9, scale = 4)
     private BigDecimal rate;
 
@@ -144,6 +148,14 @@ public class FronteiraRule extends AbstractAuditingEntity {
     public void setProductCode(String productCode) { this.productCode = productCode; }
     public String getSupplierCnpj() { return supplierCnpj; }
     public void setSupplierCnpj(String supplierCnpj) { this.supplierCnpj = supplierCnpj; }
+    /** The UFs of the rule, in order; empty = valid for any UF. */
+    public List<String> getUfList() {
+        return ufs == null || ufs.isBlank() ? List.of() : Arrays.stream(ufs.split(",")).map(String::strip).filter(uf -> !uf.isEmpty()).toList();
+    }
+
+    public String getUfs() { return ufs; }
+    public void setUfs(String ufs) { this.ufs = ufs; }
+
     public String getCfops() { return cfops; }
     public void setCfops(String cfops) { this.cfops = cfops; }
     public BigDecimal getRate() { return rate; }

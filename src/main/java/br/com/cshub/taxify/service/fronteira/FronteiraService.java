@@ -27,6 +27,8 @@ import br.com.cshub.taxify.service.fiscalcheck.DocumentDivergenceService;
 import br.com.cshub.taxify.validation.CfopFilterValidation;
 import br.com.cshub.taxify.validation.CompanyValidation;
 import br.com.cshub.taxify.domain.fiscaldocument.CfopFilter;
+import br.com.cshub.taxify.domain.fiscaldocument.UfFilter;
+import br.com.cshub.taxify.validation.UfFilterValidation;
 import org.springframework.data.domain.AuditorAware;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,6 +90,7 @@ public class FronteiraService {
     private final AuditorAware<String> auditorAware;
     private final br.com.cshub.taxify.integration.sieg.FiscalXmlFileStorage storage;
     private final CfopFilterValidation cfopFilterValidation;
+    private final UfFilterValidation ufFilterValidation;
     /** America/Recife (ClockConfig): the current month when no period comes. */
     private final Clock clock;
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FronteiraService.class);
@@ -99,10 +102,11 @@ public class FronteiraService {
                             br.com.cshub.taxify.repository.ProductFiscalRuleRepository productRuleRepository,
                             CompanyValidation companyValidation, MessageService messageService, AuditorAware<String> auditorAware,
                             br.com.cshub.taxify.integration.sieg.FiscalXmlFileStorage storage,
-                            CfopFilterValidation cfopFilterValidation, Clock clock) {
+                            CfopFilterValidation cfopFilterValidation, UfFilterValidation ufFilterValidation, Clock clock) {
         this.storage = storage;
         this.clock = clock;
         this.cfopFilterValidation = cfopFilterValidation;
+        this.ufFilterValidation = ufFilterValidation;
         this.productRuleRepository = productRuleRepository;
         this.ruleService = ruleService;
         this.summaryRepository = summaryRepository;
@@ -277,21 +281,31 @@ public class FronteiraService {
      */
     @Transactional
     public FronteiraDTOs.Report report(String companyId, String requestedPeriod, List<String> cfops) {
+        return report(companyId, requestedPeriod, cfops, null);
+    }
+
+    /**
+     * Same, with the {@code ufs} cut too (FR-UF-10 to 14, a 400 when broken): the cut is the lines that pass the CFOP filter
+     * and the UF one ("and"); the rest of the report stays of the whole extract.
+     */
+    @Transactional
+    public FronteiraDTOs.Report report(String companyId, String requestedPeriod, List<String> cfops, List<String> ufs) {
         long started = System.nanoTime();
         Company company = company(companyId);
         CfopFilter cfopFilter = cfopFilterValidation.check(cfops);
+        UfFilter ufFilter = ufFilterValidation.check(ufs);
         List<EfiscoExtract> extracts = extractRepository.findByCompany_IdAndDeletedIsFalseOrderByPeriodDesc(company.getId());
         YearMonth month = requestedPeriod == null || requestedPeriod.isBlank()
                 ? (extracts.isEmpty() ? YearMonth.now(clock) : YearMonth.parse(extracts.get(0).getPeriod()))
                 : month(requestedPeriod);
         FronteiraDTOs.Report report = report(company, month);
-        if (cfopFilter.isEmpty()) {
+        if (cfopFilter.isEmpty() && ufFilter.isEmpty()) {
             return report;
         }
-        FronteiraDTOs.CfopSelection selection = cfopSelection(cfopFilter, report.lines(), report.semCobranca());
+        FronteiraDTOs.CfopSelection selection = cfopSelection(cfopFilter, ufFilter, report.lines(), report.semCobranca());
         if (log.isDebugEnabled()) {
-            log.debug("fronteira cfop cut: company {}, period {}, {} cfop(s), {} matching line(s), {} without xml, {} ms",
-                    company.getId(), month, cfopFilter.values().size(), selection.matchingLines().size(),
+            log.debug("fronteira cfop cut: company {}, period {}, {} cfop(s), {} uf(s), {} matching line(s), {} without xml, {} ms",
+                    company.getId(), month, cfopFilter.values().size(), ufFilter.values().size(), selection.matchingLines().size(),
                     selection.linesWithoutXml(), (System.nanoTime() - started) / 1_000_000);
         }
         return report.withCfopFilter(selection);
@@ -323,25 +337,42 @@ public class FronteiraService {
      */
     static FronteiraDTOs.CfopSelection cfopSelection(CfopFilter filter, List<FronteiraDTOs.Line> lines,
                                                      List<FronteiraDTOs.Uncharged> uncharged) {
+        return cfopSelection(filter, UfFilter.none(), lines, uncharged);
+    }
+
+    /**
+     * FR-UF-11, 12: with a UF filter too, a line with a note matches by the issuer's UF in the XML ({@code NoteRef.emitenteUf},
+     * none = no match) and a line without a note by the UF of the extract's line itself - unless there is a CFOP filter, which
+     * never matches it (CF-RN-22). {@code linesWithoutXml} counts the lines without a note that pass the UF filter.
+     */
+    static FronteiraDTOs.CfopSelection cfopSelection(CfopFilter filter, UfFilter ufFilter, List<FronteiraDTOs.Line> lines,
+                                                     List<FronteiraDTOs.Uncharged> uncharged) {
         Tally cut = new Tally();
         List<Integer> matchingLines = new ArrayList<>();
         int withoutXml = 0;
         for (FronteiraDTOs.Line line : lines) {
             if (line.nota() == null) {
-                withoutXml++;
-            } else if (filter.matchesAny(noteCfops(line.nota().cfops(), line.calculo()))) {
+                if (ufFilter.matches(line.uf())) {
+                    withoutXml++;
+                    if (filter.isEmpty()) {
+                        matchingLines.add(line.linha());
+                        cut.add(line);
+                    }
+                }
+            } else if (ufFilter.matches(line.nota().emitenteUf()) && filter.matchesAny(noteCfops(line.nota().cfops(), line.calculo()))) {
                 matchingLines.add(line.linha());
                 cut.add(line);
             }
         }
         matchingLines.sort(Comparator.naturalOrder());
-        List<FronteiraDTOs.Uncharged> matchingEntries = uncharged.stream().filter(entry -> filter.matchesAny(noteCfops(entry.cfops(), entry.calculo()))).toList();
+        List<FronteiraDTOs.Uncharged> matchingEntries = uncharged.stream()
+                .filter(entry -> ufFilter.matches(entry.emitenteUf()) && filter.matchesAny(noteCfops(entry.cfops(), entry.calculo()))).toList();
         BigDecimal preview = matchingEntries.stream().map(FronteiraDTOs.Uncharged::calculo).filter(java.util.Objects::nonNull)
                 .map(FronteiraRuleDTOs.NoteCalc::valor).reduce(BigDecimal.ZERO, BigDecimal::add);
         FronteiraDTOs.CfopSelectionTotals totals = new FronteiraDTOs.CfopSelectionTotals(matchingLines.size(),
                 cut.invoicesAmount, cut.icmsDevido, cut.icmsCalculado, cut.cobradoAMais, cut.cobradoAMenos,
                 matchingEntries.size(), preview);
-        return new FronteiraDTOs.CfopSelection(filter.values(), List.copyOf(matchingLines),
+        return new FronteiraDTOs.CfopSelection(filter.values(), ufFilter.values(), List.copyOf(matchingLines),
                 matchingEntries.stream().map(FronteiraDTOs.Uncharged::documentId).toList(), withoutXml, totals);
     }
 
@@ -462,7 +493,7 @@ public class FronteiraService {
                 if (divergence != null) {
                     flags.add(Flag.DIVERGENCIA_FISCAL);
                 }
-                ref = new FronteiraDTOs.NoteRef(document.getId(), document.getIssuer().name(), document.getIssueDate(),
+                ref = new FronteiraDTOs.NoteRef(document.getId(), document.getIssuer().name(), UfFilter.normalize(document.getIssuer().uf()), document.getIssueDate(),
                         document.getTotalAmount(), document.getOperationNature(),
                         cfops.getOrDefault(document.getId(), NoteCfops.NONE).cfops(), cfops.getOrDefault(document.getId(), NoteCfops.NONE).rectified(),
                         cfops.getOrDefault(document.getId(), NoteCfops.NONE).swaps(), document.isCanceled(), divergence,

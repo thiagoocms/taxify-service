@@ -92,6 +92,8 @@ class FronteiraCfopRegressionQaHttpTest {
         // spec 2026-12-30: only display fields were added - they are there, and with them out the report is the master's
         assertThat(actual.toString()).contains("\"cfopEntrada\"", "\"cfopOrigem\"", "\"cfopRetificado\"", "\"cfopTrocas\"");
         ADDED_FIELDS.forEach(name -> actual.findParents(name).forEach(parent -> ((ObjectNode) parent).remove(name)));
+        // spec 2026-12-30: the line's note says the issuer's UF (the entries without a charge already did, and stay)
+        actual.get("lines").forEach(line -> { if (line.get("nota") != null && !line.get("nota").isNull()) { ((ObjectNode) line.get("nota")).remove("emitenteUf"); } });
         // the month really exercises the calculation: every treatment the master has shows up
         String all = actual.toString();
         for (String treatment : List.of("SEM_ENCERRAMENTO", "SEM_ANTECIPACAO", "USO_CONSUMO", "ST_RETIDO", "ST", "MERCADORIA")) {

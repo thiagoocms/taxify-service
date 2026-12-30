@@ -30,7 +30,7 @@ class FronteiraCfopSelectionTest {
 
     private static FronteiraDTOs.Line line(int number, List<String> cfops, String invoice, String charged, String calculated,
                                            Result result) {
-        FronteiraDTOs.NoteRef ref = cfops == null ? null : new FronteiraDTOs.NoteRef(UUID.randomUUID(), "Fornecedor Exemplo",
+        FronteiraDTOs.NoteRef ref = cfops == null ? null : new FronteiraDTOs.NoteRef(UUID.randomUUID(), "Fornecedor Exemplo", "SP",
                 null, new BigDecimal(invoice), "Venda", cfops, false, List.of(), false, null, null);
         FronteiraRuleDTOs.NoteCalc calc = calculated == null ? null : calc(calculated);
         BigDecimal difference = calc == null ? null : new BigDecimal(charged).subtract(calc.valor());
