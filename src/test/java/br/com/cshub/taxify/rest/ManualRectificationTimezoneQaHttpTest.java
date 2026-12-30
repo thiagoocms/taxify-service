@@ -114,10 +114,11 @@ class ManualRectificationTimezoneQaHttpTest {
         assertThat(saved.status).as(saved.text()).isEqualTo(200);
         JsonNode cfop = saved.json().get("itens").get(0).get("campos").get(0);
         assertThat(cfop.get("campo").asText()).isEqualTo("CFOP");
-        // corrigidoEm comes from the JPA auditing (JVM clock, not the Clock bean): Recife offset, around the real now
+        // corrigidoEm comes from the JPA auditing (JVM default zone wall clock, read as UTC like the column, not the Clock bean):
+        // shown with the Recife offset, around the audit's now (so it holds in a UTC container and in a Recife-zone dev machine)
         java.time.OffsetDateTime shown = java.time.OffsetDateTime.parse(cfop.get("corrigidoEm").asText());
         assertThat(shown.getOffset().getTotalSeconds()).isEqualTo(-3 * 3600);
-        assertThat(java.time.Duration.between(shown.toInstant(), java.time.Instant.now()).abs()).isLessThan(java.time.Duration.ofMinutes(5));
+        assertThat(java.time.Duration.between(shown.toInstant(), LocalDateTime.now().toInstant(java.time.ZoneOffset.UTC)).abs()).isLessThan(java.time.Duration.ofMinutes(5));
         JsonNode history = send("GET", route(note) + "/historico", null).json().get("content").get(0);
         assertThat(history.get("em").asText()).isEqualTo("2026-12-31T23:30:00-03:00");
         // the database keeps the audit instant in UTC (01/01/2027 02:30), as the rest of the audit
