@@ -92,7 +92,6 @@ public record NfsePdfView(String layout, String number, boolean canceled, String
         Element prest = child(dps, "prest");
         Element issuer = emit != null ? emit : prest;
         Element toma = child(dps, "toma");
-        Element interm = child(dps, "interm");
         Element serv = child(dps, "serv");
         Element cServ = first(serv, "cServ");
         Element nfseValues = child(inf, "valores");
@@ -106,17 +105,12 @@ public record NfsePdfView(String layout, String number, boolean canceled, String
         add(blocks, "Identificação", fields(
                 field("Chave de acesso", groupsOfFour(key)),
                 field("Número da NFS-e", text(inf, "nNFSe")),
-                field("Número da DPS", text(dps, "nDPS")),
-                field("Série da DPS", text(dps, "serie")),
                 field("Emissão (horário de Recife)", dateTime(text(dps, "dhEmi"))),
                 field("Competência", competence(text(dps, "dCompet"))),
                 field("Município emissor (código IBGE)", text(dps, "cLocEmi")),
                 field("Município de incidência (código IBGE)", text(inf, "cLocIncid"))));
-        add(blocks, "Prestador", partyFields(issuer, nationalAddress(issuer), true));
-        add(blocks, "Tomador", partyFields(toma, nationalAddress(toma), true));
-        if (interm != null) {
-            add(blocks, "Intermediário", partyFields(interm, null, false));
-        }
+        add(blocks, "Prestador", partyFields(issuer));
+        add(blocks, "Tomador", partyFields(toma));
         add(blocks, "Serviço", fields(
                 field("Código de tributação nacional", text(cServ, "cTribNac")),
                 field("Código de tributação municipal", text(cServ, "cTribMun")),
@@ -135,34 +129,18 @@ public record NfsePdfView(String layout, String number, boolean canceled, String
                 field("COFINS", money(text(pisCofins, "vCofins"))),
                 field("Retenção de PIS/COFINS", pisCofinsRetention(text(pisCofins, "tpRetPisCofins"))),
                 field("Valor líquido", money(text(nfseValues, "vLiq")))));
-        add(blocks, "Informações complementares", fields(longField("Informações complementares", text(dps, "xInfComp"))));
         return Optional.of(new NfsePdfView(NfseXml.NACIONAL, text(inf, "nNFSe"), false, NATIONAL_TITLE, NATIONAL_NOTICE,
                 List.copyOf(blocks)));
     }
 
-    /** Name, document and, for the provider and the taker, the municipal registration and the address. */
-    private static List<Field> partyFields(Element party, String address, boolean withRegistration) {
+    /** Name and document only: the tags the Taxify parser already reads (NfseXml). */
+    private static List<Field> partyFields(Element party) {
         if (party == null) {
             return List.of();
         }
         return fields(
                 field("Nome", text(party, "xNome")),
-                field("CNPJ/CPF", DocumentMask.forPrint(firstText(text(party, "CNPJ"), text(party, "CPF")))),
-                withRegistration ? field("Inscrição municipal", text(party, "IM")) : null,
-                field("Endereço", address));
-    }
-
-    /** {@code enderNac} of the issuer or {@code end} of the DPS parties: street, number, complement, district, city, state, ZIP. */
-    private static String nationalAddress(Element party) {
-        Element address = firstElement(child(party, "enderNac"), child(party, "end"));
-        if (address == null) {
-            return null;
-        }
-        String city = text(address, "cMun");
-        String state = text(address, "UF");
-        return join(text(address, "xLgr"), text(address, "nro"), text(address, "xCpl"), text(address, "xBairro"),
-                city == null ? null : "município IBGE " + city + (state == null ? "" : "/" + state),
-                city == null ? state : null, zip(text(address, "CEP")));
+                field("CNPJ/CPF", DocumentMask.forPrint(firstText(text(party, "CNPJ"), text(party, "CPF")))));
     }
 
     private static String issRetention(String code) {
@@ -190,7 +168,7 @@ public record NfsePdfView(String layout, String number, boolean canceled, String
     // ---------------------------------------------------------------- ABRASF
 
     private static Optional<NfsePdfView> abrasfView(Element inf, boolean canceled) {
-        String number = NfseXml.blankToNull(directText(inf, "Numero"));
+        String number = Optional.ofNullable(child(inf, "Numero")).map(e -> NfseXml.blankToNull(e.getTextContent())).orElse(null);
         if (number == null) {
             number = text(inf, "Numero");
         }
@@ -213,12 +191,10 @@ public record NfsePdfView(String layout, String number, boolean canceled, String
         add(blocks, "Prestador", fields(
                 field("Razão social", firstText(text(provider, "RazaoSocial"), text(provider, "NomeFantasia"))),
                 field("CNPJ/CPF", DocumentMask.forPrint(abrasfDocument(provider))),
-                field("Inscrição municipal", text(provider, "InscricaoMunicipal")),
-                field("Endereço", abrasfAddress(provider))));
+                field("Município do endereço (código IBGE)", text(first(provider, "Endereco"), "CodigoMunicipio"))));
         add(blocks, "Tomador", fields(
                 field("Razão social", text(taker, "RazaoSocial")),
-                field("CNPJ/CPF", DocumentMask.forPrint(abrasfDocument(taker))),
-                field("Endereço", abrasfAddress(taker))));
+                field("CNPJ/CPF", DocumentMask.forPrint(abrasfDocument(taker)))));
         add(blocks, "Serviço", fields(
                 field("Item da lista de serviços", text(service, "ItemListaServico")),
                 field("Código de tributação municipal", text(service, "CodigoTributacaoMunicipio")),
@@ -239,21 +215,7 @@ public record NfsePdfView(String layout, String number, boolean canceled, String
                 field("CSLL", money(text(values, "ValorCsll"))),
                 field("INSS", money(text(values, "ValorInss"))),
                 field("Valor líquido", money(firstText(text(valuesNfse, "ValorLiquidoNfse"), text(values, "ValorLiquidoNfse"))))));
-        add(blocks, "Outras informações", fields(longField("Outras informações", text(inf, "OutrasInformacoes"))));
         return Optional.of(new NfsePdfView(NfseXml.ABRASF, number, canceled, ABRASF_TITLE, ABRASF_NOTICE, List.copyOf(blocks)));
-    }
-
-    /** ABRASF address: the outer {@code Endereco} holds the street ({@code Endereco}), number, complement, district, city, state and ZIP. */
-    private static String abrasfAddress(Element party) {
-        Element address = first(party, "Endereco");
-        if (address == null) {
-            return null;
-        }
-        String city = text(address, "CodigoMunicipio");
-        String state = text(address, "Uf");
-        return join(directText(address, "Endereco"), text(address, "Numero"), text(address, "Complemento"),
-                text(address, "Bairro"), city == null ? null : "município IBGE " + city + (state == null ? "" : "/" + state),
-                city == null ? state : null, zip(text(address, "Cep")));
     }
 
     private static String abrasfDocument(Element party) {
@@ -326,11 +288,6 @@ public record NfsePdfView(String layout, String number, boolean canceled, String
         return digits.replaceAll("(\\d{4})(?=\\d)", "$1 ");
     }
 
-    private static String zip(String raw) {
-        String digits = raw == null ? "" : digits(raw);
-        return digits.length() == 8 ? digits.substring(0, 5) + "-" + digits.substring(5) : raw;
-    }
-
     private static String digits(String value) {
         return value == null ? "" : value.replaceAll("\\D", "");
     }
@@ -366,16 +323,6 @@ public record NfsePdfView(String layout, String number, boolean canceled, String
         if (!fields.isEmpty()) {
             blocks.add(new Block(title, fields));
         }
-    }
-
-    private static String directText(Element parent, String localName) {
-        Element child = child(parent, localName);
-        return child == null ? null : NfseXml.blankToNull(child.getTextContent());
-    }
-
-    private static String join(String... parts) {
-        String joined = Stream.of(parts).filter(p -> p != null && !p.isBlank()).reduce((a, b) -> a + ", " + b).orElse(null);
-        return joined;
     }
 
     private static String firstText(String... values) {

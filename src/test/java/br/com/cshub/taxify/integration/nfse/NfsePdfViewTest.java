@@ -69,7 +69,6 @@ class NfsePdfViewTest {
         assertThat(view.notice()).contains("Não substitui a NFS-e").contains("Portal Nacional da NFS-e");
         assertThat(value(view, "Chave de acesso")).isEqualTo("2611 6062 1122 3330 0018 1000 0000 0000 0123 4567 8901 2345 67");
         assertThat(value(view, "Número da NFS-e")).isEqualTo("123");
-        assertThat(value(view, "Número da DPS")).isEqualTo("99");
         assertThat(value(view, "Competência")).isEqualTo("12/2026");
         assertThat(value(view, "Retenção do ISS")).isEqualTo("Retido (2)");
         assertThat(value(view, "ISS")).isEqualTo("100,00"); // the vISSQN of the XML, not base x rate
@@ -80,7 +79,7 @@ class NfsePdfViewTest {
         assertThat(value(view, "Retenção de PIS/COFINS")).isEqualTo("Não retido (2)");
         assertThat(view.blocks()).extracting(NfsePdfView.Block::title).doesNotContain("Intermediário");
         assertThat(value(view, "CNPJ/CPF")).isEqualTo("11.222.333/0001-81");
-        assertThat(allText(view)).contains("Rua das Flores, 100, Centro, município IBGE 2611606/PE, 50000-000");
+        assertThat(allText(view)).doesNotContain("Rua das Flores", "Inscrição municipal", "Série da DPS", "Número da DPS"); // tags not confirmed: phase 2
     }
 
     @Test
@@ -113,13 +112,13 @@ class NfsePdfViewTest {
     }
 
     @Test
-    void showsTheIntermediaryAndTheComplementaryInfoWhenTheXmlHasThem() {
+    void tagsNotConfirmedByTheParserNeverShow() {
         String extra = "<infoCompl><xInfComp>Contrato 55</xInfComp></infoCompl>";
         String interm = "<interm><CNPJ>55666777000188</CNPJ><xNome>Intermediaria Exemplo SA</xNome></interm>";
         NfsePdfView view = view(national("2026-12-10T10:00:00-03:00", "3", TAKER_PJ + interm, extra, VALUES));
 
-        assertThat(view.blocks()).extracting(NfsePdfView.Block::title).contains("Intermediário", "Informações complementares");
-        assertThat(allText(view)).contains("Intermediaria Exemplo SA", "55.666.777/0001-88", "Contrato 55");
+        assertThat(view.blocks()).extracting(NfsePdfView.Block::title).doesNotContain("Intermediário", "Informações complementares");
+        assertThat(allText(view)).doesNotContain("Intermediaria Exemplo SA", "Contrato 55", "Av. Central");
         assertThat(value(view, "Retenção do ISS")).isEqualTo("Retido (3)");
     }
 
@@ -172,8 +171,8 @@ class NfsePdfViewTest {
         assertThat(value(view, "Código de verificação")).isEqualTo("ABC-123");
         assertThat(value(view, "Emissão")).isEqualTo("05/10/2026 14:00:00");
         assertThat(value(view, "Competência")).isEqualTo("10/2026");
-        assertThat(allText(view)).contains("Rua A, 10, Centro, município IBGE 2611606/PE, 50000-000")
-                .doesNotContain("81977776666", "exemplo.test");
+        assertThat(value(view, "Município do endereço (código IBGE)")).isEqualTo("2611606");
+        assertThat(allText(view)).doesNotContain("Rua A", "81977776666", "exemplo.test", "Inscrição municipal", "998");
         assertThat(view.canceled()).isFalse();
     }
 
@@ -182,10 +181,7 @@ class NfsePdfViewTest {
         NfsePdfView view = view(abrasf("", "", "", ""));
 
         assertThat(labels(view)).doesNotContain("Código de verificação", "ISS retido");
-        // the provider has an address, the taker has none: only one "Endereço" in the whole view
-        assertThat(labels(view).stream().filter("Endereço"::equals)).hasSize(1);
-        assertThat(view.blocks().stream().filter(b -> b.title().equals("Tomador")).findFirst().orElseThrow().fields())
-                .extracting(NfsePdfView.Field::label).doesNotContain("Endereço");
+        assertThat(labels(view)).doesNotContain("Endereço");
     }
 
     @Test

@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
 public class ExportOpenInViewConfig {
 
     private static final Pattern EXPORT_ROUTES = Pattern.compile(".*/(integrations/xmls|transport-documents|notas-servico)/zip"
-            + "|.*/notas-servico/relatorio\\.pdf"); // the NFS-e report renders without holding a connection (NR-RN-13)
+            + "|.*/notas-servico/relatorio\\.pdf|.*/notas-servico/[^/]+/pdf"); // the NFS-e report renders without holding a connection (NR-RN-13)
     /**
      * CI-RN-12: the bulk certificate import writes file by file, each in its own transaction after locking the company;
      * with open-in-view they would share the request's EntityManager and read a stale certificate from its cache.

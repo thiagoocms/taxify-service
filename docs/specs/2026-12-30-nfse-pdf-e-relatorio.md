@@ -365,3 +365,5 @@ Nenhuma bloqueia o dev.
 - [NT 008 SE/CGNFS-e, DANFSe v1.03 (PDF)](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/rtc/nt-008-se-cgnfse-danfse-v1-03.pdf)
 - [Manual Contribuintes API ADN SNNFS-e v1.2, 09/12/2026 (PDF)](https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/documentacao-atual/manual-contribuintes-api-adn-snnfse-v1-2-20261209.pdf/@@display-file/file)
 - Swagger da API de contribuintes: `https://adn.nfse.gov.br/contribuintes/docs/index.html` (exige TLS mútuo; D-NP-01)
+
+**D-NP-02, resultado (revisão de 30/12/2026).** Sem acesso à documentação do leiaute, o PDF passou a mostrar **só as tags que o `NfseXml` já lê**. Ficam para a **fase 2**, após confirmar no leiaute vigente com fonte: nacional `nDPS`/`serie`, `IM`, `enderNac`/`end` (e subtags), `interm` e `xInfComp`; ABRASF `InscricaoMunicipal`, endereço (`Endereco` interno, `Numero`, `Complemento`, `Bairro`, `Uf`, `Cep`) e `OutrasInformacoes`. Do endereço ABRASF fica só o `CodigoMunicipio` do prestador. As linhas correspondentes das tabelas 5.1 e 5.2 valem para a fase 2.
